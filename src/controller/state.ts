@@ -50,6 +50,11 @@ export function emit(st: RunState, type: EventType, data: Record<string, unknown
   st.store.append({ type, runId: st.runId, sliceId: st.input.sliceId, ...extra, data });
 }
 
+/** Tell the crash-injection seam that a recoverable boundary was just crossed. No-op in production. */
+export async function boundary(st: RunState, name: string, info: Record<string, unknown> = {}): Promise<void> {
+  await st.deps.hooks?.boundary(name, info);
+}
+
 export function notReady(reasons: string[]): ReadinessResult {
   return { state: 'not_ready', reasons, checkStates: {}, acceptanceStates: {}, requiredCheckIds: [] };
 }

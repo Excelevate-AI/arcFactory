@@ -1,0 +1,150 @@
+import { readFile } from 'node:fs/promises';
+import { isAbsolute, join, resolve } from 'node:path';
+import { approveMap, readMap, renderMapMarkdown, reviseMap, validateMap, writeMap } from '../../plan/index.ts';
+import { parseOrUsage, usageError } from '../args.ts';
+import { approverProblem } from '../approver.ts';
+import { confirmAction } from '../confirm.ts';
+import { reportFailure } from '../errors.ts';
+import { newId } from '../ids.ts';
+import type { Io } from '../io.ts';
+import { loadProject, openStore } from '../project.ts';
+
+export const MAP_FILE = 'docs/arcfactory/map.json';
+
+export const usage = [
+  'usage: arcfactory plan validate [<file>]',
+  '       arcfactory plan show',
+  '       arcfactory plan approve --as "<Name>" [--yes]',
+  '       arcfactory plan revise <file>',
+  '',
+  `The map lives at ${MAP_FILE}. approve records a named human's approval of the exact revision; it needs a typed "yes" on a terminal or --yes.`,
+  'Any change to outcome, acceptance, slices or gates creates a new revision and voids the earlier approval.',
+].join('\n');
+
+export async function run(args: string[], io: Io): Promise<number> {
+  const [sub, ...rest] = args;
+  if (sub === 'validate') return validate(rest, io);
+  if (sub === 'show') return show(rest, io);
+  if (sub === 'approve') return approve(rest, io);
+  if (sub === 'revise') return revise(rest, io);
+  return usageError(io, sub ? `unknown plan command "${sub}"` : 'plan needs a command', usage);
+}
+
+async function loadMap(io: Io, repoRoot: string) {
+  const map = await readMap(repoRoot);
+  if (map.ok) return map.value;
+  const missing = map.errors.some((e) => e.startsWith('map not found'));
+  reportFailure(io, {
+    error: missing ? `${MAP_FILE} not found` : `map is not valid: ${map.errors.join('; ')}`, stage: 'plan', workChanged: 'no',
+    next: missing ? 'Run "arcfactory start" to write a brief proposal, then draft the map.' : `Fix the listed problems in ${MAP_FILE}, then run "arcfactory plan validate".`,
+  });
+  return null;
+}
+
+async function validate(args: string[], io: Io): Promise<number> {
+  const p = parseOrUsage(args, {}, io, usage, true);
+  if (typeof p === 'number') return p;
+  const ctx = await loadProject(io, 'plan');
+  if (!ctx) return 1;
+  const file = p.positionals[0];
+  const path = file ? (isAbsolute(file) ? file : resolve(io.cwd, file)) : join(ctx.repoRoot, ...MAP_FILE.split('/'));
+  const label = file ?? MAP_FILE;
+  let raw: unknown;
+  try { raw = JSON.parse(await readFile(path, 'utf8')); } catch (e) {
+    return reportFailure(io, { error: `${label} cannot be read as JSON: ${(e as Error).message}`, stage: 'plan', workChanged: 'no', next: `Check that ${label} exists and is valid JSON.` });
+  }
+  const valid = validateMap(raw);
+  if (!valid.ok) {
+    return reportFailure(io, { error: `map is not valid: ${valid.errors.join('; ')}`, stage: 'plan', workChanged: 'no', next: `Fix the listed problems in ${label}, then run "arcfactory plan validate" again.` });
+  }
+  const m = valid.value;
+  io.stdout.write(`map valid: ${label} (revision ${m.revision}, ${m.slices.length} slice${m.slices.length === 1 ? '' : 's'}, size ${m.size})\n`);
+  return 0;
+}
+
+async function show(args: string[], io: Io): Promise<number> {
+  const p = parseOrUsage(args, {}, io, usage);
+  if (typeof p === 'number') return p;
+  const ctx = await loadProject(io, 'plan');
+  if (!ctx) return 1;
+  const map = await loadMap(io, ctx.repoRoot);
+  if (!map) return 1;
+  io.stdout.write(renderMapMarkdown(map));
+  return 0;
+}
+
+async function approve(args: string[], io: Io): Promise<number> {
+  const p = parseOrUsage(args, { as: { type: 'string' }, yes: { type: 'boolean' } }, io, usage);
+  if (typeof p === 'number') return p;
+  const who = p.values.as?.trim();
+  if (!who) return usageError(io, 'plan approve needs --as "<Name>": the named human approving this exact revision', usage);
+  const ctx = await loadProject(io, 'plan');
+  if (!ctx) return 1;
+  const map = await loadMap(io, ctx.repoRoot);
+  if (!map) return 1;
+  const now = io.clock.now().toISOString();
+  const refuse = (error: string, next: string) => reportFailure(io, { error, stage: 'plan', workChanged: 'no', next });
+
+  const problem = approverProblem(who, now);
+  if (problem) return refuse(problem, 'Run the command again with your own name in --as.');
+  const grant = { approver: who, at: now, approvalId: newId(io, 'plan-approval') };
+  const trial = approveMap(map, grant);
+  if (!trial.ok) return refuse(trial.errors.join('; '), 'Fix the problem above (an owner named on a slice must approve; a changed map needs "arcfactory plan validate").');
+
+  const owners = [...new Set(map.slices.map((s) => s.owner))];
+  const confirmed = await confirmAction(io, [
+    `Approve plan revision ${map.revision} of ${map.projectId} as ${who}.`,
+    `Owners named on this map: ${owners.join(', ')}.`,
+    `Outcome: ${map.outcome}`,
+    `Slices: ${map.slices.map((s) => s.id).join(', ')}. A later change creates a new revision and voids this approval.`,
+  ], { yes: p.values.yes === true, question: `Approve revision ${map.revision}?` });
+  if (confirmed !== 'confirmed') {
+    return refuse(`approval of revision ${map.revision} was not confirmed; nothing was recorded`,
+      confirmed === 'no_terminal' ? 'Run it on a terminal and type "yes", or add --yes if you are the approver.' : 'Run the command again and type "yes" when you mean it.');
+  }
+  const written = await writeMap(ctx.repoRoot, trial.value);
+  if (!written.ok) return reportFailure(io, { error: `approval not written: ${written.errors.join('; ')}`, stage: 'plan', workChanged: 'unknown', next: `Check ${MAP_FILE}, then run "arcfactory plan show".` });
+  const store = openStore(io, ctx, 'plan');
+  store?.append({ type: 'plan.approved', runId: `plan-r${map.revision}`, data: { revision: map.revision, approver: who, approvalId: grant.approvalId, at: now } });
+  io.stdout.write(`approved: revision ${map.revision} by ${who} at ${now}\n`);
+  return 0;
+}
+
+async function revise(args: string[], io: Io): Promise<number> {
+  const p = parseOrUsage(args, {}, io, usage, true);
+  if (typeof p === 'number') return p;
+  const file = p.positionals[0];
+  if (!file) return usageError(io, 'plan revise needs the proposed map file', usage);
+  const ctx = await loadProject(io, 'plan');
+  if (!ctx) return 1;
+  const current = await loadMap(io, ctx.repoRoot);
+  if (!current) return 1;
+  let raw: unknown;
+  try { raw = JSON.parse(await readFile(isAbsolute(file) ? file : resolve(io.cwd, file), 'utf8')); } catch (e) {
+    return reportFailure(io, { error: `${file} cannot be read as JSON: ${(e as Error).message}`, stage: 'plan', workChanged: 'no', next: `Check that ${file} exists and is valid JSON.` });
+  }
+  const proposed = validateMap(raw);
+  if (!proposed.ok) {
+    return reportFailure(io, { error: `proposed map is not valid: ${proposed.errors.join('; ')}`, stage: 'plan', workChanged: 'no', next: `Fix the listed problems in ${file}.` });
+  }
+  const now = io.clock.now().toISOString();
+  const { map, impact } = reviseMap(current, proposed.value, { at: now });
+  if (impact.changedFields.length === 0) {
+    io.stdout.write(`no material change; revision stays ${current.revision}\n`);
+    return 0;
+  }
+  const written = await writeMap(ctx.repoRoot, map);
+  if (!written.ok) return reportFailure(io, { error: `revision not written: ${written.errors.join('; ')}`, stage: 'plan', workChanged: 'no', next: `Check ${MAP_FILE}, then run "arcfactory plan validate".` });
+  const lines = [
+    `plan revised: revision ${current.revision} -> ${map.revision}`,
+    `changed: ${impact.changedFields.join(', ')}`,
+    `affected slices: ${impact.affectedSliceIds.join(', ') || 'none'}`,
+    `affected acceptance: ${impact.affectedAcceptanceIds.join(', ') || 'none'}`,
+  ];
+  if (impact.invalidatesApproval) {
+    lines.push(`approval of revision ${current.revision} is void: revision ${map.revision} needs the owner's approval ("arcfactory plan approve --as <Name>").`);
+    openStore(io, ctx, 'plan')?.append({ type: 'plan.invalidated', runId: `plan-r${map.revision}`, data: { from: current.revision, to: map.revision, changed: impact.changedFields } });
+  }
+  io.stdout.write(`${lines.join('\n')}\n`);
+  return 0;
+}

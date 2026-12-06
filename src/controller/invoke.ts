@@ -90,7 +90,7 @@ export async function callRole(st: RunState, call: RoleCall): Promise<RoleOutcom
     return { ok: false, invocationId, reason: `${call.role} blocked (${invoked.blocked.kind}): ${invoked.blocked.reason}`, ...(violations.length ? { violations } : {}) };
   }
   const r = invoked.result;
-  emit(st, 'role.result', { ...base, ok: true, status: r.status, contextId: r.contextId, ...(r.blockedReason ? { blockedReason: r.blockedReason } : {}) }, { attempt: call.attempt });
+  emit(st, 'role.result', { ...base, ok: true, status: r.status, contextId: r.contextId, ...(r.candidateHead ? { candidateHead: r.candidateHead } : {}), ...(r.blockedReason ? { blockedReason: r.blockedReason } : {}) }, { attempt: call.attempt });
   if (violations.length > 0) {
     return { ok: false, invocationId, result: r, violations, reason: `${call.role} caused unapproved effects: ${violations.map((v) => `${v.kind} (${v.detail})`).join('; ')}` };
   }

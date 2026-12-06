@@ -4,7 +4,7 @@ import { gitRun } from '../workspace/index.ts';
 import type { Candidate, CheckDefinition, CheckReceipt } from '../domain/types.ts';
 import type { Workspace } from '../workspace/index.ts';
 import { raceAbort, throwIfAborted } from './cancel.ts';
-import { emit } from './state.ts';
+import { boundary, emit } from './state.ts';
 import type { RunState } from './state.ts';
 
 /** 24h: a CI pass older than this is stale and never counts. */
@@ -35,11 +35,16 @@ export async function runChecks(st: RunState, attempt: number, ws: Workspace, ca
   for (const def of st.frozen!.checks) {
     if (!def.required) continue;
     throwIfAborted(st, 'about to run checks');
+    const recorded = st.input.resume?.attempt === attempt
+      ? st.receipts.find((r) => r.checkId === def.id && r.candidateHead === candidate.head && r.definitionDigest === digestOf(def))
+      : undefined;
+    if (recorded) { receipts.push(recorded); continue; } // observed before the crash on this exact head and definition
     const work = def.kind === 'ci' ? ciReceipt(st, def, candidate) : runCheck(def, { cwd: ws.dir, candidateHead: candidate.head, clock: st.deps.clock, runId: st.runId });
     const receipt = await raceAbort(st, work, `check ${def.id} was running`, `check ${def.id} (its process stops at its ${def.timeoutMs}ms timeout at the latest)`);
     receipts.push(receipt);
     st.receipts.push(receipt);
     emit(st, 'check.receipt', { ...receipt }, { attempt });
+    await boundary(st, `check.receipt:${def.id}`);
   }
   return receipts;
 }

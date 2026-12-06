@@ -1,0 +1,52 @@
+import { reportFailure } from './errors.ts';
+import type { Io } from './io.ts';
+import * as approve from './commands/approve.ts';
+import * as demo from './commands/demo.ts';
+import * as doctor from './commands/doctor.ts';
+import * as init from './commands/init.ts';
+import * as packet from './commands/packet.ts';
+import * as plan from './commands/plan.ts';
+import * as resume from './commands/resume.ts';
+import * as run from './commands/run.ts';
+import * as start from './commands/start.ts';
+import * as status from './commands/status.ts';
+
+export const USAGE = [
+  'usage: arcfactory <command> [options]',
+  '',
+  'commands:',
+  '  doctor [--json]',
+  '  init --project <id> --arcstack <version>',
+  '  start "<goal>"',
+  '  plan validate|show|approve|revise',
+  '  status [--json] [--source]',
+  '  run <sliceId> [--mode guided|autonomous] [--yes-risk]',
+  '  resume [--inspect]',
+  '  packet [export <dest>] [--slice <id>]',
+  '  approve <waitingId> --as "<Name>"',
+  '  demo',
+  '',
+  'Run "arcfactory <command> --help" for one command.',
+].join('\n');
+
+interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
+const COMMANDS: Record<string, Command> = { approve, demo, doctor, init, packet, plan, resume, run, start, status };
+
+export async function main(argv: string[], io: Io): Promise<number> {
+  const [name, ...rest] = argv;
+  if (name === '--help' || name === '-h') { io.stdout.write(`${USAGE}\n`); return 0; }
+  const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
+  if (!command) {
+    io.stderr.write(`error: unknown command "${name ?? ''}"\n${USAGE}\n`);
+    return 3;
+  }
+  if (rest.includes('--help') || rest.includes('-h')) { io.stdout.write(`${command.usage}\n`); return 0; }
+  try {
+    return await command.run(rest, io);
+  } catch (e) {
+    return reportFailure(io, {
+      error: `unexpected failure: ${e instanceof Error ? e.message : String(e)}`, stage: name!, workChanged: 'unknown',
+      next: 'Run "arcfactory status" to see the state, then retry; report this if it repeats.',
+    });
+  }
+}

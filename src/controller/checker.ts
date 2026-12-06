@@ -3,7 +3,7 @@ import type { Workspace } from '../workspace/index.ts';
 import type { Candidate, CheckerResult } from '../domain/types.ts';
 import { callRole } from './invoke.ts';
 import { throwIfAborted } from './cancel.ts';
-import { emit, stop } from './state.ts';
+import { boundary, emit, stop } from './state.ts';
 import type { RunState } from './state.ts';
 
 /** Read-only: a checker can look at the candidate but has no tool that edits it (AF-014). */
@@ -54,5 +54,6 @@ export async function checkerAttempt(st: RunState, attempt: number, ws: Workspac
   };
   st.checkerResult = checkerResult;
   emit(st, 'checker.result', { ...checkerResult }, { attempt });
+  await boundary(st, 'checker.result');
   return { ok: true, result: checkerResult };
 }

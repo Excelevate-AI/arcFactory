@@ -5,7 +5,7 @@ import type { Candidate } from '../domain/types.ts';
 import { callRole } from './invoke.ts';
 import { makerMayPush } from './gates.ts';
 import { throwIfAborted } from './cancel.ts';
-import { emit, stop } from './state.ts';
+import { boundary, emit, stop } from './state.ts';
 import type { RunState } from './state.ts';
 
 /** `<stateDir>-workspaces/<runId>-<attempt>`: beside, not inside, the private state dir. */
@@ -28,34 +28,57 @@ export async function makerAttempt(st: RunState, attempt: number, repair: Record
   // Sibling of the private state dir, never inside it: the maker's editable tree must not contain run state (ADR-001, AF-013).
   const dir = workspaceDirFor(deps.stateDir, st.runId, attempt);
   const key = `${st.runId}:${attempt}:workspace`;
+  const resumed = st.input.resume?.attempt === attempt ? st.input.resume : undefined;
 
-  const intent = st.store.intend({ runId: st.runId, sliceId: slice.id, kind: 'workspace.create', target: dir, idempotencyKey: key, data: { base: frozen.base, attempt } });
-  if (!intent.ok) { stop(st, 'blocked', intent.errors); return { ok: false }; }
-  const created = await createWorkspace({ repoRoot: deps.repoRoot, base: frozen.base, dir, stateDir: deps.stateDir });
-  if (!created.ok) {
-    st.store.markUnknown(key, { error: created.errors.join('; ') });
-    stop(st, 'blocked', [`workspace could not be created: ${created.errors.join('; ')}`]);
-    return { ok: false };
+  let ws: Workspace;
+  if (resumed?.workspaceReady) {
+    ws = { repoRoot: deps.repoRoot, dir, base: frozen.base, branch: null };
+  } else {
+    const intent = st.store.intend({ runId: st.runId, sliceId: slice.id, kind: 'workspace.create', target: dir, idempotencyKey: key, data: { base: frozen.base, attempt } });
+    if (!intent.ok) { stop(st, 'blocked', intent.errors); return { ok: false }; }
+    await boundary(st, 'workspace.intended', { key, dir });
+    const created = await createWorkspace({ repoRoot: deps.repoRoot, base: frozen.base, dir, stateDir: deps.stateDir });
+    if (!created.ok) {
+      st.store.markUnknown(key, { error: created.errors.join('; ') });
+      stop(st, 'blocked', [`workspace could not be created: ${created.errors.join('; ')}`]);
+      return { ok: false };
+    }
+    ws = created.value;
+    await boundary(st, 'workspace.created', { key, dir });
+    st.store.confirm(key, { dir, base: frozen.base });
   }
-  const ws = created.value;
-  st.store.confirm(key, { dir, base: frozen.base });
   st.workspace = ws;
 
-  const fingerprint = await repoFingerprint(deps.repoRoot);
-  const called = await callRole(st, {
-    role: 'maker', stage: 'build', attempt, inputRevision: frozen.base, allowedTools: MAKER_TOOLS,
-    allowedPaths: slice.allowedPaths, policy: { allowRepoLog: false, allowPush: makerMayPush(st), allowPr: false },
-    brief: {
-      goal: frozen.brief.goal, constraints: frozen.brief.constraints, definitionOfDone: frozen.brief.definitionOfDone,
-      acceptance: frozen.acceptance, allowedPaths: slice.allowedPaths, allowedData: slice.allowedData,
-      base: frozen.base, workspaceDir: dir, ...(repair ? { repair } : {}),
-    },
-    watch: [deps.repoRoot, dir],
-  });
-  if (!called.ok) { stop(st, 'blocked', [called.reason]); return { ok: false }; }
-  if ((await repoFingerprint(deps.repoRoot)) !== fingerprint) {
-    stop(st, 'blocked', ['the maker changed the base repository outside its worktree']);
-    return { ok: false };
+  let contextId: string;
+  let reported: string | undefined;
+  if (resumed?.candidate) {
+    // Captured before the crash and still exactly what the worktree holds: no new commit, no new event.
+    st.candidate = resumed.candidate;
+    return finishMakerAttempt(st, ws, resumed.candidate, resumed.maker?.contextId ?? '');
+  }
+  if (resumed?.maker) {
+    // The maker's result is already on record; only the capture was lost.
+    contextId = resumed.maker.contextId;
+    reported = resumed.maker.reportedHead;
+  } else {
+    const fingerprint = await repoFingerprint(deps.repoRoot);
+    const called = await callRole(st, {
+      role: 'maker', stage: 'build', attempt, inputRevision: frozen.base, allowedTools: MAKER_TOOLS,
+      allowedPaths: slice.allowedPaths, policy: { allowRepoLog: false, allowPush: makerMayPush(st), allowPr: false },
+      brief: {
+        goal: frozen.brief.goal, constraints: frozen.brief.constraints, definitionOfDone: frozen.brief.definitionOfDone,
+        acceptance: frozen.acceptance, allowedPaths: slice.allowedPaths, allowedData: slice.allowedData,
+        base: frozen.base, workspaceDir: dir, ...(repair ? { repair } : {}),
+      },
+      watch: [deps.repoRoot, dir],
+    });
+    if (!called.ok) { stop(st, 'blocked', [called.reason]); return { ok: false }; }
+    if ((await repoFingerprint(deps.repoRoot)) !== fingerprint) {
+      stop(st, 'blocked', ['the maker changed the base repository outside its worktree']);
+      return { ok: false };
+    }
+    contextId = called.result.contextId;
+    reported = called.result.candidateHead;
   }
 
   const captured = await captureCandidate(ws, { sliceId: slice.id, attempt, clock: deps.clock });
@@ -65,19 +88,24 @@ export async function makerAttempt(st: RunState, attempt: number, repair: Record
   }
   const candidate = captured.value;
   st.candidate = candidate;
+  await boundary(st, 'candidate.committed', { head: candidate.head });
   emit(st, 'candidate.captured', { base: candidate.base, head: candidate.head, changedPaths: candidate.changedPaths }, { attempt });
 
-  const reported = called.result.candidateHead;
-  if (reported !== candidate.head) {
+  if (!resumed?.recapture && reported !== candidate.head) {
     emit(st, 'candidate.invalidated', { head: candidate.head, reason: 'head_mismatch', reported }, { attempt });
     stop(st, 'blocked', [`the maker reported head ${String(reported)} but the worktree is at ${candidate.head}`]);
     return { ok: false };
   }
-  const outside = scopeViolations(candidate.changedPaths, slice.allowedPaths);
+  return finishMakerAttempt(st, ws, candidate, contextId);
+}
+
+/** Scope is checked on every path to a candidate, including one recovered after a crash. */
+function finishMakerAttempt(st: RunState, ws: Workspace, candidate: Candidate, contextId: string): MakerAttempt {
+  const outside = scopeViolations(candidate.changedPaths, st.frozen!.slice.allowedPaths);
   if (outside.length > 0) {
     st.scopeViolations = outside;
     stop(st, 'blocked', [`candidate changed paths outside the slice scope: ${outside.join(', ')}`]);
     return { ok: false };
   }
-  return { ok: true, ws, candidate, contextId: called.result.contextId };
+  return { ok: true, ws, candidate, contextId };
 }

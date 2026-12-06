@@ -49,7 +49,7 @@ export async function attemptLoop(st: RunState): Promise<void> {
   let repair: Record<string, unknown> | undefined;
   let previous: Workspace | undefined;
 
-  for (let attempt = 1; ; attempt++) {
+  for (let attempt = st.input.resume?.attempt ?? 1; ; attempt++) {
     throwIfAborted(st, 'between attempts');
     st.attempts = attempt;
     const made = await makerAttempt(st, attempt, repair);
@@ -65,7 +65,8 @@ export async function attemptLoop(st: RunState): Promise<void> {
     }
     await guardCandidate(st, made.ws, made.candidate);
     const receipts = await runChecks(st, attempt, made.ws, made.candidate);
-    if (receipts.every((r) => r.state === 'pass') && !(await checkerAttempt(st, attempt, made.ws, made.candidate)).ok) return;
+    const checkerRecorded = st.input.resume?.attempt === attempt && st.checkerResult?.candidateHead === made.candidate.head;
+    if (receipts.every((r) => r.state === 'pass') && !checkerRecorded && !(await checkerAttempt(st, attempt, made.ws, made.candidate)).ok) return;
     await judge(st, attempt, made.ws, made.candidate);
     if (st.label === 'ready_for_owner_review') { st.stopReason = 'ready'; st.findings = st.checkerResult?.findings ?? []; return; }
 

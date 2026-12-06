@@ -1,5 +1,5 @@
 import type { RoleRunner } from '../bridge/index.ts';
-import type { RunStore } from '../store/index.ts';
+import type { RunStore, WriterLock } from '../store/index.ts';
 import type {
   Approval, Candidate, CheckDefinition, CheckReceipt, CheckerFinding, CheckerResult, Clock, Mode, ProjectMap,
   ProjectPolicy, Sha, SliceLabel, StopReason,
@@ -31,6 +31,14 @@ export interface DecisionItem {
   reason: string;
 }
 
+/**
+ * Crash-injection seam (AF-024 fault tests). The controller calls `boundary` right after each external write or
+ * evidence append, where a hard kill is hardest to recover from. Production wires nothing, so it is a no-op.
+ */
+export interface ControllerHooks {
+  boundary(name: string, info?: Record<string, unknown>): void | Promise<void>;
+}
+
 export interface ControllerDeps {
   repoRoot: string;
   /** Private run state: events, workspaces, briefs, staged packets. Must be outside the repo. */
@@ -46,11 +54,41 @@ export interface ControllerDeps {
   ids?: IdSource;
   signal?: AbortSignal;
   onDecisionQueued?(item: DecisionItem): void;
+  hooks?: ControllerHooks;
+}
+
+/**
+ * Set by recovery when `runSlice` continues an existing run instead of starting one: no second `run.started`,
+ * the writer lock recovery already holds is reused, and the run's original start time keeps the wall clock honest.
+ */
+export interface ResumePlan {
+  lock?: WriterLock;
+  /** When the run first started: the slice wall clock keeps counting from here. */
+  startedAt?: string;
+  /** The base and scope digest recorded at `slice.frozen`; absent when the run died before freezing. */
+  frozen?: { base: Sha; digest: string };
+  /** The attempt to continue. Attempt numbering never restarts. */
+  attempt?: number;
+  /** The attempt's worktree was reconciled and is in place on the frozen base: do not create it again. */
+  workspaceReady?: boolean;
+  /** Every maker context id already used in this run, so a checker can never be mistaken for one of them. */
+  makerContextIds?: string[];
+  /** The maker already returned ok for this attempt: capture its work instead of invoking it again. */
+  maker?: { contextId: string; reportedHead: Sha };
+  /** The worktree changed after capture and the candidate was invalidated: the new capture is not compared with the maker's reported head. */
+  recapture?: boolean;
+  /** The candidate captured for this attempt, verified to still be exactly what is in the worktree. */
+  candidate?: Candidate;
+  /** Receipts already on record for the run. A receipt for the current head and definition is reused, never re-run. */
+  receipts?: CheckReceipt[];
+  /** The checker result already on record, if any. */
+  checkerResult?: CheckerResult | null;
 }
 
 export interface SliceRunInput {
   sliceId: string;
   runId?: string;
+  resume?: ResumePlan;
   /** Human approvals only. The controller never creates one. */
   approvals?: Approval[];
   doneSliceIds?: string[];

@@ -5,7 +5,7 @@ import type { SourceRef } from '../packet/index.ts';
 import { isSimulated } from '../bridge/index.ts';
 import { sha256Hex } from '../domain/digest.ts';
 import type { CheckReceipt } from '../domain/types.ts';
-import { emit, notReady } from './state.ts';
+import { boundary, emit, notReady } from './state.ts';
 import type { RunState } from './state.ts';
 
 export const MAP_FILE = 'docs/arcfactory/map.json';
@@ -65,11 +65,34 @@ export async function stagePacket(st: RunState): Promise<void> {
   });
 
   const root = join(deps.stateDir, 'packets');
-  const staged = await exportPacket(packet, { destination: root, approvedDestinations: [root], projectId: deps.map.projectId, confirmManifest: () => true });
+  // The packet is an external write (a directory of files): intended first, confirmed only once it is whole.
+  const target = join(root, `${frozen.slice.id}-${head7}`);
+  const key = `${st.runId}:packet.write:${head7}`;
+  const intent = st.store.intend({ runId: st.runId, sliceId: frozen.slice.id, kind: 'packet.write', target, idempotencyKey: key, data: { head: candidate.head } });
+  if (!intent.ok) { st.reasons.push(`proof packet could not be recorded: ${intent.errors.join('; ')}`); return; }
+  const generated = (dir: string, files: string[]) => {
+    st.packet = { dir, files };
+    emit(st, 'packet.generated', { dir, status: packet.json.status, head: candidate.head, files: packet.manifest.files }, { attempt: candidate.attempt });
+  };
+  if (intent.value.alreadyConfirmed) {
+    // A previous process finished (and recovery confirmed) this exact packet: reuse it instead of writing it twice.
+    const names = ['proof-packet.md', 'proof-packet.json', 'manifest.json'];
+    const recorded = st.store.readRun(st.runId);
+    const announced = recorded.ok && recorded.value.some((e) => e.type === 'packet.generated' && e.data['head'] === candidate.head);
+    if (announced) st.packet = { dir: target, files: names.map((n) => join(target, n)) };
+    else generated(target, names.map((n) => join(target, n)));
+    return;
+  }
+  const staged = await exportPacket(packet, {
+    destination: root, approvedDestinations: [root], projectId: deps.map.projectId,
+    confirmManifest: async () => { await boundary(st, 'packet.writing', { dir: target }); return true; },
+  });
   if (!staged.ok) {
+    st.store.markUnknown(key, { error: staged.errors.join('; ') });
     st.reasons.push(`proof packet could not be staged: ${staged.errors.join('; ')}`);
     return;
   }
-  st.packet = { dir: staged.value.directory, files: staged.value.files };
-  emit(st, 'packet.generated', { dir: staged.value.directory, status: packet.json.status, head: candidate.head, files: packet.manifest.files }, { attempt: candidate.attempt });
+  await boundary(st, 'packet.written', { dir: staged.value.directory });
+  generated(staged.value.directory, staged.value.files);
+  st.store.confirm(key, { directory: staged.value.directory, files: staged.value.files.length });
 }

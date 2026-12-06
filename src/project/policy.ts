@@ -36,8 +36,9 @@ function readStrings(raw: Obj, key: string, errors: string[]): string[] {
 
 const TOP_KEYS = [
   'projectId', 'arcstackVersion', 'checks', 'maxAttempts', 'maxRepeatedFindings', 'sliceWallClockMs',
-  'allowPush', 'allowDraftPr', 'exportDestinations', 'includeInPacket',
+  'allowPush', 'allowDraftPr', 'exportDestinations', 'includeInPacket', 'runner',
 ];
+const RUNNER_KEYS = ['command', 'args', 'timeoutMs'];
 const CHECK_KEYS = ['id', 'kind', 'command', 'args', 'cwd', 'timeoutMs', 'required', 'guardPaths'];
 const KINDS: readonly string[] = ['test', 'lint', 'typecheck', 'build', 'ci', 'custom'];
 const PIN = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
@@ -97,6 +98,23 @@ function readCheck(raw: unknown, i: number, seen: Set<string>, errors: string[])
   return def;
 }
 
+function readRunner(raw: unknown, errors: string[]): ProjectPolicy['runner'] | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObj(raw)) { errors.push('runner: must be an object'); return undefined; }
+  unknownKeys(raw, RUNNER_KEYS, 'runner.', errors);
+  const command = raw['command'];
+  if (typeof command !== 'string' || command.trim() === '') errors.push('runner.command: required, an executable name or path');
+  else if (looksLikeShellString(command)) {
+    errors.push(`runner.command: "${command}" looks like a shell string; give the executable in command and its arguments in args`);
+  }
+  const argErrors: string[] = [];
+  const args = readStrings(raw, 'args', argErrors);
+  for (const e of argErrors) errors.push(`runner.${e}`);
+  const t = raw['timeoutMs'];
+  if (t !== undefined && (typeof t !== 'number' || !Number.isInteger(t) || t <= 0)) errors.push('runner.timeoutMs: must be a positive integer (milliseconds)');
+  return { command: command as string, args, ...(typeof t === 'number' ? { timeoutMs: t } : {}) };
+}
+
 export function validatePolicy(raw: unknown): Result<ProjectPolicy> {
   if (!isObj(raw)) return fail('project.json: must be a JSON object');
   const errors: string[] = [];
@@ -124,6 +142,8 @@ export function validatePolicy(raw: unknown): Result<ProjectPolicy> {
     exportDestinations: readStrings(raw, 'exportDestinations', errors),
     includeInPacket: readStrings(raw, 'includeInPacket', errors),
   };
+  const runner = readRunner(raw['runner'], errors);
+  if (runner) policy.runner = runner;
   return errors.length > 0 ? fail(...errors) : ok(policy);
 }
 

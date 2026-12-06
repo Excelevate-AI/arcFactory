@@ -92,6 +92,8 @@ export interface ProjectPolicy {
   allowDraftPr: boolean;             // default false
   exportDestinations: string[];      // approved destination paths for proof packets
   includeInPacket: string[];         // explicit extra items the project policy lets packets include
+  /** The owner-configured process that serves arcStack role invocations over the bridge (command + args, never a shell string). */
+  runner?: { command: string; args: string[]; timeoutMs?: number };
 }
 
 /** Exact code identity for a slice attempt. */

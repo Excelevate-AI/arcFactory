@@ -17,18 +17,27 @@ async function execute(st: RunState): Promise<void> {
     for (const d of admission.decisions) queueDecision(st, { kind: 'decision', action: d.action, target: d.target, scope: `slice:${st.input.sliceId}`, humanOnly: true, summary: d.summary, reason: 'missing decision' });
     return stop(st, admission.stopReason, admission.reasons);
   }
-  const base = await headSha(st.deps.repoRoot);
+  const resume = st.input.resume;
+  const base = resume?.frozen?.base ?? await headSha(st.deps.repoRoot);
   const frozen = freezeAt(st.deps, admission.frozen, base);
   st.frozen = frozen;
   st.label = 'in_progress';
+  st.mapDigest = mapFileDigest(st.deps.repoRoot);
+  const assume = [`base revision ${base} is the repository HEAD at admission`];
+  if (frozen.slice.allowedData.length === 0) assume.push('no data beyond the repository is permitted: the slice declares no allowedData');
+  if (resume?.frozen) {
+    // Already admitted and frozen by the run that died: the approved scope must still be exactly what it froze.
+    st.assumptions.push(...assume);
+    if (frozen.digest !== resume.frozen.digest) {
+      return stop(st, 'blocked', [`the approved scope of slice ${frozen.slice.id} changed since this run froze it; this needs a new scope revision before the run can continue`]);
+    }
+    return attemptLoop(st);
+  }
   emit(st, 'slice.admitted', { owner: frozen.slice.owner, planRevision: frozen.planRevision, size: admission.risk.size, requiredGates: admission.risk.requiredGates, mode: st.deps.mode });
   emit(st, 'slice.frozen', {
     digest: frozen.digest, base, planRevision: frozen.planRevision, allowedPaths: frozen.slice.allowedPaths,
     allowedData: frozen.slice.allowedData, checks: frozen.checks.map((c) => c.id), limits: frozen.limits, owner: frozen.slice.owner,
   });
-  st.mapDigest = mapFileDigest(st.deps.repoRoot);
-  const assume = [`base revision ${base} is the repository HEAD at admission`];
-  if (frozen.slice.allowedData.length === 0) assume.push('no data beyond the repository is permitted: the slice declares no allowedData');
   for (const text of assume) { st.assumptions.push(text); emit(st, 'assumption.recorded', { text }); }
   await attemptLoop(st);
 }
@@ -42,7 +51,11 @@ export async function runSlice(deps: ControllerDeps, input: SliceRunInput): Prom
     store = opened.value;
   }
   const st = newState(deps, input, store, runId);
-  const lock = store.acquireWriterLock({ runId, owner: 'controller' });
+  if (input.resume?.startedAt) st.startedAt = new Date(input.resume.startedAt);
+  if (input.resume?.makerContextIds) st.makerContextIds = [...input.resume.makerContextIds];
+  if (input.resume?.receipts) st.receipts = [...input.resume.receipts];
+  if (input.resume?.checkerResult) st.checkerResult = input.resume.checkerResult;
+  const lock = input.resume?.lock ? { ok: true as const, value: input.resume.lock } : store.acquireWriterLock({ runId, owner: 'controller' });
   if (!lock.ok) {
     st.label = 'blocked';
     st.stopReason = 'blocked';
@@ -50,7 +63,8 @@ export async function runSlice(deps: ControllerDeps, input: SliceRunInput): Prom
     return buildOutcome(st);
   }
   try {
-    emit(st, 'run.started', { mode: deps.mode });
+    if (input.resume) emit(st, 'note', { kind: 'run.resumed' });
+    else emit(st, 'run.started', { mode: deps.mode });
     try {
       await execute(st);
     } catch (e) {
