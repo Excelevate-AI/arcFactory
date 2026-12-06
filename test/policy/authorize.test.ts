@@ -114,3 +114,8 @@ test('every violation is reported so the owner sees why', () => {
   assert.ok(r.violations.some((v) => v.includes('.env')));
   assert.ok(r.violations.some((v) => v.includes('evil.test')));
 });
+
+test('file content arguments are data, not commands: mentioning .env in edited text is not a violation', () => {
+  const r = authorizeToolCall(call({ paths: ['src/config.ts'], args: { new_string: "dotenv.config({ path: '.env' })" } }), grant);
+  assert.equal(r.allowed, true);
+});

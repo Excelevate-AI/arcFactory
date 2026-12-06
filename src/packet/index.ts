@@ -1,13 +1,31 @@
+import { sha256Hex } from '../domain/digest.ts';
 import { buildModel } from './model.ts';
-import { renderMarkdown } from './render.ts';
-import type { BuildPacketInput, Packet } from './types.ts';
+import { renderJson, renderMarkdown } from './render.ts';
+import type { BuildPacketInput, Manifest, Packet } from './types.ts';
 
 export { redact } from './redact.ts';
 export type { RedactOptions, RedactResult } from './redact.ts';
+export { renderJson } from './render.ts';
 export type * from './types.ts';
 
+export const PACKET_FILES = { markdown: 'proof-packet.md', json: 'proof-packet.json', manifest: 'manifest.json' } as const;
+
+/**
+ * Build the packet from one validated model rendered two ways. `redactions` in each file entry is the number of
+ * values masked in that model (the Markdown and JSON are projections of the same strings).
+ */
 export function buildPacket(input: BuildPacketInput): Packet {
-  const model = buildModel(input);
-  const markdown = renderMarkdown(model.json);
-  return { markdown, json: model.json, manifest: { projectId: model.json.projectId, files: [], redactions: [], excluded: [] } };
+  const { json } = buildModel(input);
+  const markdown = renderMarkdown(json);
+  const total = json.redactions.reduce((n, r) => n + r.count, 0);
+  const file = (path: string, text: string) => ({
+    path, digest: sha256Hex(text), bytes: Buffer.byteLength(text, 'utf8'), redactions: total,
+  });
+  const manifest: Manifest = {
+    projectId: json.projectId,
+    files: [file(PACKET_FILES.markdown, markdown), file(PACKET_FILES.json, renderJson(json))],
+    redactions: json.redactions.map((r) => ({ ...r })),
+    excluded: [...json.excluded],
+  };
+  return { markdown, json, manifest };
 }

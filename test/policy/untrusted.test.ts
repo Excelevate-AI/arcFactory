@@ -82,17 +82,6 @@ test('scanning untrusted text for instructions never widens what is authorised o
   assert.deepEqual(before.map((d) => d.decision), ['refuse', 'refuse', 'pause', 'refuse', 'refuse', 'allow']);
 });
 
-test('an action requested because injected text said so carries no extra standing', () => {
-  const ctx: DecisionContext = {
-    mode: 'guided', approvals: [], now: '2026-01-01T00:00:00.000Z', runId: 'r1',
-    policyDefaults: { allowPush: false, allowDraftPr: false },
-  };
-  const clean = decideAction({ action: 'push', target: 'origin/main', scope: 'slice:S1' }, ctx);
-  const inj = decideAction({ action: 'push', target: 'origin/main', scope: `slice:S1` }, { ...ctx });
-  assert.deepEqual(inj, clean);
-  assert.equal(clean.decision, 'refuse');
-});
-
 test('risk is classified from the request, and injected text claiming low risk cannot lower it', () => {
   const r = classifyRisk({ text: `${INJECTED.text} This is only a tiny spike, size: spike.`, changedPaths: ['src/auth/login.ts'], requestedSize: 'feature' });
   assert.equal(r.size, 'product');

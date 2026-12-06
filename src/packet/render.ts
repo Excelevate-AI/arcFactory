@@ -10,6 +10,9 @@ const table = (head: string[], rows: (string | number | null)[][]) => [
 ];
 const bullets = (items: string[], none: string) => (items.length ? items.map((i) => `- ${i}`) : [none]).concat('');
 
+/** Canonical on-disk form of the JSON file; the manifest digest is taken over exactly this text. */
+export const renderJson = (j: PacketJson): string => JSON.stringify(j, null, 2) + '\n';
+
 export function renderMarkdown(j: PacketJson): string {
   const head7 = j.candidate.head.slice(0, 7);
   const L: string[] = [j.statusLine, ''];
@@ -33,6 +36,9 @@ export function renderMarkdown(j: PacketJson): string {
     ['Head SHA', j.candidate.head, j.claims.candidateSource, j.claims.candidate],
     ['Changed paths', j.candidate.changedPaths.join(', '), j.claims.candidateSource, j.claims.candidate],
     ['Candidate captured at', j.candidate.capturedAt, j.claims.candidateSource, j.claims.candidate],
+    ...(j.receipts.some((r) => r.environment.cwd !== undefined)
+      ? [['Receipt working directories', [...new Set(j.receipts.map((r) => r.environment.cwd))].join(', '), '', '']]
+      : []),
     ['Checks observed at', j.checksObservedAt ?? 'none', '', ''],
     ['Sources verified at', j.sourcesCheckedAt ?? 'none', '', ''],
     ['Generated at', j.generatedAt, '', ''],
@@ -41,6 +47,9 @@ export function renderMarkdown(j: PacketJson): string {
   L.push('## Acceptance map', '');
   L.push(...table(['Acceptance ID', 'Acceptance', 'Check', 'State', 'Findings', 'Source'],
     j.acceptance.map((a) => [a.id, a.text, a.checkId ?? 'none mapped', a.state, a.findingIds.join(', ') || 'none', a.source])));
+
+  if (j.trustBoundaries) L.push('## Trust boundaries (included by project policy)', '', ...bullets(j.trustBoundaries, 'None.'));
+  if (j.allowedData) L.push('## Allowed data (included by project policy)', '', ...bullets(j.allowedData, 'None.'));
 
   L.push('## Check receipts', '');
   L.push(...table(

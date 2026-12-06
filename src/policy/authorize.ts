@@ -98,6 +98,9 @@ const OPAQUE_FORBIDDEN = new RegExp(
   ].join('|') + ')(?![\\w-])', 'i',
 );
 
+/** Arguments that are executed rather than stored: scanned for forbidden locations. File content is not. */
+const COMMAND_ARG_KEYS = new Set(['command', 'cmd', 'script', 'args', 'argv', 'commandline', 'shell', 'run', 'exec']);
+
 const PATH_ARG_KEYS = new Set(['path', 'paths', 'file', 'files', 'file_path', 'filepath', 'cwd', 'dir', 'directory', 'destination', 'dest', 'notebook_path', 'filename']);
 
 function strings(value: unknown, out: string[] = []): string[] {
@@ -151,6 +154,7 @@ export function authorizeToolCall(call: ToolCall, grant: ToolGrant): Authorizati
 
   const privateText = (grant.privatePaths ?? []).map((p) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()).filter(Boolean);
   for (const [key, value] of Object.entries(call.args)) {
+    if (!COMMAND_ARG_KEYS.has(key.toLowerCase())) continue;
     for (const text of strings(value)) {
       const flat = text.replace(/\\/g, '/');
       if (OPAQUE_FORBIDDEN.test(flat) || privateText.some((p) => flat.toLowerCase().includes(p))) {

@@ -50,6 +50,8 @@ test('maker actions cannot change the base repo or its remote', async () => {
   for (const branch of [undefined, 'arcfactory/s1-a1']) {
     const f = await fixture(branch);
     const baseBefore = await repoFingerprint(f.root);
+    const refsBefore = git(f.root, 'for-each-ref', '--format=%(refname) %(objectname)').split('\n');
+    const statusBefore = git(f.root, 'status', '--porcelain');
     const remoteBefore = git(f.remote, 'for-each-ref');
     const notesBefore = readFileSync(join(f.root, 'untracked-notes.txt'), 'utf8');
 
@@ -61,7 +63,16 @@ test('maker actions cannot change the base repo or its remote', async () => {
     assert.equal(readFileSync(join(f.root, 'untracked-notes.txt'), 'utf8'), notesBefore);
     assert.equal(existsSync(join(f.root, 'src/new.ts')), false);
     assert.equal(readFileSync(join(f.root, 'src/a.ts'), 'utf8'), 'export const a = 1;\n');
-    assert.equal(await repoFingerprint(f.root), baseBefore, 'base fingerprint changed');
+    if (branch === undefined) {
+      assert.equal(await repoFingerprint(f.root), baseBefore, 'base fingerprint changed');
+    } else {
+      // the maker's own named branch is the one ref allowed to move; every other ref, HEAD and the tree must not
+      const others = git(f.root, 'for-each-ref', '--format=%(refname) %(objectname)').split('\n').filter((l) => !l.startsWith(`refs/heads/${branch} `));
+      assert.deepEqual(others, refsBefore.filter((l) => !l.startsWith(`refs/heads/${branch} `)));
+      assert.equal(git(f.root, 'status', '--porcelain'), statusBefore);
+      assert.equal(git(f.root, 'stash', 'list'), '');
+      assert.notEqual(git(f.root, 'rev-parse', branch), f.base, 'maker commit should be on its own branch');
+    }
   }
 });
 

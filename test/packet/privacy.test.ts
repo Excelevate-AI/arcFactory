@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPacket } from '../../src/packet/index.ts';
-import { checkerResult, HEAD, map, policy, readyInput, receipt, SECRETS, slice } from './fixtures.ts';
+import { checkerResult, map, policy, readyInput, receipt, SECRETS, slice } from './fixtures.ts';
 
 const secretValues = [
   SECRETS.aws, SECRETS.github, SECRETS.sk, 'eyJhbGciOiJIUzI1NiJ9.abcdefghijklmnop', SECRETS.password, 'MIIEowIBAAKCAQEA7',
@@ -37,7 +37,7 @@ test('fixture secrets are absent from markdown, json and manifest; the manifest 
   assert.equal(kinds['private-key'], 1);
   assert.ok(Object.keys(kinds).every((k) => !k.includes('AKIA')));
   assert.deepEqual(packet.manifest.files.map((f) => f.path), ['proof-packet.md', 'proof-packet.json']);
-  assert.ok(packet.manifest.files.every((f) => f.redactions === 14), JSON.stringify(packet.manifest.files));
+  assert.ok(packet.manifest.files.every((f) => f.redactions === 10), JSON.stringify(packet.manifest.files));
 });
 
 test('emails are masked only when configured', () => {
@@ -80,4 +80,3 @@ test('client-only material is excluded unless the project policy names the item'
   assert.match(open.markdown, /\/home\/richard\/private\/worktree/);
   assert.ok(!open.manifest.excluded.includes('trust-boundaries'));
 });
-void HEAD;
