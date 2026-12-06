@@ -13,7 +13,7 @@ import { recoveryMap, recoveryPolicy, RUN_ID } from './fixtures.ts';
 
 const CHILD = join(dirname(fileURLToPath(import.meta.url)), 'child.ts');
 
-export interface Crash { crashAt: string; tornLog?: boolean; partialPacket?: boolean; makerCrashes?: boolean }
+export interface Crash { crashAt: string; tornLog?: boolean; partialPacket?: boolean; makerCrashes?: boolean; crashNth?: number; badFirst?: boolean }
 
 export function makeRecoveryProject(): Project {
   const { runner } = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });

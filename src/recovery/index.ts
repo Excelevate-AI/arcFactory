@@ -13,10 +13,11 @@ import { stateDirBlocker } from './preflight.ts';
 import { worktreeFacts } from './worktree.ts';
 import { planCandidateWork } from './candidate.ts';
 import type { CandidateWork } from './candidate.ts';
+import { detectDrift } from './drift.ts';
 import { reconcileEffect } from './reconcile.ts';
 import type { Reconciliation } from './reconcile.ts';
 import { locateRun } from './runs.ts';
-import type { Blocker, InspectReport, ResumeOptions, ResumeOutcome } from './types.ts';
+import type { InspectReport, ProviderProbe, ResumeOptions, ResumeOutcome } from './types.ts';
 
 export type * from './types.ts';
 
@@ -28,6 +29,9 @@ function describeHolder(h: LockHolder): string {
 function inspectLock(deps: ControllerDeps): LockStatus {
   return new WriterLockFile(deps.stateDir, new EventLog(path.join(deps.stateDir, 'events.jsonl'), deps.clock)).inspect();
 }
+
+/** Default readback: nothing is available, so every external effect stays unknown and blocked (NFR-04). */
+const noProbe: ProviderProbe = { pushedRef: () => 'unknown', prExists: () => 'unknown' };
 
 const NOTHING = 'No unfinished run exists. Start a slice with "arcfactory run <slice-id>".';
 const finishedText = (runId: string): string => `Run ${runId} already finished. Review its candidate, or start the next slice with "arcfactory run <slice-id>".`;
@@ -51,7 +55,13 @@ interface Analysis {
 }
 
 /** Everything resume would learn from reality, without changing any of it. */
-async function analyze(deps: ControllerDeps, opts: ResumeOptions, confirm: (key: string, data: Record<string, unknown>) => void, holdsLock = false): Promise<Analysis> {
+interface Writers {
+  confirm: (key: string, data: Record<string, unknown>) => void;
+  markUnknown: (key: string, data: Record<string, unknown>) => void;
+}
+const readOnly: Writers = { confirm: () => {}, markUnknown: () => {} };
+
+async function analyze(deps: ControllerDeps, opts: ResumeOptions, writers: Writers, holdsLock = false, reconcile = true): Promise<Analysis> {
   const unsafe = stateDirBlocker(deps.repoRoot, deps.stateDir);
   if (unsafe) return { report: { ...empty(opts.runId ?? '', 'blocked', unsafe.instruction), blockers: [unsafe] }, steps: [], work: null, open: null };
   const events = readEvents(deps);
@@ -73,25 +83,29 @@ async function analyze(deps: ControllerDeps, opts: ResumeOptions, confirm: (key:
     return { report, steps: [], work: null, open: { runId: found.runId, sliceId: found.sliceId, events: found.events } };
   }
 
+  if (lock.state === 'stale') report.safeNextAction = `Run "arcfactory resume" to continue ${found.runId} (the writer lock of the dead process will be taken over).`;
+  if (!reconcile) return { report, steps: [], work: null, open: { runId: found.runId, sliceId: found.sliceId, events: found.events } };
   const progress = deriveProgress(found.events);
   const steps: Reconciliation[] = [];
   for (const effect of pendingEffectsOf(found.events)) {
-    steps.push(await reconcileEffect({ repoRoot: deps.repoRoot, confirm, base: progress.frozen?.base ?? null }, effect));
+    steps.push(await reconcileEffect({ repoRoot: deps.repoRoot, ...writers, probe: opts.probe ?? noProbe, base: progress.frozen?.base ?? null }, effect));
   }
   const dir = workspaceDirFor(deps.stateDir, found.runId, progress.attempt);
   const work = await planCandidateWork({ repoRoot: deps.repoRoot, dir, runId: found.runId, sliceId: found.sliceId, progress, append: (e) => { deps.store?.append(e); } });
   report.reconciled = steps.map((s) => s.entry);
   for (const s of steps) if (s.blocker) report.blockers.push(s.blocker);
+  report.blockers.push(...await detectDrift(deps.repoRoot, progress));
+  if (report.blockers[0]) { report.state = 'blocked'; report.safeNextAction = report.blockers[0].instruction; }
   return { report, steps, work, open: { runId: found.runId, sliceId: found.sliceId, events: found.events } };
 }
 
 /** Read-only reconciliation report (`arcfactory status` and dry-run). Never writes. */
 export async function inspectRun(deps: ControllerDeps, opts: ResumeOptions = {}): Promise<InspectReport> {
-  return (await analyze(deps, opts, () => {})).report;
+  return (await analyze(deps, opts, readOnly)).report;
 }
 
 export async function resumeRun(deps: ControllerDeps, opts: ResumeOptions = {}): Promise<ResumeOutcome> {
-  const peek = await analyze(deps, opts, () => {});
+  const peek = await analyze(deps, opts, readOnly, false, false);
   if (peek.report.state !== 'resumable') return { ...peek.report, state: peek.report.state as ResumeOutcome['state'] };
 
   let store: RunStore | undefined = deps.store;
@@ -110,11 +124,12 @@ export async function resumeRun(deps: ControllerDeps, opts: ResumeOptions = {}):
       store.append({ type: 'note', runId, data: { kind: 'stale_lock_taken_over', previous: { runId: previous.holder.runId, owner: previous.holder.owner, pid: previous.holder.pid } } });
     }
     const live = { ...deps, store };
-    const confirm = (key: string, data: Record<string, unknown>) => { store.confirm(key, data); };
-    const analysis = await analyze(live, opts, confirm, true);
+    const writers: Writers = { confirm: (key, data) => { store.confirm(key, data); }, markUnknown: (key, data) => { store.markUnknown(key, data); } };
+    const analysis = await analyze(live, opts, writers, true);
     for (const step of analysis.steps) await step.apply?.();
     const open = analysis.open!;
     const progress = deriveProgress(open.events);
+    if (analysis.report.blockers.length > 0) return await blockRun(store, analysis, open.sliceId, deps);
     const worked = analysis.work ? await analysis.work.apply() : null;
     if (worked?.invalidated) { progress.candidate = null; progress.checkerResult = null; }
     if (worked) analysis.report.candidate = { head: progress.candidate?.head ?? '', preserved: worked.preserved, invalidated: worked.invalidated };
@@ -123,7 +138,15 @@ export async function resumeRun(deps: ControllerDeps, opts: ResumeOptions = {}):
     handedOver = true;
     const outcome = await runSlice(live, {
       sliceId: open.sliceId, runId, doneSliceIds: [],
-      resume: { lock: lock.value, startedAt: progress.startedAt, attempt: progress.attempt, workspaceReady, recapture: worked?.invalidated === true, makerContextIds: progress.makerContextIds, ...(progress.maker ? { maker: progress.maker } : {}), ...(progress.candidate ? { candidate: progress.candidate } : {}), receipts: progress.receipts, checkerResult: progress.checkerResult, ...(progress.frozen ? { frozen: progress.frozen } : {}) },
+      resume: {
+        lock: lock.value, startedAt: progress.startedAt, attempt: progress.attempt, workspaceReady,
+        recapture: worked?.invalidated === true, makerContextIds: progress.makerContextIds,
+        receipts: progress.receipts, sightings: progress.sightings, checkerResult: progress.checkerResult,
+        ...(progress.maker ? { maker: progress.maker } : {}),
+        ...(progress.candidate ? { candidate: progress.candidate } : {}),
+        ...(progress.repair ? { repair: progress.repair } : {}),
+        ...(progress.frozen ? { frozen: progress.frozen } : {}),
+      },
     });
     const candidate = outcome.candidate
       ? { head: outcome.candidate.head, preserved: analysis.report.candidate?.preserved ?? false, invalidated: analysis.report.candidate?.invalidated ?? false }
@@ -132,4 +155,21 @@ export async function resumeRun(deps: ControllerDeps, opts: ResumeOptions = {}):
   } finally {
     if (!handedOver) lock.value.release();
   }
+}
+
+/** Leave the run open and tell status the one safe next action: one `note`, one `decision.queued` per blocker. */
+async function blockRun(store: RunStore, analysis: Analysis, sliceId: string, deps: ControllerDeps): Promise<ResumeOutcome> {
+  const { report } = analysis;
+  const runId = report.runId;
+  const existing = store.readRun(runId);
+  const queued = new Set(existing.ok ? existing.value.filter((e) => e.type === 'decision.queued').map((e) => String(e.data['id'])) : []);
+  const owner = deps.map.slices.find((s) => s.id === sliceId)?.owner;
+  for (const b of report.blockers) {
+    const id = `reconcile:${b.key ?? b.kind}`;
+    if (queued.has(id)) continue;
+    store.append({ type: 'note', runId, sliceId, data: { kind: 'resume_blocked', stage: b.stage, workChanged: b.workChanged, what: b.what, ...(b.key ? { key: b.key } : {}) } });
+    store.append({ type: 'decision.queued', runId, sliceId, data: { id, question: b.instruction, ...(owner ? { owner } : {}) } });
+  }
+  const held = deriveProgress(analysis.open!.events).candidate;
+  return { ...report, candidate: held ? { head: held.head, preserved: false, invalidated: false } : null, state: 'blocked' };
 }

@@ -81,6 +81,10 @@ export interface ResumePlan {
   candidate?: Candidate;
   /** Receipts already on record for the run. A receipt for the current head and definition is reused, never re-run. */
   receipts?: CheckReceipt[];
+  /** The repair input the previous attempt's failure produced, for this attempt's maker. */
+  repair?: Record<string, unknown>;
+  /** Fingerprints of every finding already sent back to a maker, so the repeated-finding cap keeps counting. */
+  sightings?: string[];
   /** The checker result already on record, if any. */
   checkerResult?: CheckerResult | null;
 }

@@ -6,6 +6,7 @@ import { mapFileDigest, stagePacket } from './handoff.ts';
 import { attemptLoop } from './loop.ts';
 import { admit, freezeAt } from './admission.ts';
 import { headSha } from '../workspace/index.ts';
+import { currentBranch, watchedRemoteRefs } from './drift.ts';
 import { buildOutcome, emit, newState, queueDecision, stop } from './state.ts';
 import type { RunState } from './state.ts';
 
@@ -33,10 +34,12 @@ async function execute(st: RunState): Promise<void> {
     }
     return attemptLoop(st);
   }
+  const branch = await currentBranch(st.deps.repoRoot);
+  const remoteRefs = await watchedRemoteRefs(st.deps.repoRoot, branch, frozen.slice.id);
   emit(st, 'slice.admitted', { owner: frozen.slice.owner, planRevision: frozen.planRevision, size: admission.risk.size, requiredGates: admission.risk.requiredGates, mode: st.deps.mode });
   emit(st, 'slice.frozen', {
     digest: frozen.digest, base, planRevision: frozen.planRevision, allowedPaths: frozen.slice.allowedPaths,
-    allowedData: frozen.slice.allowedData, checks: frozen.checks.map((c) => c.id), limits: frozen.limits, owner: frozen.slice.owner,
+    branch, remoteRefs, allowedData: frozen.slice.allowedData, checks: frozen.checks.map((c) => c.id), limits: frozen.limits, owner: frozen.slice.owner,
   });
   for (const text of assume) { st.assumptions.push(text); emit(st, 'assumption.recorded', { text }); }
   await attemptLoop(st);

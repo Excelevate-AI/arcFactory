@@ -6,8 +6,8 @@ import { liveScopeDigest } from './admission.ts';
 import { throwIfAborted } from './cancel.ts';
 import { checkerAttempt } from './checker.ts';
 import { judge } from './judge.ts';
-import { makerAttempt } from './maker.ts';
-import { emit, stop } from './state.ts';
+import { makerAttempt, workspaceDirFor } from './maker.ts';
+import { boundary, emit, stop } from './state.ts';
 import type { RunState } from './state.ts';
 import { gateActions } from './gates.ts';
 import { guardCandidate, runChecks } from './verify.ts';
@@ -45,9 +45,12 @@ export async function attemptLoop(st: RunState): Promise<void> {
   const { deps } = st;
   const limits = st.frozen!.limits;
   const capped: ProjectPolicy = { ...deps.policy, ...limits };
-  const sightings: string[] = [];
-  let repair: Record<string, unknown> | undefined;
-  let previous: Workspace | undefined;
+  const resume = st.input.resume;
+  const sightings: string[] = [...(resume?.sightings ?? [])];
+  let repair: Record<string, unknown> | undefined = resume?.repair;
+  let previous: Workspace | undefined = resume?.attempt && resume.attempt > 1
+    ? { repoRoot: deps.repoRoot, dir: workspaceDirFor(deps.stateDir, st.runId, resume.attempt - 1), base: st.frozen!.base, branch: null }
+    : undefined;
 
   for (let attempt = st.input.resume?.attempt ?? 1; ; attempt++) {
     throwIfAborted(st, 'between attempts');
@@ -93,6 +96,7 @@ async function dropWorkspace(st: RunState, ws: Workspace, attempt: number): Prom
   const key = `${st.runId}:${attempt}:workspace.remove`;
   const intent = st.store.intend({ runId: st.runId, sliceId: st.input.sliceId, kind: 'workspace.remove', target: ws.dir, idempotencyKey: key });
   if (!intent.ok) return;
+  await boundary(st, 'workspace.removing', { key, dir: ws.dir });
   const removed = await removeWorkspace(ws);
   if (removed.ok) st.store.confirm(key, { dir: ws.dir });
   else st.store.markUnknown(key, { error: removed.errors.join('; ') });

@@ -3,12 +3,13 @@
 // never shows a stale green, a defined end and a free lock.
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { resumeRun } from '../../src/recovery/index.ts';
 import type { ResumeOutcome } from '../../src/recovery/index.ts';
-import { makeIdSource } from '../../src/controller/index.ts';
+import { makeIdSource, workspaceDirFor } from '../../src/controller/index.ts';
+import { writeIn } from '../controller/harness.ts';
 import type { Project } from '../controller/harness.ts';
 import { coherence, crashChild, eventsOf, finishingRunner, makeRecoveryProject, statusOf, worktreesFor } from './faults.ts';
 import type { Crash } from './faults.ts';
@@ -160,5 +161,22 @@ test('(g) killed with half an event line on disk: the torn tail is discarded, th
   }, (p) => {
     assert.equal(readFileSync(join(p.stateDir, 'events.jsonl'), 'utf8').endsWith('"type":"no'), true);
     assert.deepEqual(statusOf(p).checks.map((c) => c.state), ['pass', 'planned']);
+  });
+});
+
+test('(h) a directory squats on the workspace path but is not a registered worktree: it is removed and the worktree is created once under the same key', async () => {
+  await faultScenario({ crashAt: 'workspace.intended' }, (p, out) => {
+    assert.deepEqual(out.reconciled.map((r) => [r.kind, r.action]), [['workspace.create', 'recreate']]);
+    assert.equal(existsSync(join(workspaceDirFor(p.stateDir, 'run-1', 1), 'junk.txt')), false);
+  }, (p) => {
+    writeIn(workspaceDirFor(p.stateDir, 'run-1', 1), 'junk.txt', 'left by a killed git worktree add\n');
+  });
+});
+
+test('(i) the worktree was confirmed in the log but its directory is gone and git still lists it: pruned and created again, never listed twice', async () => {
+  await faultScenario({ crashAt: 'workspace.created' }, (p, out) => {
+    assert.deepEqual(out.reconciled.map((r) => [r.kind, r.action]), [['workspace.create', 'retry_safe']]);
+  }, (p) => {
+    rmSync(workspaceDirFor(p.stateDir, 'run-1', 1), { recursive: true, force: true });
   });
 });

@@ -1,5 +1,6 @@
-import type { Candidate, CheckReceipt, CheckerResult, RunEvent, Sha } from '../domain/types.ts';
+import type { Candidate, CheckReceipt, CheckerFinding, CheckerResult, RunEvent, Sha } from '../domain/types.ts';
 import type { PendingEffect } from '../store/index.ts';
+import { fingerprintFinding } from '../readiness/index.ts';
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
@@ -8,7 +9,7 @@ export interface Progress {
   runId: string;
   sliceId: string;
   startedAt: string;
-  frozen: { base: Sha; digest: string } | null;
+  frozen: { base: Sha; digest: string; branch: string | null; remoteRefs: Record<string, string> | null } | null;
   /** The attempt to continue: the highest one that has begun, or the next one when its repair was already requested. */
   attempt: number;
   /** Maker contexts of the attempts before this one. */
@@ -18,6 +19,9 @@ export interface Progress {
   /** The newest captured candidate of this attempt that was not invalidated. */
   candidate: Candidate | null;
   receipts: CheckReceipt[];
+  /** What this attempt's maker must be told about the previous attempt's failure; null on a first attempt. */
+  repair: Record<string, unknown> | null;
+  sightings: string[];
   checkerResult: CheckerResult | null;
 }
 
@@ -54,13 +58,25 @@ export function deriveProgress(runEvents: readonly RunEvent[]): Progress {
   const verdict = text(checkerEvent?.data['verdict']);
   const checkerResult = checkerEvent && (verdict === 'pass' || verdict === 'fail' || verdict === 'blocked')
     ? (checkerEvent.data as unknown as CheckerResult) : null;
+  const repairs = runEvents.filter((e) => e.type === 'repair.requested');
+  const sent = repairs.flatMap((e) => (Array.isArray(e.data['findings']) ? (e.data['findings'] as CheckerFinding[]) : []));
+  const lastRepair = repairs.filter((e) => e.attempt === attempt - 1).at(-1);
+  const previousHead = text(lastRepair?.data['previousHead']);
+  const receipts = runEvents.filter((e) => e.type === 'check.receipt').map((e) => e.data as unknown as CheckReceipt);
+  const repair = lastRepair && previousHead
+    ? {
+      previousAttempt: attempt - 1, previousHead, findings: lastRepair.data['findings'],
+      previousReceipts: receipts.filter((r) => r.candidateHead === previousHead).map((r) => ({ checkId: r.checkId, state: r.state, cause: r.cause ?? null, outputExcerpt: r.outputExcerpt })),
+    }
+    : null;
   return {
+    repair, sightings: sent.map(fingerprintFinding),
     candidate, checkerResult,
-    receipts: runEvents.filter((e) => e.type === 'check.receipt').map((e) => e.data as unknown as CheckReceipt),
+    receipts,
     makerContextIds: earlier,
     maker: contextId && reportedHead ? { contextId, reportedHead } : null,
     runId: started.runId, sliceId: started.sliceId ?? '', startedAt: started.ts,
-    frozen: base && digest ? { base, digest } : null, attempt,
+    frozen: base && digest ? { base, digest, branch: text(frozenEvent?.data['branch']), remoteRefs: remoteRefsOf(frozenEvent?.data['remoteRefs']) } : null, attempt,
   };
 }
 
@@ -84,4 +100,9 @@ export function pendingEffectsOf(runEvents: readonly RunEvent[]): PendingEffect[
     });
   }
   return out;
+}
+
+function remoteRefsOf(v: unknown): Record<string, string> | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, sha]) => typeof sha === 'string')) as Record<string, string>;
 }

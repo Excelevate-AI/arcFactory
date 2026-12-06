@@ -19,6 +19,10 @@ interface ChildConfig {
   partialPacket?: boolean;
   /** Die inside the maker after it wrote an uncommitted file. */
   makerCrashes?: boolean;
+  /** Die at the nth time the boundary is crossed (default 1). */
+  crashNth?: number;
+  /** The first maker attempt writes content the unit check rejects; the repair attempt writes the right content. */
+  badFirst?: boolean;
 }
 
 const cfg = JSON.parse(process.env['ARCF_CHILD'] ?? '{}') as ChildConfig;
@@ -38,10 +42,14 @@ const crashingMaker: Step = (inv) => {
   die();
 };
 
-const r = roles({ maker: cfg.makerCrashes ? crashingMaker : makerWrites(GOOD_FILES), checker: checkerPasses() });
+const seen = new Map<string, number>();
+const maker: Step | Step[] = cfg.makerCrashes ? crashingMaker
+  : cfg.badFirst ? [makerWrites({ 'src/feature/done.txt': 'nope\n' }), makerWrites(GOOD_FILES)]
+  : makerWrites(GOOD_FILES);
+const r = roles({ maker, checker: checkerPasses() });
 await runSlice({
   repoRoot: cfg.repoRoot, stateDir: cfg.stateDir, policy: recoveryPolicy(), map: recoveryMap(), runner: r.runner,
   clock: testClock(), mode: 'guided', ids: makeIdSource('c'),
-  hooks: { boundary: (name, info) => { if (name === cfg.crashAt) die(info); } },
+  hooks: { boundary: (name, info) => { const n = (seen.get(name) ?? 0) + 1; seen.set(name, n); if (name === cfg.crashAt && n === (cfg.crashNth ?? 1)) die(info); } },
 }, { sliceId: 'S1', runId: RUN_ID });
 process.exit(0);
