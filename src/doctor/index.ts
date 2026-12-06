@@ -1,0 +1,42 @@
+import { loadPolicy } from '../project/index.ts';
+import { projectItems } from './project.ts';
+import { arcstackItem, claudeItem, gitItems, nodeItem, nodeOnPathItem, shItem } from './runtime.ts';
+import { stateItem } from './state.ts';
+import { defaultProbes } from './probes.ts';
+import type { DoctorItem, DoctorOptions, DoctorReport } from './types.ts';
+
+export type { DoctorItem, DoctorOptions, DoctorProbes, DoctorReport, DoctorStage, DoctorStatus } from './types.ts';
+
+export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
+  const platform = opts.platform ?? process.platform;
+  const env = opts.env ?? process.env;
+  const probes = { ...defaultProbes, ...opts.probes };
+  const policy = loadPolicy(opts.repoRoot);
+  const items: DoctorItem[] = [];
+
+  items.push(nodeItem(probes));
+  items.push(...(await gitItems(probes, opts.repoRoot, env)));
+  const claude = await claudeItem(probes, env);
+  items.push(claude.item);
+  items.push(await arcstackItem(probes, env, claude.found, policy.ok ? policy.value.arcstackVersion : null));
+  items.push(nodeOnPathItem(env, platform, opts.repoRoot));
+
+  items.push(policy.ok
+    ? stateItem(opts.repoRoot, opts.stateDirResolver({ projectId: policy.value.projectId, repoRoot: opts.repoRoot }))
+    : {
+      id: 'state-dir', stage: 'state', status: 'warn',
+      message: 'State directory not checked: it is project-scoped and the project recipe is not readable.',
+    });
+
+  if (platform === 'win32') items.push(await shItem(probes, env));
+  items.push(...projectItems(opts.repoRoot, policy, { env, platform }));
+
+  const runtimeOk = !items.some((i) => i.status === 'blocked' && (i.stage === 'runtime' || i.stage === 'state'));
+  const anyBlocked = items.some((i) => i.status === 'blocked');
+  return {
+    items,
+    canPlan: runtimeOk && policy.ok,
+    canInvokeArcstack: runtimeOk,
+    canAdmitMaker: !anyBlocked && !items.some((i) => i.blocksMaker === true),
+  };
+}

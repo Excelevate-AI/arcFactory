@@ -1,0 +1,50 @@
+import { detectWeakenedTests, guardChanges, runCheck, validateCiResult } from '../checks/index.ts';
+import { digestOf } from '../domain/digest.ts';
+import { gitRun } from '../workspace/index.ts';
+import type { Candidate, CheckDefinition, CheckReceipt } from '../domain/types.ts';
+import type { Workspace } from '../workspace/index.ts';
+import { emit } from './state.ts';
+import type { RunState } from './state.ts';
+
+/** 24h: a CI pass older than this is stale and never counts. */
+const CI_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * AF-022: a CI result is evidence only after validateCiResult accepts it for exactly this head. A missing
+ * provider or a provider failure is an unreachable result, which is blocked. The receipt is bound to the
+ * configured definition so readiness can match it to the check it observes.
+ */
+async function ciReceipt(st: RunState, def: CheckDefinition, candidate: Candidate): Promise<CheckReceipt> {
+  const ci = st.deps.ci;
+  let raw: unknown = null;
+  if (ci) {
+    try { raw = await ci.result(candidate.head, def); } catch (e) { raw = { error: String(e) }; }
+  }
+  const validated = validateCiResult(raw, {
+    candidateHead: candidate.head, provider: ci?.name ?? 'none', now: st.deps.clock.now(), maxAgeMs: CI_MAX_AGE_MS,
+    checkId: def.id, runId: st.runId,
+  });
+  if (!validated.ok) throw new Error(validated.errors.join('; '));
+  return { ...validated.value, definitionDigest: digestOf(def) };
+}
+
+/** Run every required check the slice depends on against the candidate, in the worktree. Never throws. */
+export async function runChecks(st: RunState, attempt: number, ws: Workspace, candidate: Candidate): Promise<CheckReceipt[]> {
+  const receipts: CheckReceipt[] = [];
+  for (const def of st.frozen!.checks) {
+    if (!def.required) continue;
+    const receipt = def.kind === 'ci' ? await ciReceipt(st, def, candidate) : await runCheck(def, { cwd: ws.dir, candidateHead: candidate.head, clock: st.deps.clock, runId: st.runId });
+    receipts.push(receipt);
+    st.receipts.push(receipt);
+    emit(st, 'check.receipt', { receipt }, { attempt });
+  }
+  return receipts;
+}
+
+/** AF-017: tests, CI and factory files touched by the candidate, and assertions it weakened. Reads the real diff. */
+export async function guardCandidate(st: RunState, ws: Workspace, candidate: Candidate): Promise<void> {
+  const flagged = guardChanges(candidate.changedPaths, st.frozen!.checks);
+  const diff = await gitRun(ws.dir, ['diff', '--no-renames', candidate.base, candidate.head]);
+  const weakened = diff.code === 0 ? detectWeakenedTests(diff.stdout) : [`diff could not be read: ${diff.stderr.trim()}`];
+  st.guard = { flagged: flagged.flagged || weakened.length > 0, paths: flagged.paths, weakened };
+}

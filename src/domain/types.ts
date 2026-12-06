@@ -193,3 +193,25 @@ export interface RunEvent {
 /** Injected so tests are deterministic. */
 export interface Clock { now(): Date }
 export const systemClock: Clock = { now: () => new Date() };
+
+export type StopReason =
+  | 'ready' | 'blocked' | 'max_attempts' | 'repeated_finding' | 'wall_clock'
+  | 'cancelled' | 'gate_open' | 'plan_not_approved' | 'scope_unresolved';
+
+/**
+ * Payload contract for `RunEvent.data`, per event type. Producers (controller, recovery) MUST emit
+ * these shapes; consumers (status, packet, recovery) rely on them. Extra keys are allowed.
+ */
+export interface EventDataShapes {
+  'candidate.captured': { base: Sha; head: Sha; changedPaths?: string[] };
+  'candidate.invalidated': { head: Sha; reason?: string };
+  'check.receipt': CheckReceipt;
+  'checker.result': { verdict: CheckerResult['verdict']; candidateHead: Sha; contextId?: string };
+  'slice.label': { label: SliceLabel; reason?: string };
+  /** An owner decision waiting to be made. `id` is unique per run. */
+  'decision.queued': { id: string; question: string; owner?: string };
+  'approval.waiting': { id: string; action: string; target: string; owner?: string };
+  /** Resolution: approval.granted / approval.refused with the same `id`, or any event with `data.resolves = id`. */
+  'approval.granted': { id: string; approvalId?: string };
+  'approval.refused': { id: string; reason?: string };
+}

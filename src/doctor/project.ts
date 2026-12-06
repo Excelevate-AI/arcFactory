@@ -1,0 +1,51 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Result } from '../domain/result.ts';
+import type { ProjectPolicy } from '../domain/types.ts';
+import { POLICY_FILE } from '../project/index.ts';
+import { resolveCommand } from './resolve.ts';
+import type { DoctorItem } from './types.ts';
+
+export function projectItems(
+  repoRoot: string, policy: Result<ProjectPolicy>, ctx: { env: Record<string, string | undefined>; platform: string },
+): DoctorItem[] {
+  if (!policy.ok) {
+    const missing = !existsSync(join(repoRoot, '.arcfactory', 'project.json'));
+    return [missing
+      ? {
+        id: 'project-policy', stage: 'project', status: 'blocked', message: `${POLICY_FILE} not found.`,
+        repair: `Run "arcfactory start" to propose ${POLICY_FILE} (an existing file is never overwritten).`,
+      }
+      : {
+        id: 'project-policy', stage: 'project', status: 'blocked', message: `Recipe is invalid: ${policy.errors.join('; ')}`,
+        repair: `Fix the listed errors in ${POLICY_FILE}.`,
+      }];
+  }
+  const items: DoctorItem[] = [{ id: 'project-policy', stage: 'project', status: 'ok', message: `Recipe loaded for project "${policy.value.projectId}".` }];
+  const required = policy.value.checks.filter((c) => c.required);
+  items.push(required.length === 0
+    ? {
+      id: 'checks-configured', stage: 'project', status: 'warn', blocksMaker: true,
+      message: 'No required check is configured, so no maker can be admitted.',
+      repair: `Add the checks you trust to ${POLICY_FILE} (AGENTS.md "commands" can guide you).`,
+    }
+    : { id: 'checks-configured', stage: 'project', status: 'ok', message: `${required.length} required check(s) configured.` });
+  for (const c of policy.value.checks) {
+    const found = resolveCommand(c.command, join(repoRoot, c.cwd ?? ''), ctx);
+    const label = c.required ? `Required check "${c.id}"` : `Optional check "${c.id}"`;
+    if (!found) {
+      items.push({
+        id: `check:${c.id}`, stage: 'project', status: 'warn', blocksMaker: c.required,
+        message: `${label}: command "${c.command}" was not found on PATH.`,
+        repair: `Install "${c.command}" or correct the command for check "${c.id}" in ${POLICY_FILE}.`,
+      });
+    } else if (ctx.platform === 'win32' && /\.(?:cmd|bat)$/i.test(found)) {
+      items.push({
+        id: `check:${c.id}`, stage: 'project', status: 'warn', blocksMaker: c.required,
+        message: `${label}: "${c.command}" resolves to a .cmd shim, which cannot be started without a shell.`,
+        repair: `Configure check "${c.id}" as command "node" with the package script as its first argument (for example node_modules/npm/bin/npm-cli.js), or point command at an .exe.`,
+      });
+    } else items.push({ id: `check:${c.id}`, stage: 'project', status: 'ok', message: `${label}: ${found}` });
+  }
+  return items;
+}

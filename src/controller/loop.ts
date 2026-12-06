@@ -1,0 +1,85 @@
+import { fingerprintFinding, nextRepair } from '../readiness/index.ts';
+import { removeWorkspace } from '../workspace/index.ts';
+import type { Workspace } from '../workspace/index.ts';
+import type { Candidate, CheckReceipt, CheckerFinding, ProjectPolicy } from '../domain/types.ts';
+import { checkerAttempt } from './checker.ts';
+import { judge } from './judge.ts';
+import { makerAttempt } from './maker.ts';
+import { emit } from './state.ts';
+import type { RunState } from './state.ts';
+import { gateActions } from './gates.ts';
+import { guardCandidate, runChecks } from './verify.ts';
+
+/** A failed required check is evidence the maker can act on: turn it into a reproducible finding. */
+function findingFromReceipt(st: RunState, r: CheckReceipt): CheckerFinding {
+  const def = st.frozen!.checks.find((c) => c.id === r.checkId);
+  const item = st.frozen!.acceptance.find((a) => a.checkIds.includes(r.checkId));
+  return {
+    id: `check-${r.checkId}`, severity: 'blocker', summary: `required check ${r.checkId} failed (${r.cause ?? 'fail'})`,
+    assertion: `check ${r.checkId} exits 0 on candidate ${r.candidateHead.slice(0, 7)}: ${r.outputExcerpt.trim().slice(-300)}`,
+    reproduction: def ? [def.command, ...def.args].join(' ') : r.checkId,
+    ...(item ? { acceptanceId: item.id } : {}),
+  };
+}
+
+function repairInput(st: RunState, candidate: Candidate, findings: CheckerFinding[]): Record<string, unknown> {
+  return {
+    previousAttempt: candidate.attempt, previousHead: candidate.head, findings,
+    previousReceipts: st.receipts.filter((r) => r.candidateHead === candidate.head).map((r) => ({ checkId: r.checkId, state: r.state, cause: r.cause ?? null, outputExcerpt: r.outputExcerpt })),
+  };
+}
+
+/** Maker, checks, checker, verdict; repeat with the findings until ready or a cap stops it (AF-020). */
+export async function attemptLoop(st: RunState): Promise<void> {
+  const { deps } = st;
+  const limits = st.frozen!.limits;
+  const capped: ProjectPolicy = { ...deps.policy, ...limits };
+  const sightings: string[] = [];
+  let repair: Record<string, unknown> | undefined;
+  let previous: Workspace | undefined;
+
+  for (let attempt = 1; ; attempt++) {
+    st.attempts = attempt;
+    const made = await makerAttempt(st, attempt, repair);
+    if (previous) await dropWorkspace(st, previous, attempt - 1);
+    if (!made.ok) return;
+    st.makerContextIds.push(made.contextId);
+    if (gateActions(st, attempt, made.candidate)) {
+      await judge(st, attempt, made.ws, made.candidate);
+      st.stopReason = 'gate_open';
+      st.reasons.push(`waiting for the owner at a planned stop: ${st.waiting.map((w) => `${w.action} on ${w.target}`).join('; ')}`);
+      return;
+    }
+    await guardCandidate(st, made.ws, made.candidate);
+    const receipts = await runChecks(st, attempt, made.ws, made.candidate);
+    if (receipts.every((r) => r.state === 'pass') && !(await checkerAttempt(st, attempt, made.ws, made.candidate)).ok) return;
+    await judge(st, attempt, made.ws, made.candidate);
+    if (st.label === 'ready_for_owner_review') { st.stopReason = 'ready'; st.findings = st.checkerResult?.findings ?? []; return; }
+
+    const verdict = st.checkerResult?.candidateHead === made.candidate.head ? st.checkerResult : null;
+    const findings = verdict ? verdict.findings : receipts.filter((r) => r.state === 'fail').map((r) => findingFromReceipt(st, r));
+    st.findings = findings;
+    const decision = nextRepair({ attempts: attempt, findingFingerprints: sightings, startedAt: st.startedAt.toISOString(), now: deps.clock.now().toISOString() }, capped, findings);
+    if (decision.action === 'stop') {
+      st.stopReason = decision.reason ?? 'blocked';
+      st.findings = decision.preservedFindings ?? findings;
+      st.reasons.push(...st.readiness!.reasons);
+      return;
+    }
+    sightings.push(...decision.sendToMaker!.map(fingerprintFinding));
+    emit(st, 'repair.requested', { findings: decision.sendToMaker, previousHead: made.candidate.head }, { attempt });
+    emit(st, 'candidate.invalidated', { head: made.candidate.head, reason: 'repair' }, { attempt });
+    repair = repairInput(st, made.candidate, decision.sendToMaker!);
+    previous = made.ws;
+  }
+}
+
+/** Remove a superseded worktree; its commits stay in the shared object store for the maker to reuse. */
+async function dropWorkspace(st: RunState, ws: Workspace, attempt: number): Promise<void> {
+  const key = `${st.runId}:${attempt}:workspace.remove`;
+  const intent = st.store.intend({ runId: st.runId, sliceId: st.input.sliceId, kind: 'workspace.remove', target: ws.dir, idempotencyKey: key });
+  if (!intent.ok) return;
+  const removed = await removeWorkspace(ws);
+  if (removed.ok) st.store.confirm(key, { dir: ws.dir });
+  else st.store.markUnknown(key, { error: removed.errors.join('; ') });
+}

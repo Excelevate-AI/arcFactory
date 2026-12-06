@@ -1,0 +1,59 @@
+import type { CheckState, Iso, ProjectMap, ProjectPolicy, RunEvent, SliceLabel } from '../domain/types.ts';
+
+/** What the caller knows about linked artifacts on disk. Keys: a repo path, `receipt:<receipt id>` or `event:<seq>`. */
+export type SourceTimes = Record<string, { available: boolean; at?: Iso }>;
+
+export interface StatusInput {
+  map: ProjectMap | null;
+  policy: ProjectPolicy;
+  /** The run events of the private log, already validated by the store. Order is not assumed; `seq` is. */
+  events: readonly RunEvent[];
+  now: Iso;
+  sourceTimes?: SourceTimes;
+  /** Result of `evaluateReadiness` for the current slice, when the caller computed it. */
+  readiness?: { state: 'ready_for_owner_review' | 'not_ready'; reasons: string[] };
+}
+
+/** `unavailable` is shown for a check whose receipt file/record is gone; it is never green. */
+export type CheckView = CheckState | 'unavailable';
+
+export interface StatusModel {
+  schema: 'arcfactory.status/1';
+  projectId: string;
+  outcome: {
+    text: string | null;
+    planRevision: number | null;
+    approval: { state: 'approved' | 'proposal' | 'missing'; approver: string | null; approvedRevision: number | null };
+    source: string;
+    unavailable: boolean;
+  };
+  slices: {
+    current: { id: string; title: string; label: SliceLabel; run: 'running' | 'finished' | 'cancelled' | 'not_started'; source: string } | null;
+    next: { id: string; title: string; blockedBy: string | null } | null;
+    doneIds: string[];
+  };
+  candidate: {
+    state: 'none' | 'current' | 'invalidated';
+    attempt: number | null;
+    base: string | null;
+    head: string | null;
+    /** Earlier heads of this slice whose evidence no longer counts. */
+    supersededHeads: string[];
+    source: string;
+  };
+  checks: { id: string; state: CheckView; observedAt: Iso | null; cause: string | null; source: string }[];
+  checker: { state: 'none' | 'pass' | 'fail' | 'blocked' | 'stale'; source: string };
+  ready: { claim: 'ready_for_owner_review' | 'not_ready' | 'withdrawn'; reasons: string[] };
+  waiting: { id: string; kind: 'decision' | 'approval'; text: string; owner: string; source: string }[];
+  blocked: { kind: 'effect'; what: string; text: string; key: string; source: string }[];
+  next: { owner: string; action: string; source: string };
+  sourceTime: {
+    latestEventAt: Iso | null;
+    latestEventSeq: number | null;
+    checkedAt: Iso;
+    sources: { source: string; available: boolean; at: Iso | null }[];
+  };
+  warnings: string[];
+}
+
+export interface RenderOptions { width?: number }

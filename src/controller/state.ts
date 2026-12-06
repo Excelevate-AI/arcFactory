@@ -1,0 +1,85 @@
+import { isSimulated } from '../bridge/index.ts';
+import type { RunStore } from '../store/index.ts';
+import type { Candidate, CheckReceipt, CheckerFinding, CheckerResult, EventType, Slice } from '../domain/types.ts';
+import type { ReadinessResult } from '../readiness/index.ts';
+import type { Workspace } from '../workspace/index.ts';
+import type { FrozenScope } from './admission.ts';
+import type { ControllerDeps, DecisionItem, RunOutcome, SliceRunInput, StopReason } from './types.ts';
+
+/** Mutable state of one run. Everything the outcome reports lives here; nothing else is global. */
+export interface RunState {
+  deps: ControllerDeps;
+  input: SliceRunInput;
+  store: RunStore;
+  runId: string;
+  slice: Slice | undefined;
+  label: RunOutcome['label'];
+  stopReason: StopReason | undefined;
+  reasons: string[];
+  waiting: DecisionItem[];
+  attempts: number;
+  error: unknown;
+  readiness: ReadinessResult | undefined;
+  candidate: Candidate | null;
+  receipts: CheckReceipt[];
+  checkerResult: CheckerResult | null;
+  findings: CheckerFinding[];
+  assumptions: string[];
+  guard: RunOutcome['guard'];
+  packet: RunOutcome['packet'] | undefined;
+  fiveLineReport: string[];
+  cancellation: RunOutcome['cancellation'] | undefined;
+  frozen: FrozenScope | undefined;
+  workspace: Workspace | undefined;
+  makerContextIds: string[];
+  scopeViolations: string[];
+  startedAt: Date;
+}
+
+export function newState(deps: ControllerDeps, input: SliceRunInput, store: RunStore, runId: string): RunState {
+  return {
+    deps, input, store, runId, slice: undefined, label: 'not_started', stopReason: undefined, reasons: [], waiting: [],
+    attempts: 0, error: undefined, readiness: undefined, candidate: null, receipts: [], checkerResult: null, findings: [],
+    assumptions: [], guard: { flagged: false, paths: [], weakened: [] }, packet: undefined, fiveLineReport: [], cancellation: undefined,
+    frozen: undefined, workspace: undefined, makerContextIds: [], scopeViolations: [], startedAt: deps.clock.now(),
+  };
+}
+
+export function emit(st: RunState, type: EventType, data: Record<string, unknown> = {}, extra: { attempt?: number } = {}): void {
+  st.store.append({ type, runId: st.runId, sliceId: st.input.sliceId, ...extra, data });
+}
+
+export function notReady(reasons: string[]): ReadinessResult {
+  return { state: 'not_ready', reasons, checkStates: {}, acceptanceStates: {}, requiredCheckIds: [] };
+}
+
+/** Stop the run in a blocked state with a recorded reason. */
+export function stop(st: RunState, reason: StopReason, reasons: string[]): void {
+  st.stopReason = reason;
+  st.reasons.push(...reasons);
+  st.label = 'blocked';
+  emit(st, 'slice.label', { label: st.label, stopReason: reason, reasons });
+}
+
+export function queueDecision(st: RunState, item: Omit<DecisionItem, 'id' | 'runId' | 'sliceId'>, eventData: Record<string, unknown> = {}): DecisionItem {
+  const full: DecisionItem = { ...item, id: (st.deps.ids ?? { next: (k: string) => `${k}-${st.waiting.length + 1}` }).next('decision'), runId: st.runId, sliceId: st.input.sliceId };
+  st.waiting.push(full);
+  emit(st, 'decision.queued', { ...eventData, decision: full });
+  st.deps.onDecisionQueued?.(full);
+  return full;
+}
+
+export function buildOutcome(st: RunState): RunOutcome {
+  const events = st.store.readRun(st.runId);
+  return {
+    runId: st.runId, sliceId: st.input.sliceId, label: st.label,
+    readiness: st.readiness ?? notReady([...st.reasons]),
+    candidate: st.candidate, receipts: st.receipts, checkerResult: st.checkerResult, attempts: st.attempts,
+    ...(st.stopReason ? { stopReason: st.stopReason } : {}),
+    reasons: st.reasons, findings: st.findings, waiting: st.waiting, assumptions: st.assumptions, guard: st.guard,
+    ...(st.packet ? { packet: st.packet } : {}), fiveLineReport: st.fiveLineReport,
+    simulated: isSimulated(st.deps.runner),
+    ...(st.cancellation ? { cancellation: st.cancellation } : {}),
+    events: events.ok ? events.value.length : 0,
+  };
+}

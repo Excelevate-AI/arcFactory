@@ -1,0 +1,85 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { invokeRole, snapshotEffects, detectUnapprovedEffects } from '../bridge/index.ts';
+import type { BridgePolicy, BridgeResult, EffectViolation, Invocation } from '../bridge/index.ts';
+import { sha256Hex } from '../domain/digest.ts';
+import type { Role, Stage } from '../domain/types.ts';
+import { randomIdSource } from './ids.ts';
+import { emit } from './state.ts';
+import type { RunState } from './state.ts';
+
+/** setTimeout cannot wait longer than this; a larger value fires at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+export interface RoleCall {
+  role: Role;
+  stage: Stage;
+  attempt: number;
+  inputRevision: string;
+  allowedTools: string[];
+  allowedPaths: string[];
+  policy: BridgePolicy;
+  /** Controller-written brief content for this role (workspace, findings to repair, acceptance...). */
+  brief: Record<string, unknown>;
+  /** Directories whose side effects (repo log, push, PR) are compared before and after. */
+  watch: string[];
+}
+
+export type RoleOutcome =
+  | { ok: true; result: BridgeResult; invocationId: string }
+  | { ok: false; reason: string; invocationId: string; violations?: EffectViolation[]; result?: BridgeResult };
+
+/**
+ * The bridge never carries the worktree path or findings, so the controller writes them into a brief file
+ * under the private state dir and references it from the invocation (ADR-002 `briefRef`).
+ */
+function writeBrief(st: RunState, call: RoleCall, invocationId: string): Invocation['briefRef'] {
+  const dir = join(st.deps.stateDir, 'briefs');
+  mkdirSync(dir, { recursive: true });
+  const text = JSON.stringify({ runId: st.runId, sliceId: st.input.sliceId, attempt: call.attempt, role: call.role, ...call.brief }, null, 2) + '\n';
+  const path = join(dir, `${st.runId}-${call.role}-${call.attempt}.json`);
+  writeFileSync(path, text, 'utf8');
+  return { path, digest: sha256Hex(text) };
+}
+
+function remainingMs(st: RunState): number {
+  const elapsed = st.deps.clock.now().getTime() - st.startedAt.getTime();
+  return Math.min(MAX_TIMER_MS, Math.max(1, st.deps.policy.sliceWallClockMs - elapsed));
+}
+
+/** Invoke one role through the bridge, recording role.invoked / role.result and any unapproved side effect. */
+export async function callRole(st: RunState, call: RoleCall): Promise<RoleOutcome> {
+  const { deps } = st;
+  const invocationId = (deps.ids ?? randomIdSource).next('invocation');
+  const invocation: Invocation = {
+    schemaVersion: 1, invocationId, job: deps.map.job, size: deps.map.size,
+    briefRef: writeBrief(st, call, invocationId), role: call.role, stage: call.stage,
+    allowedTools: call.allowedTools, allowedPaths: call.allowedPaths, inputRevision: call.inputRevision,
+    policy: call.policy, pinnedArcstackVersion: deps.policy.arcstackVersion,
+  };
+  const before = await Promise.all(call.watch.map((d) => snapshotEffects(d)));
+  emit(st, 'role.invoked', { role: call.role, invocationId, inputRevision: call.inputRevision, policy: call.policy }, { attempt: call.attempt });
+  const invoked = await invokeRole(deps.runner, invocation, { pinnedVersion: deps.policy.arcstackVersion, timeoutMs: remainingMs(st) });
+  const after = await Promise.all(call.watch.map((d) => snapshotEffects(d)));
+
+  const violations: EffectViolation[] = [];
+  for (let i = 0; i < call.watch.length; i++) {
+    for (const v of await detectUnapprovedEffects(before[i]!, after[i]!, call.policy)) {
+      if (!violations.some((x) => x.kind === v.kind && x.detail === v.detail)) violations.push(v);
+    }
+  }
+  const base = { role: call.role, invocationId, ...(violations.length > 0 ? { violations } : {}) };
+  if (!invoked.ok) {
+    emit(st, 'role.result', { ...base, ok: false, blocked: invoked.blocked }, { attempt: call.attempt });
+    return { ok: false, invocationId, reason: `${call.role} blocked (${invoked.blocked.kind}): ${invoked.blocked.reason}`, ...(violations.length ? { violations } : {}) };
+  }
+  const r = invoked.result;
+  emit(st, 'role.result', { ...base, ok: true, status: r.status, contextId: r.contextId, ...(r.blockedReason ? { blockedReason: r.blockedReason } : {}) }, { attempt: call.attempt });
+  if (violations.length > 0) {
+    return { ok: false, invocationId, result: r, violations, reason: `${call.role} caused unapproved effects: ${violations.map((v) => `${v.kind} (${v.detail})`).join('; ')}` };
+  }
+  if (r.status !== 'ok') {
+    return { ok: false, invocationId, result: r, reason: `${call.role} reported ${r.status}${r.blockedReason ? `: ${r.blockedReason}` : ''}` };
+  }
+  return { ok: true, result: r, invocationId };
+}
