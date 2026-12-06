@@ -6,3 +6,5 @@ export { decideAction, HUMAN_REQUIRED_REASON } from './decide.ts';
 export type { Decision, DecisionContext } from './decide.ts';
 export { authorizeToolCall } from './authorize.ts';
 export type { ToolCall, ToolGrant, Authorization } from './authorize.ts';
+export { taskData, interpretUntrusted, requireDecision } from './untrusted.ts';
+export type { TaskData, DecisionInput } from './untrusted.ts';

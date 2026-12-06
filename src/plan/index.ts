@@ -8,3 +8,4 @@ export { approveMap, canLaunchMaker, isApproved } from './approve.ts';
 export type { ApprovalGrant } from './approve.ts';
 export { promoteSpike } from './spike.ts';
 export type { SpikeRecord } from './spike.ts';
+export { readMap, writeMap, renderMapMarkdown } from './persist.ts';

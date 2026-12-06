@@ -1,0 +1,80 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { guardChanges, detectWeakenedTests } from '../../src/checks/index.ts';
+import type { CheckDefinition } from '../../src/domain/types.ts';
+import { nodeCheck } from './helpers.ts';
+
+const defs: CheckDefinition[] = [
+  nodeCheck('unit', '', { guardPaths: ['fixtures/', 'config/*.json', 'golden/**/*.txt'] }),
+  nodeCheck('lint', ''),
+];
+
+test('ordinary source changes are not flagged', () => {
+  assert.deepEqual(guardChanges(['src/app.ts', 'README.md'], defs), { flagged: false, paths: [], requiresIndependentReview: true });
+});
+
+test('test, CI and factory locations are flagged', () => {
+  const changed = [
+    '.github/workflows/ci.yml', 'src/a.test.ts', 'src/deep/b.spec.js', 'test/x.ts', 'tests/y.py',
+    'pkg/__tests__/z.ts', '.arcfactory/project.json', 'src/app.ts',
+  ];
+  const g = guardChanges(changed, defs);
+  assert.equal(g.flagged, true);
+  assert.equal(g.requiresIndependentReview, true);
+  assert.deepEqual(g.paths, changed.slice(0, 7));
+});
+
+test('configured guardPaths match by prefix and by glob', () => {
+  const g = guardChanges(['fixtures/data/a.json', 'config/prod.json', 'config/sub/prod.json', 'golden/a/b/out.txt', 'golden/out.md'], defs);
+  assert.deepEqual(g.paths, ['fixtures/data/a.json', 'config/prod.json', 'golden/a/b/out.txt']);
+});
+
+test('Windows-style separators and ./ prefixes are normalised', () => {
+  const g = guardChanges(['.github\\workflows\\ci.yml', '.\\tests\\a.ts', 'src\\ok.ts'], defs);
+  assert.deepEqual(g.paths, ['.github\\workflows\\ci.yml', '.\\tests\\a.ts']);
+});
+
+test('lookalike names are not flagged', () => {
+  assert.equal(guardChanges(['src/latest/a.ts', 'src/contest.ts', 'mytest/a.ts'], defs).flagged, false);
+});
+
+const diff = (body: string) => `diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n${body}\n`;
+
+test('detectWeakenedTests: removed assertions are surfaced', () => {
+  const f = detectWeakenedTests(diff(' it("a", () => {\n-  assert.equal(add(1,2), 3);\n+  // gone\n })'));
+  assert.equal(f.length, 1);
+  assert.match(f[0]!, /removed assertion/);
+  assert.match(f[0]!, /assert\.equal\(add/);
+  assert.equal(detectWeakenedTests(diff('-  expect(x).toBe(1);')).length, 1);
+  assert.equal(detectWeakenedTests(diff('-  self.assertEqual(a, b)')).length, 1);
+  assert.equal(detectWeakenedTests(diff('-  assert result == 3')).length, 1);
+});
+
+test('detectWeakenedTests: added skips, only and trivial assertions are surfaced', () => {
+  for (const line of [
+    '+it.skip("a", () => {})', '+test.skip("a", f)', '+xit("a", f)', '+xdescribe("a", f)', '+describe.skip("a", f)',
+    '+@pytest.mark.skip(reason="flaky")', '+it.only("a", f)', '+  expect(true).toBe(true)', '+  assert.ok(true)',
+    '+test("a", { skip: true }, f)',
+  ]) {
+    const f = detectWeakenedTests(diff(line));
+    assert.equal(f.length, 1, line);
+  }
+});
+
+test('detectWeakenedTests: lowered thresholds are surfaced, raised ones are not', () => {
+  const lowered = detectWeakenedTests(diff('-  "coverageThreshold": 90,\n+  "coverageThreshold": 70,'));
+  assert.ok(lowered.some((s) => /lowered threshold/.test(s)));
+  assert.equal(detectWeakenedTests(diff('-  "coverageThreshold": 70,\n+  "coverageThreshold": 90,')).length, 0);
+  assert.ok(detectWeakenedTests(diff('-  minCoverage: 0.9\n+  minCoverage: 0.5')).some((s) => /lowered threshold/.test(s)));
+});
+
+test('detectWeakenedTests: a clean diff, context lines and file headers produce nothing', () => {
+  assert.deepEqual(detectWeakenedTests(diff(' assert.equal(1, 1);\n+  assert.equal(2, 2);\n+  const x = 1;')), []);
+  // header lines "--- a/x" / "+++ b/x" must not be read as removed/added content
+  assert.deepEqual(detectWeakenedTests('--- a/assert.ts\n+++ b/skip.ts\n'), []);
+});
+
+test('replacing an assertion with an equivalent one is still reported once (reviewer decides)', () => {
+  const f = detectWeakenedTests(diff('-  assert.equal(a, 1);\n+  assert.equal(a, 2);'));
+  assert.equal(f.length, 1);
+});

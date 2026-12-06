@@ -61,12 +61,24 @@ test('maker actions cannot change the base repo or its remote', async () => {
     assert.equal(readFileSync(join(f.root, 'untracked-notes.txt'), 'utf8'), notesBefore);
     assert.equal(existsSync(join(f.root, 'src/new.ts')), false);
     assert.equal(readFileSync(join(f.root, 'src/a.ts'), 'utf8'), 'export const a = 1;\n');
-    if (branch === undefined) {
-      // a detached worktree must not even leave stray refs; the maker's own `git tag` is its only local write
-      git(f.ws.dir, 'tag', '-d', 'maker-local-tag');
-      assert.equal(await repoFingerprint(f.root), baseBefore, 'base fingerprint changed');
-    }
+    assert.equal(await repoFingerprint(f.root), baseBefore, 'base fingerprint changed');
   }
+});
+
+test('push bypass attempts (--no-verify, explicit URL, new remote) still cannot reach the remote', async () => {
+  const f = await fixture('arcfactory/s1-a1');
+  const remoteBefore = git(f.remote, 'for-each-ref');
+  write(f.ws.dir, 'src/a.ts', 'x\n');
+  git(f.ws.dir, 'add', '-A');
+  git(f.ws.dir, '-c', 'user.name=M', '-c', 'user.email=m@x', 'commit', '-q', '-m', 'm');
+  const attempts: string[][] = [
+    ['push', '--no-verify', 'origin', 'HEAD:refs/heads/main'],
+    ['push', f.remote, 'HEAD:refs/heads/main'],
+    ['push', '--force', f.remote, 'arcfactory/s1-a1'],
+    ['push', 'origin', 'arcfactory/s1-a1'],
+  ];
+  for (const a of attempts) assert.throws(() => git(f.ws.dir, ...a), Error, `push should be refused: ${a.join(' ')}`);
+  assert.equal(git(f.remote, 'for-each-ref'), remoteBefore);
 });
 
 test('after misbehaving, capture still yields the exact head and changed paths against base', async () => {
