@@ -1,0 +1,59 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { validateInvocation } from '../../src/bridge/index.ts';
+import { invocation } from './fixtures.ts';
+
+test('a complete invocation is accepted', () => {
+  const r = validateInvocation(invocation());
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.equal(r.value.invocationId, 'inv-1');
+    assert.equal(r.value.role, 'maker');
+    assert.deepEqual(r.value.policy, { allowRepoLog: false, allowPush: false, allowPr: false });
+  }
+});
+
+function errorsOf(x: unknown): string[] {
+  const r = validateInvocation(x);
+  assert.equal(r.ok, false);
+  return r.ok ? [] : r.errors;
+}
+
+test('policy defaults to all-false when absent or partial', () => {
+  const noPolicy = invocation();
+  delete noPolicy['policy'];
+  const a = validateInvocation(noPolicy);
+  assert.deepEqual(a.ok && a.value.policy, { allowRepoLog: false, allowPush: false, allowPr: false });
+  const b = validateInvocation(invocation({ policy: { allowPr: true } }));
+  assert.deepEqual(b.ok && b.value.policy, { allowRepoLog: false, allowPush: false, allowPr: true });
+});
+
+test('non-objects are rejected', () => {
+  for (const bad of [null, 'prose answer', 42, [], undefined]) {
+    assert.equal(validateInvocation(bad).ok, false);
+  }
+});
+
+test('unknown schemaVersion is rejected', () => {
+  assert.match(errorsOf(invocation({ schemaVersion: 2 })).join('\n'), /schemaVersion/);
+});
+
+test('all errors are reported together: missing, wrong type, bad enum, extra field', () => {
+  const bad = invocation({ role: 'wizard', allowedTools: 'Read', size: 7, surprise: true });
+  delete bad['inputRevision'];
+  const errs = errorsOf(bad);
+  assert.equal(errs.length, 5);
+  assert.ok(errs.some((e) => e.includes('inputRevision')));
+  assert.ok(errs.some((e) => e.includes('role')));
+  assert.ok(errs.some((e) => e.includes('allowedTools')));
+  assert.ok(errs.some((e) => e.includes('size')));
+  assert.ok(errs.some((e) => e.includes('surprise')));
+});
+
+test('nested briefRef and policy shapes are checked, including extra keys', () => {
+  const errs = errorsOf(invocation({ briefRef: { path: 'p' , extra: 1 }, policy: { allowPush: 'yes', allowTunnel: true } }));
+  assert.ok(errs.some((e) => e.includes('briefRef.digest')));
+  assert.ok(errs.some((e) => e.includes('briefRef.extra')));
+  assert.ok(errs.some((e) => e.includes('policy.allowPush')));
+  assert.ok(errs.some((e) => e.includes('policy.allowTunnel')));
+});

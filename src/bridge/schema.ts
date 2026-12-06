@@ -1,0 +1,213 @@
+import type { Job, Size, Role, Stage, CheckerFinding } from '../domain/types.ts';
+import type { Result } from '../domain/result.ts';
+
+export const SCHEMA_VERSION = 1 as const;
+
+export interface BridgePolicy { allowRepoLog: boolean; allowPush: boolean; allowPr: boolean }
+
+export interface Invocation {
+  schemaVersion: 1;
+  invocationId: string;
+  job: Job;
+  size: Size;
+  briefRef: { path: string; digest: string };
+  role: Role;
+  stage: Stage;
+  allowedTools: string[];
+  allowedPaths: string[];
+  inputRevision: string;      // git sha or plan revision
+  policy: BridgePolicy;
+  pinnedArcstackVersion: string;
+}
+
+export interface BridgeArtifact { kind: string; path: string; digest: string }
+
+export interface BridgeResult {
+  schemaVersion: 1;
+  invocationId: string;
+  arcstackVersion: string;
+  role: Role;
+  stage: Stage;
+  inputRevision: string;      // echo of the invocation
+  status: 'ok' | 'fail' | 'blocked';
+  blockedReason?: string;
+  artifacts: BridgeArtifact[];
+  candidateHead?: string;     // maker only
+  contextId: string;
+  findings?: CheckerFinding[]; // checker only
+}
+
+const JOBS = ['build', 'fix', 'restructure', 'improve', 'understand', 'review', 'decide', 'document', 'tune', 'resume', 'ship'];
+const SIZES = ['spike', 'feature', 'product'];
+const ROLES = ['planner', 'explorer', 'maker', 'checker'];
+const STAGES = ['discover', 'align', 'define', 'design', 'build', 'verify', 'review', 'ship', 'learn'];
+const STATUSES = ['ok', 'fail', 'blocked'];
+const SEVERITIES = ['blocker', 'major', 'minor'];
+const SHA = /^[0-9a-f]{40}$/;
+
+type Obj = Record<string, unknown>;
+
+function isObj(x: unknown): x is Obj {
+  return typeof x === 'object' && x !== null && !Array.isArray(x);
+}
+
+/** Collects every error instead of stopping at the first. */
+class Checker {
+  readonly errors: string[] = [];
+
+  /** Returns the object if `x` is one; reports unknown keys against `allowed`. */
+  object(x: unknown, path: string, allowed: readonly string[]): Obj | undefined {
+    if (!isObj(x)) { this.errors.push(`${path || 'value'}: must be an object`); return undefined; }
+    for (const k of Object.keys(x)) {
+      if (!allowed.includes(k)) this.errors.push(`${join(path, k)}: unknown field`);
+    }
+    return x;
+  }
+
+  str(o: Obj, key: string, path: string, required = true): string | undefined {
+    const v = o[key];
+    if (v === undefined) { if (required) this.errors.push(`${join(path, key)}: required`); return undefined; }
+    if (typeof v !== 'string' || v.length === 0) { this.errors.push(`${join(path, key)}: must be a non-empty string`); return undefined; }
+    return v;
+  }
+
+  oneOf(o: Obj, key: string, path: string, values: readonly string[], required = true): string | undefined {
+    const v = o[key];
+    if (v === undefined) { if (required) this.errors.push(`${join(path, key)}: required`); return undefined; }
+    if (typeof v !== 'string' || !values.includes(v)) {
+      this.errors.push(`${join(path, key)}: must be one of ${values.join('|')}`);
+      return undefined;
+    }
+    return v;
+  }
+
+  strArray(o: Obj, key: string, path: string, required = true): string[] | undefined {
+    const v = o[key];
+    if (v === undefined) { if (required) this.errors.push(`${join(path, key)}: required`); return undefined; }
+    if (!Array.isArray(v) || v.some((e) => typeof e !== 'string')) {
+      this.errors.push(`${join(path, key)}: must be an array of strings`);
+      return undefined;
+    }
+    return v as string[];
+  }
+
+  version(o: Obj): void {
+    if (o['schemaVersion'] !== SCHEMA_VERSION) {
+      this.errors.push(`schemaVersion: unsupported (expected ${SCHEMA_VERSION}, got ${JSON.stringify(o['schemaVersion'])})`);
+    }
+  }
+}
+
+function join(path: string, key: string): string {
+  return path ? `${path}.${key}` : key;
+}
+
+const INVOCATION_KEYS = [
+  'schemaVersion', 'invocationId', 'job', 'size', 'briefRef', 'role', 'stage',
+  'allowedTools', 'allowedPaths', 'inputRevision', 'policy', 'pinnedArcstackVersion',
+];
+const POLICY_KEYS = ['allowRepoLog', 'allowPush', 'allowPr'] as const;
+
+export function validateInvocation(x: unknown): Result<Invocation> {
+  const c = new Checker();
+  const o = c.object(x, '', INVOCATION_KEYS);
+  if (!o) return { ok: false, errors: c.errors };
+  c.version(o);
+  c.str(o, 'invocationId', '');
+  c.oneOf(o, 'job', '', JOBS);
+  c.oneOf(o, 'size', '', SIZES);
+  c.oneOf(o, 'role', '', ROLES);
+  c.oneOf(o, 'stage', '', STAGES);
+  c.strArray(o, 'allowedTools', '');
+  c.strArray(o, 'allowedPaths', '');
+  c.str(o, 'inputRevision', '');
+  c.str(o, 'pinnedArcstackVersion', '');
+
+  let briefRef: Invocation['briefRef'] | undefined;
+  if (o['briefRef'] === undefined) c.errors.push('briefRef: required');
+  else {
+    const b = c.object(o['briefRef'], 'briefRef', ['path', 'digest']);
+    if (b) {
+      const path = c.str(b, 'path', 'briefRef');
+      const digest = c.str(b, 'digest', 'briefRef');
+      if (path !== undefined && digest !== undefined) briefRef = { path, digest };
+    }
+  }
+
+  const policy: BridgePolicy = { allowRepoLog: false, allowPush: false, allowPr: false };
+  if (o['policy'] !== undefined) {
+    const p = c.object(o['policy'], 'policy', POLICY_KEYS);
+    if (p) {
+      for (const k of POLICY_KEYS) {
+        const v = p[k];
+        if (v === undefined) continue;
+        if (typeof v !== 'boolean') c.errors.push(`policy.${k}: must be a boolean`);
+        else policy[k] = v;
+      }
+    }
+  }
+
+  if (c.errors.length > 0) return { ok: false, errors: c.errors };
+  return { ok: true, value: { ...(o as unknown as Invocation), briefRef: briefRef!, policy } };
+}
+
+const RESULT_KEYS = [
+  'schemaVersion', 'invocationId', 'arcstackVersion', 'role', 'stage', 'inputRevision', 'status',
+  'blockedReason', 'artifacts', 'candidateHead', 'contextId', 'findings',
+];
+const FINDING_KEYS = ['id', 'severity', 'summary', 'assertion', 'reproduction', 'acceptanceId'];
+
+export function validateBridgeResult(x: unknown): Result<BridgeResult> {
+  const c = new Checker();
+  const o = c.object(x, '', RESULT_KEYS);
+  if (!o) return { ok: false, errors: c.errors };
+  c.version(o);
+  c.str(o, 'invocationId', '');
+  c.str(o, 'arcstackVersion', '');
+  const role = c.oneOf(o, 'role', '', ROLES);
+  c.oneOf(o, 'stage', '', STAGES);
+  c.str(o, 'inputRevision', '');
+  const status = c.oneOf(o, 'status', '', STATUSES);
+  c.str(o, 'contextId', '');
+
+  if (status === 'blocked') c.str(o, 'blockedReason', '');
+  else c.str(o, 'blockedReason', '', false);
+
+  if (o['artifacts'] === undefined) c.errors.push('artifacts: required');
+  else if (!Array.isArray(o['artifacts'])) c.errors.push('artifacts: must be an array');
+  else {
+    o['artifacts'].forEach((a, i) => {
+      const p = `artifacts[${i}]`;
+      const ao = c.object(a, p, ['kind', 'path', 'digest']);
+      if (ao) { c.str(ao, 'kind', p); c.str(ao, 'path', p); c.str(ao, 'digest', p); }
+    });
+  }
+
+  const head = o['candidateHead'];
+  if (role === 'maker') {
+    if (head === undefined) { if (status !== 'blocked') c.errors.push('candidateHead: required for a maker result'); }
+    else if (typeof head !== 'string' || !SHA.test(head)) c.errors.push('candidateHead: must be a 40-hex git sha');
+  } else if (head !== undefined) c.errors.push('candidateHead: only a maker result may carry one');
+
+  const findings = o['findings'];
+  if (findings !== undefined) {
+    if (role !== undefined && role !== 'checker') c.errors.push('findings: only a checker result may carry them');
+    else if (!Array.isArray(findings)) c.errors.push('findings: must be an array');
+    else {
+      findings.forEach((f, i) => {
+        const p = `findings[${i}]`;
+        const fo = c.object(f, p, FINDING_KEYS);
+        if (!fo) return;
+        c.str(fo, 'id', p);
+        c.oneOf(fo, 'severity', p, SEVERITIES);
+        c.str(fo, 'summary', p);
+        c.str(fo, 'assertion', p);
+        c.str(fo, 'reproduction', p);
+        c.str(fo, 'acceptanceId', p, false);
+      });
+    }
+  }
+
+  if (c.errors.length > 0) return { ok: false, errors: c.errors };
+  return { ok: true, value: o as unknown as BridgeResult };
+}
