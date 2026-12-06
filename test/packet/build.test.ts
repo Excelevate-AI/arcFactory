@@ -104,3 +104,14 @@ test('buildPacket refuses inputs from different projects or slices', () => {
   assert.throws(() => buildPacket(readyInput({ policy: { ...readyInput().policy, projectId: 'proj-beta' } })), /project/);
   assert.throws(() => buildPacket(readyInput({ candidate: { ...readyInput().candidate, sliceId: 'S2' } })), /slice/);
 });
+
+test('a simulated packet is prominently labelled and a real one never is', () => {
+  const sim = buildPacket(readyInput({ simulated: true }));
+  assert.equal(sim.json.simulated, true);
+  const lines = sim.markdown.split('\n');
+  assert.equal(lines[0], 'READY FOR OWNER REVIEW (not accepted, not merged, not deployed)');
+  assert.match(lines[2]!, /^SIMULATED DEMO DATA/);
+  const real = buildPacket(readyInput());
+  assert.equal(real.json.simulated, false);
+  assert.doesNotMatch(real.markdown, /SIMULATED/);
+});
