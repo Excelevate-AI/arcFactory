@@ -5,6 +5,10 @@ import type { BuildPacketInput, Manifest, Packet } from './types.ts';
 
 export { redact } from './redact.ts';
 export type { RedactOptions, RedactResult } from './redact.ts';
+export { exportPacket } from './export.ts';
+export type { ExportOptions, ExportResult } from './export.ts';
+export { fiveLineReport } from './report.ts';
+export type { FiveLineInput } from './report.ts';
 export { verifySources } from './sources.ts';
 export type { VerifySourcesOptions } from './sources.ts';
 export { renderJson } from './render.ts';
