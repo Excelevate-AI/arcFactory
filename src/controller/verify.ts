@@ -3,6 +3,7 @@ import { digestOf } from '../domain/digest.ts';
 import { gitRun } from '../workspace/index.ts';
 import type { Candidate, CheckDefinition, CheckReceipt } from '../domain/types.ts';
 import type { Workspace } from '../workspace/index.ts';
+import { raceAbort, throwIfAborted } from './cancel.ts';
 import { emit } from './state.ts';
 import type { RunState } from './state.ts';
 
@@ -33,10 +34,12 @@ export async function runChecks(st: RunState, attempt: number, ws: Workspace, ca
   const receipts: CheckReceipt[] = [];
   for (const def of st.frozen!.checks) {
     if (!def.required) continue;
-    const receipt = def.kind === 'ci' ? await ciReceipt(st, def, candidate) : await runCheck(def, { cwd: ws.dir, candidateHead: candidate.head, clock: st.deps.clock, runId: st.runId });
+    throwIfAborted(st, 'about to run checks');
+    const work = def.kind === 'ci' ? ciReceipt(st, def, candidate) : runCheck(def, { cwd: ws.dir, candidateHead: candidate.head, clock: st.deps.clock, runId: st.runId });
+    const receipt = await raceAbort(st, work, `check ${def.id} was running`, `check ${def.id} (its process stops at its ${def.timeoutMs}ms timeout at the latest)`);
     receipts.push(receipt);
     st.receipts.push(receipt);
-    emit(st, 'check.receipt', { receipt }, { attempt });
+    emit(st, 'check.receipt', { ...receipt }, { attempt });
   }
   return receipts;
 }

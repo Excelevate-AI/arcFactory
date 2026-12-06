@@ -2,13 +2,24 @@ import { fingerprintFinding, nextRepair } from '../readiness/index.ts';
 import { removeWorkspace } from '../workspace/index.ts';
 import type { Workspace } from '../workspace/index.ts';
 import type { Candidate, CheckReceipt, CheckerFinding, ProjectPolicy } from '../domain/types.ts';
+import { liveScopeDigest } from './admission.ts';
+import { throwIfAborted } from './cancel.ts';
 import { checkerAttempt } from './checker.ts';
 import { judge } from './judge.ts';
 import { makerAttempt } from './maker.ts';
-import { emit } from './state.ts';
+import { emit, stop } from './state.ts';
 import type { RunState } from './state.ts';
 import { gateActions } from './gates.ts';
 import { guardCandidate, runChecks } from './verify.ts';
+
+/** AF-011: the approved inputs frozen at admission must still be what the live inputs say; otherwise the slice is blocked. */
+function scopeIntact(st: RunState): boolean {
+  const frozen = st.frozen!;
+  if (liveScopeDigest(st.deps, frozen.slice.id, frozen.base) === frozen.digest) return true;
+  emit(st, 'note', { kind: 'scope_changed', frozenDigest: frozen.digest });
+  stop(st, 'blocked', [`the frozen scope of slice ${frozen.slice.id} changed during the run; this needs a new scope revision`]);
+  return false;
+}
 
 /** A failed required check is evidence the maker can act on: turn it into a reproducible finding. */
 function findingFromReceipt(st: RunState, r: CheckReceipt): CheckerFinding {
@@ -39,11 +50,13 @@ export async function attemptLoop(st: RunState): Promise<void> {
   let previous: Workspace | undefined;
 
   for (let attempt = 1; ; attempt++) {
+    throwIfAborted(st, 'between attempts');
     st.attempts = attempt;
     const made = await makerAttempt(st, attempt, repair);
     if (previous) await dropWorkspace(st, previous, attempt - 1);
     if (!made.ok) return;
     st.makerContextIds.push(made.contextId);
+    if (!scopeIntact(st)) return;
     if (gateActions(st, attempt, made.candidate)) {
       await judge(st, attempt, made.ws, made.candidate);
       st.stopReason = 'gate_open';

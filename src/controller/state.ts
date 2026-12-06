@@ -1,10 +1,10 @@
 import { isSimulated } from '../bridge/index.ts';
 import type { RunStore } from '../store/index.ts';
-import type { Candidate, CheckReceipt, CheckerFinding, CheckerResult, EventType, Slice } from '../domain/types.ts';
+import type { Candidate, CheckReceipt, CheckerFinding, CheckerResult, EventType, Slice, StopReason } from '../domain/types.ts';
 import type { ReadinessResult } from '../readiness/index.ts';
 import type { Workspace } from '../workspace/index.ts';
 import type { FrozenScope } from './admission.ts';
-import type { ControllerDeps, DecisionItem, RunOutcome, SliceRunInput, StopReason } from './types.ts';
+import type { ControllerDeps, DecisionItem, RunOutcome, SliceRunInput } from './types.ts';
 
 /** Mutable state of one run. Everything the outcome reports lives here; nothing else is global. */
 export interface RunState {
@@ -31,6 +31,7 @@ export interface RunState {
   cancellation: RunOutcome['cancellation'] | undefined;
   frozen: FrozenScope | undefined;
   workspace: Workspace | undefined;
+  mapDigest: string | null;
   makerContextIds: string[];
   scopeViolations: string[];
   startedAt: Date;
@@ -41,7 +42,7 @@ export function newState(deps: ControllerDeps, input: SliceRunInput, store: RunS
     deps, input, store, runId, slice: undefined, label: 'not_started', stopReason: undefined, reasons: [], waiting: [],
     attempts: 0, error: undefined, readiness: undefined, candidate: null, receipts: [], checkerResult: null, findings: [],
     assumptions: [], guard: { flagged: false, paths: [], weakened: [] }, packet: undefined, fiveLineReport: [], cancellation: undefined,
-    frozen: undefined, workspace: undefined, makerContextIds: [], scopeViolations: [], startedAt: deps.clock.now(),
+    frozen: undefined, workspace: undefined, mapDigest: null, makerContextIds: [], scopeViolations: [], startedAt: deps.clock.now(),
   };
 }
 
@@ -58,13 +59,26 @@ export function stop(st: RunState, reason: StopReason, reasons: string[]): void 
   st.stopReason = reason;
   st.reasons.push(...reasons);
   st.label = 'blocked';
-  emit(st, 'slice.label', { label: st.label, stopReason: reason, reasons });
+  emit(st, 'slice.label', { label: st.label, reason: reasons.join('; '), stopReason: reason, reasons });
 }
 
+/**
+ * Queue something only a human can answer. Payloads follow EventDataShapes: a missing decision is
+ * `decision.queued`, an approval request is `approval.waiting` (one event, so status lists it once).
+ */
 export function queueDecision(st: RunState, item: Omit<DecisionItem, 'id' | 'runId' | 'sliceId'>, eventData: Record<string, unknown> = {}): DecisionItem {
-  const full: DecisionItem = { ...item, id: (st.deps.ids ?? { next: (k: string) => `${k}-${st.waiting.length + 1}` }).next('decision'), runId: st.runId, sliceId: st.input.sliceId };
+  const ids = st.deps.ids ?? { next: (k: string) => `${k}-${st.waiting.length + 1}` };
+  const full: DecisionItem = { ...item, id: ids.next('decision'), runId: st.runId, sliceId: st.input.sliceId };
   st.waiting.push(full);
-  emit(st, 'decision.queued', { ...eventData, decision: full });
+  const owner = st.slice?.owner;
+  if (full.kind === 'approval') {
+    emit(st, 'approval.waiting', {
+      id: full.id, action: full.action, target: full.target, ...(owner ? { owner } : {}), scope: full.scope,
+      ...(full.candidateHead ? { candidateHead: full.candidateHead } : {}), mode: st.deps.mode, reason: full.reason, ...eventData,
+    });
+  } else {
+    emit(st, 'decision.queued', { id: full.id, question: full.summary, ...(owner ? { owner } : {}), action: full.action, target: full.target, reason: full.reason, ...eventData });
+  }
   st.deps.onDecisionQueued?.(full);
   return full;
 }

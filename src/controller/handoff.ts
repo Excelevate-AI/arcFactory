@@ -1,0 +1,75 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { buildPacket, exportPacket, fiveLineReport, verifySources } from '../packet/index.ts';
+import type { SourceRef } from '../packet/index.ts';
+import { isSimulated } from '../bridge/index.ts';
+import { sha256Hex } from '../domain/digest.ts';
+import type { CheckReceipt } from '../domain/types.ts';
+import { emit, notReady } from './state.ts';
+import type { RunState } from './state.ts';
+
+export const MAP_FILE = 'docs/arcfactory/map.json';
+
+/** Digest of the plan file as it stood at admission, so a later change is visible as STALE. */
+export function mapFileDigest(repoRoot: string): string | null {
+  const p = join(repoRoot, ...MAP_FILE.split('/'));
+  return existsSync(p) ? sha256Hex(readFileSync(p)) : null;
+}
+
+/**
+ * AF-029/034: the packet is a projection of validated records. Sources are verified first; a stale or missing one
+ * makes the packet say so. Staged privately under the state dir; leaving the machine is a separate gated step.
+ */
+export async function stagePacket(st: RunState): Promise<void> {
+  const { deps } = st;
+  const candidate = st.candidate;
+  const frozen = st.frozen;
+  if (!candidate || !frozen) return;
+  const now = deps.clock.now();
+  const at = now.toISOString();
+  const head7 = candidate.head.slice(0, 7);
+  const receipts: CheckReceipt[] = st.receipts.filter((r) => r.candidateHead === candidate.head);
+  const checker = st.checkerResult?.candidateHead === candidate.head ? st.checkerResult : null;
+  const readiness = st.readiness ?? notReady([...st.reasons]);
+  const simulated = isSimulated(deps.runner);
+
+  const sources: SourceRef[] = [{ kind: 'git', ref: candidate.head, checkedAt: at }];
+  if (st.mapDigest) sources.push({ kind: 'map', ref: MAP_FILE, digest: st.mapDigest, checkedAt: at });
+  for (const r of receipts) sources.push({ kind: 'receipt', ref: r.id, checkedAt: at });
+  if (checker) sources.push({ kind: 'checker', ref: `checker-result-${head7}`, checkedAt: at });
+  const sourceCheck = verifySources(sources, { repoRoot: deps.repoRoot, now });
+
+  const knownGaps: string[] = [];
+  if (!st.mapDigest) knownGaps.push(`plan map file ${MAP_FILE} is not in the repository, so plan claims are unverified`);
+  for (const id of frozen.slice.checkIds) {
+    if (!receipts.some((r) => r.checkId === id)) knownGaps.push(`check ${id} has no receipt on this candidate`);
+  }
+  for (const c of frozen.checks.filter((c) => !c.required)) knownGaps.push(`check ${c.id} is optional and was not run`);
+  for (const w of st.guard.weakened) knownGaps.push(`possible weakened test: ${w}`);
+  for (const w of st.waiting) knownGaps.push(`waiting for owner: ${w.summary}`);
+
+  const reproduction = [
+    `git diff ${candidate.base} ${candidate.head}`,
+    ...frozen.checks.filter((c) => c.required).map((c) => `${[c.command, ...c.args].join(' ')}   (check ${c.id}, run in a checkout of ${head7})`),
+  ];
+  const pendingApprovals = st.waiting.filter((w) => w.kind === 'approval').map((w) => ({ action: w.action, target: w.target }));
+
+  const packet = buildPacket({
+    map: deps.map, slice: frozen.slice, policy: deps.policy, candidate, receipts, checkerResult: checker,
+    readiness: { state: readiness.state, reasons: readiness.reasons }, pendingApprovals, knownGaps, generatedAt: at, sources,
+    sourceCheck, simulated, reproduction,
+  });
+  st.fiveLineReport = fiveLineReport({
+    slice: frozen.slice, candidate, receipts, checkerResult: checker, readiness: { state: packet.json.status, reasons: packet.json.reasons },
+    pendingApprovals, assumptions: st.assumptions, simulated,
+  });
+
+  const root = join(deps.stateDir, 'packets');
+  const staged = await exportPacket(packet, { destination: root, approvedDestinations: [root], projectId: deps.map.projectId, confirmManifest: () => true });
+  if (!staged.ok) {
+    st.reasons.push(`proof packet could not be staged: ${staged.errors.join('; ')}`);
+    return;
+  }
+  st.packet = { dir: staged.value.directory, files: staged.value.files };
+  emit(st, 'packet.generated', { dir: staged.value.directory, status: packet.json.status, head: candidate.head, files: packet.manifest.files }, { attempt: candidate.attempt });
+}

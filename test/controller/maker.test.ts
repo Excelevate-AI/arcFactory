@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runSlice } from '../../src/controller/index.ts';
+import { workspaceDirFor } from '../../src/controller/maker.ts';
 import { repoFingerprint } from '../../src/workspace/index.ts';
 import { basePolicy, existsSync, git, GOOD_FILES, makeProject, makerWrites, nodeCheck, roles, resultFor } from './harness.ts';
 
@@ -12,7 +13,7 @@ test('the maker works in an isolated worktree on the frozen base and yields one 
   try {
     const before = await repoFingerprint(p.repo.root);
     const out = await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-1' });
-    const wsDir = join(p.stateDir, 'workspaces', 'run-1-1');
+    const wsDir = workspaceDirFor(p.stateDir, 'run-1', 1);
 
     assert.equal(r.calls.maker.length, 1);
     const inv = r.calls.maker[0]!;
@@ -31,7 +32,7 @@ test('the maker works in an isolated worktree on the frozen base and yields one 
     assert.equal(out.candidate?.attempt, 1);
     assert.equal(out.attempts, 1);
 
-    const types = p.types('run-1').filter((t) => !t.startsWith('lock.'));
+    const types = p.types('run-1').filter((t) => !t.startsWith('lock.') && t !== 'assumption.recorded');
     assert.deepEqual(types.slice(3, 8), ['effect.intended', 'effect.confirmed', 'role.invoked', 'role.result', 'candidate.captured']);
     const effects = p.store.pendingEffects();
     assert.ok(effects.ok);

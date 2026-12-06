@@ -2,6 +2,7 @@ import { verifyCandidate } from '../workspace/index.ts';
 import type { Workspace } from '../workspace/index.ts';
 import type { Candidate, CheckerResult } from '../domain/types.ts';
 import { callRole } from './invoke.ts';
+import { throwIfAborted } from './cancel.ts';
 import { emit, stop } from './state.ts';
 import type { RunState } from './state.ts';
 
@@ -27,18 +28,19 @@ export async function checkerAttempt(st: RunState, attempt: number, ws: Workspac
     },
     watch: [st.deps.repoRoot, ws.dir],
   });
+  throwIfAborted(st, 'the checker was finishing');
   const result = called.ok ? called.result : called.result;
   if (!called.ok && (called.violations || !result)) { stop(st, 'blocked', [called.reason]); return { ok: false }; }
   if (!result) { stop(st, 'blocked', ['checker returned no result']); return { ok: false }; }
 
   if (st.makerContextIds.includes(result.contextId)) {
-    emit(st, 'checker.result', { contextId: result.contextId, rejected: true, candidateHead: candidate.head }, { attempt });
+    emit(st, 'checker.result', { verdict: 'blocked', contextId: result.contextId, rejected: true, candidateHead: candidate.head }, { attempt });
     stop(st, 'blocked', [`checker context ${result.contextId} was also used by the maker, so the review is not independent`]);
     return { ok: false };
   }
   if (!(await verifyCandidate(ws, candidate))) {
     emit(st, 'candidate.invalidated', { head: candidate.head, reason: 'checker_changed_candidate' }, { attempt });
-    emit(st, 'checker.result', { contextId: result.contextId, rejected: true, candidateHead: candidate.head }, { attempt });
+    emit(st, 'checker.result', { verdict: 'blocked', contextId: result.contextId, rejected: true, candidateHead: candidate.head }, { attempt });
     stop(st, 'blocked', ['the checker changed the worktree or its head, so the candidate is invalidated']);
     return { ok: false };
   }

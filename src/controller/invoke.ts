@@ -1,10 +1,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { invokeRole, snapshotEffects, detectUnapprovedEffects } from '../bridge/index.ts';
-import type { BridgePolicy, BridgeResult, EffectViolation, Invocation } from '../bridge/index.ts';
+import type { BridgePolicy, BridgeResult, EffectViolation, InvokeOutcome, Invocation } from '../bridge/index.ts';
 import { sha256Hex } from '../domain/digest.ts';
 import type { Role, Stage } from '../domain/types.ts';
 import { randomIdSource } from './ids.ts';
+import { raceAbort } from './cancel.ts';
 import { emit } from './state.ts';
 import type { RunState } from './state.ts';
 
@@ -47,6 +48,18 @@ function remainingMs(st: RunState): number {
   return Math.min(MAX_TIMER_MS, Math.max(1, st.deps.policy.sliceWallClockMs - elapsed));
 }
 
+/**
+ * The slice's remaining wall clock bounds one role call. The timer is unref'd and cleared on completion so a
+ * cancelled or hung call can never keep the process alive.
+ */
+function withDeadline(work: Promise<InvokeOutcome>, ms: number, role: Role): Promise<InvokeOutcome> {
+  return new Promise<InvokeOutcome>((resolve, reject) => {
+    const timer = setTimeout(() => resolve({ ok: false, blocked: { kind: 'timeout', reason: `${role} exceeded the slice wall clock (${ms}ms left)` } }), ms);
+    timer.unref();
+    work.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
+  });
+}
+
 /** Invoke one role through the bridge, recording role.invoked / role.result and any unapproved side effect. */
 export async function callRole(st: RunState, call: RoleCall): Promise<RoleOutcome> {
   const { deps } = st;
@@ -59,7 +72,10 @@ export async function callRole(st: RunState, call: RoleCall): Promise<RoleOutcom
   };
   const before = await Promise.all(call.watch.map((d) => snapshotEffects(d)));
   emit(st, 'role.invoked', { role: call.role, invocationId, inputRevision: call.inputRevision, policy: call.policy }, { attempt: call.attempt });
-  const invoked = await invokeRole(deps.runner, invocation, { pinnedVersion: deps.policy.arcstackVersion, timeoutMs: remainingMs(st) });
+  const invoked = await raceAbort(
+    st, withDeadline(invokeRole(deps.runner, invocation, { pinnedVersion: deps.policy.arcstackVersion }), remainingMs(st), call.role),
+    `${call.role} was running`, `${call.role} role invocation ${invocationId} (the runner cannot be stopped from here)`,
+  );
   const after = await Promise.all(call.watch.map((d) => snapshotEffects(d)));
 
   const violations: EffectViolation[] = [];

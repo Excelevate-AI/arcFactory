@@ -1,11 +1,17 @@
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { captureCandidate, createWorkspace, repoFingerprint, scopeViolations } from '../workspace/index.ts';
 import type { Workspace } from '../workspace/index.ts';
 import type { Candidate } from '../domain/types.ts';
 import { callRole } from './invoke.ts';
 import { makerMayPush } from './gates.ts';
+import { throwIfAborted } from './cancel.ts';
 import { emit, stop } from './state.ts';
 import type { RunState } from './state.ts';
+
+/** `<stateDir>-workspaces/<runId>-<attempt>`: beside, not inside, the private state dir. */
+export function workspaceDirFor(stateDir: string, runId: string, attempt: number): string {
+  return join(dirname(stateDir), `${basename(stateDir)}-workspaces`, `${runId}-${attempt}`);
+}
 
 export const MAKER_TOOLS = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash'];
 
@@ -18,12 +24,14 @@ export async function makerAttempt(st: RunState, attempt: number, repair: Record
   const { deps } = st;
   const frozen = st.frozen!;
   const slice = frozen.slice;
-  const dir = join(deps.stateDir, 'workspaces', `${st.runId}-${attempt}`);
+  throwIfAborted(st, 'starting a maker attempt');
+  // Sibling of the private state dir, never inside it: the maker's editable tree must not contain run state (ADR-001, AF-013).
+  const dir = workspaceDirFor(deps.stateDir, st.runId, attempt);
   const key = `${st.runId}:${attempt}:workspace`;
 
   const intent = st.store.intend({ runId: st.runId, sliceId: slice.id, kind: 'workspace.create', target: dir, idempotencyKey: key, data: { base: frozen.base, attempt } });
   if (!intent.ok) { stop(st, 'blocked', intent.errors); return { ok: false }; }
-  const created = await createWorkspace({ repoRoot: deps.repoRoot, base: frozen.base, dir });
+  const created = await createWorkspace({ repoRoot: deps.repoRoot, base: frozen.base, dir, stateDir: deps.stateDir });
   if (!created.ok) {
     st.store.markUnknown(key, { error: created.errors.join('; ') });
     stop(st, 'blocked', [`workspace could not be created: ${created.errors.join('; ')}`]);

@@ -16,5 +16,5 @@ export async function judge(st: RunState, attempt: number, ws: Workspace, candid
     guardReviewed: checkerRanHere, scopeViolations: st.scopeViolations, openGates: [], now: deps.clock.now().toISOString(),
   });
   st.label = sliceLabel(st.readiness, { candidate, currentHead, checkerResult: st.checkerResult, started: true });
-  emit(st, 'slice.label', { label: st.label, reasons: st.readiness.reasons }, { attempt });
+  emit(st, 'slice.label', { label: st.label, reason: st.readiness.reasons.join('; '), reasons: st.readiness.reasons }, { attempt });
 }

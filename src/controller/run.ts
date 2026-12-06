@@ -1,6 +1,8 @@
 import { openRunStore } from '../store/index.ts';
 import { randomIdSource } from './ids.ts';
 import type { ControllerDeps, RunOutcome, SliceRunInput } from './types.ts';
+import { CancelledError, recordCancellation, throwIfAborted } from './cancel.ts';
+import { mapFileDigest, stagePacket } from './handoff.ts';
 import { attemptLoop } from './loop.ts';
 import { admit, freezeAt } from './admission.ts';
 import { headSha } from '../workspace/index.ts';
@@ -8,6 +10,7 @@ import { buildOutcome, emit, newState, queueDecision, stop } from './state.ts';
 import type { RunState } from './state.ts';
 
 async function execute(st: RunState): Promise<void> {
+  throwIfAborted(st, 'starting');
   const admission = admit(st.deps, st.input.sliceId, st.input.doneSliceIds ?? []);
   st.slice = st.deps.map.slices.find((s) => s.id === st.input.sliceId);
   if (!admission.ok) {
@@ -23,6 +26,10 @@ async function execute(st: RunState): Promise<void> {
     digest: frozen.digest, base, planRevision: frozen.planRevision, allowedPaths: frozen.slice.allowedPaths,
     allowedData: frozen.slice.allowedData, checks: frozen.checks.map((c) => c.id), limits: frozen.limits, owner: frozen.slice.owner,
   });
+  st.mapDigest = mapFileDigest(st.deps.repoRoot);
+  const assume = [`base revision ${base} is the repository HEAD at admission`];
+  if (frozen.slice.allowedData.length === 0) assume.push('no data beyond the repository is permitted: the slice declares no allowedData');
+  for (const text of assume) { st.assumptions.push(text); emit(st, 'assumption.recorded', { text }); }
   await attemptLoop(st);
 }
 
@@ -44,7 +51,13 @@ export async function runSlice(deps: ControllerDeps, input: SliceRunInput): Prom
   }
   try {
     emit(st, 'run.started', { mode: deps.mode });
-    await execute(st);
+    try {
+      await execute(st);
+    } catch (e) {
+      if (!(e instanceof CancelledError)) throw e;
+      recordCancellation(st, e);
+    }
+    await stagePacket(st);
   } catch (e) {
     st.error = e;
     throw e;

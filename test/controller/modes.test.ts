@@ -33,7 +33,7 @@ test('autonomous: a missing approval becomes a waiting item while the unrelated 
     assert.equal(out.label, 'ready_for_owner_review');
     const types = p.types('run-1');
     assert.ok(types.indexOf('approval.waiting') < types.indexOf('check.receipt'));
-    assert.ok(types.includes('decision.queued'));
+    assert.equal(types.filter((t) => t === 'approval.waiting').length, 1);
     assert.equal(types.includes('approval.granted'), false);
   } finally { p.cleanup(); }
 });

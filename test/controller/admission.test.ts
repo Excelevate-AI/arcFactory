@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runSlice } from '../../src/controller/index.ts';
 import { openRunStore } from '../../src/store/index.ts';
-import { baseMap, baseSlice, makeProject, roles, makerWrites, GOOD_FILES } from './harness.ts';
+import { baseMap, basePolicy, baseSlice, checkerPasses, makeProject, roles, makerWrites, GOOD_FILES } from './harness.ts';
 
 test('an unapproved Product plan never launches the maker, and the run is still recorded and released', async () => {
   const r = roles({ maker: makerWrites(GOOD_FILES) });
@@ -108,7 +108,7 @@ test('admission freezes brief, base, paths, data, checks and limits into one dig
     await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-2' });
     const first = frozenEvent(p, 'run-1');
     const again = frozenEvent(p, 'run-2');
-    assert.deepEqual(p.types('run-1').filter((t) => !t.startsWith('lock.')).slice(0, 3), ['run.started', 'slice.admitted', 'slice.frozen']);
+    assert.deepEqual(p.types('run-1').filter((t) => !t.startsWith('lock.')).slice(0, 4), ['run.started', 'slice.admitted', 'slice.frozen', 'assumption.recorded']);
     assert.equal(first?.data['base'], p.repo.base);
     assert.match(String(first?.data['digest']), /^[0-9a-f]{64}$/);
     assert.equal(first?.data['digest'], again?.data['digest']);
@@ -117,5 +117,38 @@ test('admission freezes brief, base, paths, data, checks and limits into one dig
     p.map.slices[0]!.allowedPaths = ['src/feature/'];
     await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-3' });
     assert.notEqual(frozenEvent(p, 'run-3')?.data['digest'], first?.data['digest']);
+  } finally { p.cleanup(); }
+});
+
+test('a frozen input mutated mid-run blocks the slice: it needs a new scope revision (AF-011)', async () => {
+  const p = makeProject();
+  const r = roles({
+    maker: (inv) => { p.map.slices[0]!.allowedPaths.push('src/'); return makerWrites(GOOD_FILES)(inv); },
+    checker: checkerPasses(),
+  });
+  try {
+    const out = await runSlice(p.deps({ runner: r.runner }), { sliceId: 'S1', runId: 'run-1' });
+    assert.equal(out.stopReason, 'blocked');
+    assert.equal(out.label, 'blocked');
+    assert.match(out.reasons.join('\n'), /the frozen scope of slice S1 changed during the run; this needs a new scope revision/);
+    assert.deepEqual(out.receipts, []);
+    assert.equal(r.calls.checker.length, 0);
+    assert.notEqual(out.candidate, null);
+  } finally { p.cleanup(); }
+});
+
+test('an exception inside the run still emits run.finished and releases the lock', async () => {
+  const r = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });
+  const p = makeProject({ runner: r.runner, policy: basePolicy({ allowDraftPr: true }), mode: 'autonomous' });
+  try {
+    await assert.rejects(
+      runSlice(p.deps({ onDecisionQueued: () => { throw new Error('owner inbox is down'); } }), { sliceId: 'S1', runId: 'run-1' }),
+      /owner inbox is down/,
+    );
+    const events = p.store.readRun('run-1');
+    assert.ok(events.ok);
+    const finished = events.value.find((e) => e.type === 'run.finished');
+    assert.equal(finished?.data['error'], 'Error: owner inbox is down');
+    assert.equal(p.store.inspectWriterLock().state, 'free');
   } finally { p.cleanup(); }
 });

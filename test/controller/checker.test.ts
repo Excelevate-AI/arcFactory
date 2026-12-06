@@ -27,8 +27,8 @@ test('after green checks a fresh read-only checker reviews the exact candidate a
     assert.equal(out.readiness.state, 'ready_for_owner_review');
     assert.deepEqual(out.readiness.reasons, []);
 
-    const types = p.types('run-1').filter((t) => !t.startsWith('lock.'));
-    assert.deepEqual(types.slice(8, 14), ['check.receipt', 'role.invoked', 'role.result', 'checker.result', 'slice.label', 'run.finished']);
+    const types = p.types('run-1').filter((t) => !t.startsWith('lock.') && t !== 'assumption.recorded');
+    assert.deepEqual(types.slice(8, 14), ['check.receipt', 'role.invoked', 'role.result', 'checker.result', 'slice.label', 'packet.generated']);
   } finally { p.cleanup(); }
 });
 

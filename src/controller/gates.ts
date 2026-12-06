@@ -4,6 +4,8 @@ import type { Candidate, Sha } from '../domain/types.ts';
 import { emit, queueDecision } from './state.ts';
 import type { RunState } from './state.ts';
 
+const nextId = (st: RunState): string => (st.deps.ids ?? { next: (k: string) => `${k}-${st.runId}` }).next('decision');
+
 export const scopeOf = (sliceId: string): string => `slice:${sliceId}`;
 export const PR_TARGET = (sliceId: string): string => `branch:arcfactory/${sliceId}`;
 
@@ -45,13 +47,12 @@ export function gateActions(st: RunState, attempt: number, candidate: Candidate)
     const d = decideAction(request, ctx);
     if (d.decision === 'allow') {
       const approval = ctx.approvals.find((a) => verifyApproval(a, request, ctx).ok);
-      emit(st, 'approval.granted', { action: request.action, target: request.target, approvalId: approval?.id ?? null, candidateHead: candidate.head }, { attempt });
+      emit(st, 'approval.granted', { id: nextId(st), action: request.action, target: request.target, ...(approval ? { approvalId: approval.id } : {}), candidateHead: candidate.head }, { attempt });
     } else if (d.decision === 'refuse') {
-      emit(st, 'approval.refused', { action: request.action, target: request.target, reason: d.reason }, { attempt });
+      emit(st, 'approval.refused', { id: nextId(st), action: request.action, target: request.target, reason: d.reason }, { attempt });
     } else {
       paused = true;
       const ask = d.approvalCandidate!;
-      emit(st, 'approval.waiting', { action: request.action, target: request.target, candidateHead: candidate.head, mode: st.deps.mode, reason: d.reason }, { attempt });
       queueDecision(st, {
         kind: 'approval', action: ask.action, target: ask.target, scope: ask.scope, humanOnly: ask.humanOnly, summary: ask.summary,
         reason: d.reason, ...(ask.candidateHead ? { candidateHead: ask.candidateHead } : {}),

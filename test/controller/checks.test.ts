@@ -19,7 +19,7 @@ test('required checks run in the worktree on the exact candidate and are recorde
     assert.ok(events.ok);
     const logged = events.value.filter((e) => e.type === 'check.receipt');
     assert.equal(logged.length, 1);
-    assert.deepEqual(logged[0]?.data['receipt'], rc);
+    assert.deepEqual(logged[0]?.data, { ...rc });
   } finally { p.cleanup(); }
 });
 

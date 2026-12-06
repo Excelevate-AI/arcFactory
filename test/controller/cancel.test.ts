@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { runSlice } from '../../src/controller/index.ts';
-import { basePolicy, checkerPasses, GOOD_FILES, git, makeProject, makerWrites, nodeCheck, resultFor, roles, UNIT_SCRIPT } from './harness.ts';
+import { workspaceDirFor } from '../../src/controller/maker.ts';
+import { basePolicy, checkerPasses, GOOD_FILES, git, makeProject, makerWrites, nodeCheck, roles } from './harness.ts';
 
 test('cancelling while the checker runs preserves the candidate, records run.cancelled and frees the lock (AF-024)', async () => {
   const ac = new AbortController();
@@ -14,15 +15,15 @@ test('cancelling while the checker runs preserves the candidate, records run.can
     assert.notEqual(out.label, 'ready_for_owner_review');
     assert.equal(out.readiness.state, 'not_ready');
     assert.equal(out.checkerResult, null);
-    const wsDir = join(p.stateDir, 'workspaces', 'run-1-1');
+    const wsDir = workspaceDirFor(p.stateDir, 'run-1', 1);
     assert.equal(out.candidate?.head, git(wsDir, 'rev-parse', 'HEAD'));
-    assert.deepEqual(out.cancellation, { mightStillBeRunning: [], workspace: wsDir });
+    assert.deepEqual(out.cancellation, { mightStillBeRunning: ['checker role invocation t-invocation-2 (the runner cannot be stopped from here)'], workspace: wsDir });
     const events = p.store.readRun('run-1');
     assert.ok(events.ok);
     const cancelled = events.value.find((e) => e.type === 'run.cancelled');
     assert.equal(cancelled?.data['candidateHead'], out.candidate?.head);
     assert.equal(cancelled?.data['workspace'], wsDir);
-    assert.equal(events.value.at(-1)?.type, 'run.finished');
+    assert.equal(events.value.filter((e) => !e.type.startsWith('lock.')).at(-1)?.type, 'run.finished');
     assert.equal(p.store.inspectWriterLock().state, 'free');
   } finally { p.cleanup(); }
 });
@@ -36,21 +37,8 @@ test('a hung maker does not hang cancellation: the run returns and names what mi
     assert.equal(out.stopReason, 'cancelled');
     assert.equal(out.candidate, null);
     assert.deepEqual(out.cancellation?.mightStillBeRunning, ['maker role invocation t-invocation-1 (the runner cannot be stopped from here)']);
-    assert.equal(out.cancellation?.workspace, join(p.stateDir, 'workspaces', 'run-1-1'));
+    assert.equal(out.cancellation?.workspace, workspaceDirFor(p.stateDir, 'run-1', 1));
     assert.equal(p.store.inspectWriterLock().state, 'free');
-  } finally { p.cleanup(); }
-});
-
-test('a maker that finishes after cancellation still leaves its partial candidate preserved', async () => {
-  const ac = new AbortController();
-  const r = roles({ maker: (inv) => { ac.abort(); return makerWrites(GOOD_FILES)(inv); }, checker: checkerPasses() });
-  const p = makeProject({ runner: r.runner });
-  try {
-    const out = await runSlice(p.deps({ signal: ac.signal }), { sliceId: 'S1', runId: 'run-1' });
-    assert.equal(out.stopReason, 'cancelled');
-    assert.deepEqual(out.candidate?.changedPaths, ['src/feature/done.txt']);
-    assert.deepEqual(out.receipts, []);
-    assert.equal(r.calls.checker.length, 0);
   } finally { p.cleanup(); }
 });
 

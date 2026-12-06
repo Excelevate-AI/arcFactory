@@ -2,7 +2,7 @@ import type { RoleRunner } from '../bridge/index.ts';
 import type { RunStore } from '../store/index.ts';
 import type {
   Approval, Candidate, CheckDefinition, CheckReceipt, CheckerFinding, CheckerResult, Clock, Mode, ProjectMap,
-  ProjectPolicy, Sha, SliceLabel,
+  ProjectPolicy, Sha, SliceLabel, StopReason,
 } from '../domain/types.ts';
 import type { ReadinessResult } from '../readiness/index.ts';
 
@@ -55,10 +55,6 @@ export interface SliceRunInput {
   approvals?: Approval[];
   doneSliceIds?: string[];
 }
-
-export type StopReason =
-  | 'ready' | 'blocked' | 'max_attempts' | 'repeated_finding' | 'wall_clock' | 'cancelled'
-  | 'gate_open' | 'plan_not_approved' | 'scope_unresolved';
 
 export interface RunOutcome {
   runId: string;
