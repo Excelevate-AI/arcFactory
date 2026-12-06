@@ -2,6 +2,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync, unlinkSync, chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createWorkspace, captureCandidate, headSha, isClean, type Workspace } from '../../src/workspace/index.ts';
 import type { Clock } from '../../src/domain/types.ts';
 import { makeRepo, tempDir, git, write } from './helpers.ts';
@@ -149,7 +150,7 @@ test('maker commit that nets out to no change against base is no_changes', async
 
 test('a maker that rewrote history away from base cannot produce a candidate', async () => {
   const { ws } = await open();
-  const tree = git(ws.dir, 'hash-object', '-t', 'tree', '-w', '/dev/null');
+  const tree = execFileSync('git', ['mktree'], { cwd: ws.dir, input: '', encoding: 'utf8' }).trim();
   const root = git(ws.dir, '-c', 'user.name=M', '-c', 'user.email=m@x', 'commit-tree', tree, '-m', 'rogue root');
   git(ws.dir, 'checkout', '-q', '--detach', root);
   const r = await captureCandidate(ws, { sliceId: 'S1', attempt: 1, clock });

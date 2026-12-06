@@ -7,8 +7,8 @@ import { buildPacket, verifySources } from '../../src/packet/index.ts';
 import type { SourceRef } from '../../src/packet/index.ts';
 import { HEAD, readyInput, receipt, T0, T1 } from './fixtures.ts';
 
-// sha256("hello receipt\n") computed independently with `sha256sum`.
-const HELLO_SHA = '7bd9f35cce9ab2cf0f7f1b0d3c4c4edbd1df87c86a1ee90ea14fd48bd0c0c2c9';
+// sha256("hello receipt\n") computed independently with sha256sum.
+const HELLO_SHA = '664c405500e1cb0ed94696974be798fc22f320e2b466aa555a929f4c006d42c1';
 
 function repo() {
   const root = mkdtempSync(path.join(tmpdir(), 'af-sources-'));

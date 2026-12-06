@@ -5,6 +5,8 @@ import type { BuildPacketInput, Manifest, Packet } from './types.ts';
 
 export { redact } from './redact.ts';
 export type { RedactOptions, RedactResult } from './redact.ts';
+export { verifySources } from './sources.ts';
+export type { VerifySourcesOptions } from './sources.ts';
 export { renderJson } from './render.ts';
 export type * from './types.ts';
 

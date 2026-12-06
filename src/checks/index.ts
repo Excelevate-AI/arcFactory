@@ -5,3 +5,5 @@ export { resolveCheck, refuseUnconfigured, isConfiguredCommand, runRequiredCheck
 export type { PlannedReceipt } from './configured.ts';
 export { guardChanges, detectWeakenedTests } from './guard.ts';
 export type { GuardResult } from './guard.ts';
+export { validateCiResult } from './ci.ts';
+export type { CiValidationOptions } from './ci.ts';
