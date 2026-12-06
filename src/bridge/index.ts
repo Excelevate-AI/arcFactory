@@ -8,3 +8,5 @@ export { migrateLegacyIdentifiers } from './legacy.ts';
 export type { Migrated } from './legacy.ts';
 export { execRunner } from './exec-runner.ts';
 export type { ExecRunnerOptions } from './exec-runner.ts';
+export { snapshotEffects, detectUnapprovedEffects } from './effects.ts';
+export type { EffectSnapshot, EffectPolicy, EffectViolation, ViolationKind } from './effects.ts';

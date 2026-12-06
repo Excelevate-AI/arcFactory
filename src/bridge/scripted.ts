@@ -13,9 +13,9 @@ const simulated = new WeakSet<object>();
 export function scriptedRunner(script: Script): RoleRunner {
   const queue = typeof script === 'function' ? undefined : [...script];
   const runner: RoleRunner = {
-    run(invocation) {
+    async run(invocation) {
       if (typeof script === 'function') return script(invocation);
-      if (queue!.length === 0) return Promise.reject(new Error('scriptedRunner: script exhausted'));
+      if (queue!.length === 0) throw new Error('scriptedRunner: script exhausted');
       return queue!.shift();
     },
   };

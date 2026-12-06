@@ -45,6 +45,50 @@ export interface Manifest {
 export type EvidenceState = 'pass' | 'fail' | 'blocked' | 'planned' | 'STALE' | 'UNAVAILABLE';
 export type SourceState = 'ok' | 'STALE' | 'UNAVAILABLE' | 'unverified';
 
+export interface AcceptanceRow {
+  id: string;
+  text: string;
+  checkId: string | null;
+  state: EvidenceState;
+  findingIds: string[];
+  source: string;
+}
+
+export interface ReceiptRow {
+  id: string;
+  checkId: string;
+  state: EvidenceState;
+  cause: string | null;
+  exitCode: number | null;
+  durationMs: number;
+  startedAt: Iso;
+  candidateHead: Sha;
+  outputDigest: string;
+  outputExcerpt: string;
+  environment: { platform: string; node: string; cwd?: string };
+  source: string;
+}
+
+export interface FindingRow {
+  id: string;
+  severity: 'blocker' | 'major' | 'minor';
+  acceptanceId: string | null;
+  summary: string;
+  assertion: string;
+  reproduction: string;
+}
+
+export interface CheckerRow {
+  contextId: string;
+  candidateHead: Sha;
+  verdict: 'pass' | 'fail' | 'blocked' | 'STALE' | 'UNAVAILABLE';
+  blockedReason: string | null;
+  findings: FindingRow[];
+  source: string;
+}
+
+export interface SourceRow { kind: SourceRef['kind']; ref: string; digest: string | null; checkedAt: Iso; state: SourceState }
+
 export interface PacketJson {
   schema: 'arcfactory.proof-packet/1';
   status: 'ready_for_owner_review' | 'not_ready';
@@ -56,9 +100,23 @@ export interface PacketJson {
   outcome: string;
   slice: { id: string; title: string; goal: string };
   candidate: { attempt: number; base: Sha; head: Sha; changedPaths: string[]; capturedAt: Iso };
+  /** State of the plan and candidate-identity claims, from their sources. */
+  claims: { plan: SourceState; planSource: string; candidate: SourceState; candidateSource: string };
   generatedAt: Iso;
   checksObservedAt: Iso | null;
   sourcesCheckedAt: Iso | null;
+  acceptance: AcceptanceRow[];
+  receipts: ReceiptRow[];
+  checker: CheckerRow | null;
+  knownGaps: string[];
+  pendingApprovals: { action: string; target: string }[];
+  reproduction: string[];
+  sources: SourceRow[];
+  /** Only present when the project policy names the item in includeInPacket. */
+  trustBoundaries?: string[];
+  allowedData?: string[];
+  excluded: string[];
+  redactions: { kind: string; count: number }[];
 }
 
 export interface Packet { markdown: string; json: PacketJson; manifest: Manifest }

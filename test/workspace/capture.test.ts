@@ -149,10 +149,9 @@ test('maker commit that nets out to no change against base is no_changes', async
 
 test('a maker that rewrote history away from base cannot produce a candidate', async () => {
   const { ws } = await open();
-  git(ws.dir, 'checkout', '-q', '--orphan', 'rogue');
-  write(ws.dir, 'z.txt', '1\n');
-  git(ws.dir, 'add', '-A');
-  git(ws.dir, '-c', 'user.name=M', '-c', 'user.email=m@x', 'commit', '-q', '-m', 'rogue root');
+  const tree = git(ws.dir, 'hash-object', '-t', 'tree', '-w', '/dev/null');
+  const root = git(ws.dir, '-c', 'user.name=M', '-c', 'user.email=m@x', 'commit-tree', tree, '-m', 'rogue root');
+  git(ws.dir, 'checkout', '-q', '--detach', root);
   const r = await captureCandidate(ws, { sliceId: 'S1', attempt: 1, clock });
   assert.equal(r.ok, false);
   if (!r.ok) assert.match(r.errors[0]!, /descend/);

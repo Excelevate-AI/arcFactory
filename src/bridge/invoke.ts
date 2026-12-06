@@ -4,7 +4,7 @@ import { migrateLegacyIdentifiers } from './legacy.ts';
 
 /** The seam to arcStack / Claude Code. Output is raw and untrusted. */
 export interface RoleRunner {
-  run(invocation: Invocation): Promise<unknown> | unknown;
+  run(invocation: Invocation): Promise<unknown>;
 }
 
 export type BlockedKind = 'malformed' | 'unsupported_version' | 'identity_mismatch' | 'runner_error' | 'timeout';

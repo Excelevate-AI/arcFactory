@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { type Result, ok, fail } from '../domain/result.ts';
 import { digestOf, sha256Hex } from '../domain/digest.ts';
@@ -65,6 +65,7 @@ export async function createWorkspace(opts: CreateWorkspaceOptions): Promise<Res
   const { repoRoot, dir, branch } = opts;
   if (isInside(repoRoot, dir)) return fail(`workspace dir must be outside the repository: ${dir}`);
   if (opts.stateDir && isInside(opts.stateDir, dir)) return fail(`workspace dir must be outside the private state dir: ${dir}`);
+  if (branch !== undefined && !/^[A-Za-z0-9._\/-]+$/.test(branch)) return fail(`unsupported branch name: ${branch}`);
   if (existsSync(dir) && readdirSync(dir).length > 0) return fail(`workspace dir exists and is not empty: ${dir}`);
 
   const resolved = await gitRun(repoRoot, ['rev-parse', '--verify', '--quiet', `${opts.base}^{commit}`]);
@@ -76,7 +77,50 @@ export async function createWorkspace(opts: CreateWorkspaceOptions): Promise<Res
     : ['worktree', 'add', '--detach', dir, base];
   const add = await gitRun(repoRoot, args);
   if (add.code !== 0) return fail(`git worktree add failed: ${add.stderr.trim()}`);
-  return ok({ repoRoot, dir, base, branch: branch ?? null });
+  const ws: Workspace = { repoRoot, dir, base, branch: branch ?? null };
+  const locked = await restrictWorktree(ws);
+  if (!locked.ok) {
+    await removeWorkspace(ws);
+    return locked;
+  }
+  return ok(ws);
+}
+
+/**
+ * Per-worktree guard rails so an honest-but-sloppy or confused maker cannot reach outside its worktree
+ * (AF-013): no network transports (so no push/fetch), and a reference-transaction hook that rejects any
+ * ref update except the worktree's own HEAD/branch (so no tags, other branches, stash, or remote-tracking
+ * refs in the shared repository). This is defense in depth, not a sandbox: a maker that rewrites its own
+ * git config can undo it; real containment is the role permission layer.
+ */
+async function restrictWorktree(ws: Workspace): Promise<Result<true>> {
+  const ext = await gitRun(ws.repoRoot, ['config', 'extensions.worktreeConfig', 'true']);
+  if (ext.code !== 0) return fail(`could not enable per-worktree config: ${ext.stderr.trim()}`);
+  const gd = await gitRun(ws.dir, ['rev-parse', '--absolute-git-dir']);
+  if (gd.code !== 0) return fail(`could not locate worktree git dir: ${gd.stderr.trim()}`);
+  const hooks = join(gd.stdout.trim(), 'arcfactory-hooks');
+  mkdirSync(hooks, { recursive: true });
+  const script = [
+    '#!/bin/sh',
+    '[ "$1" = "prepared" ] || { cat >/dev/null; exit 0; }',
+    'while read old new ref; do',
+    '  case "$ref" in',
+    '    refs/bisect/*|refs/worktree/*) ;;',
+    ...(ws.branch ? [`    refs/heads/${ws.branch}) ;;`] : []),
+    '    refs/*) echo "arcFactory: the maker may only move its own worktree branch (refused: $ref)" >&2; exit 1 ;;',
+    '    *) ;;', // HEAD and pseudo-refs (ORIG_HEAD, MERGE_HEAD, CHERRY_PICK_HEAD, ...) are local to this worktree
+    '  esac',
+    'done',
+    '',
+  ].join('\n');
+  const hookPath = join(hooks, 'reference-transaction');
+  writeFileSync(hookPath, script, { mode: 0o755 });
+  const cfg: Array<[string, string]> = [['core.hooksPath', hooks.replaceAll('\\', '/')], ['protocol.allow', 'never']];
+  for (const [k, v] of cfg) {
+    const r = await gitRun(ws.dir, ['config', '--worktree', k, v]);
+    if (r.code !== 0) return fail(`could not set ${k}: ${r.stderr.trim()}`);
+  }
+  return ok(true);
 }
 
 /** Remove the worktree and prune its registration. Idempotent; tolerates a directory already deleted by a crash. */

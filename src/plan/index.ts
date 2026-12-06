@@ -4,3 +4,7 @@ export { buildBrief } from './brief.ts';
 export type { BriefInput } from './brief.ts';
 export { reviseMap } from './revise.ts';
 export type { RevisionImpact } from './revise.ts';
+export { approveMap, canLaunchMaker, isApproved } from './approve.ts';
+export type { ApprovalGrant } from './approve.ts';
+export { promoteSpike } from './spike.ts';
+export type { SpikeRecord } from './spike.ts';

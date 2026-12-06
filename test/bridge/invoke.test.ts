@@ -82,7 +82,7 @@ test('a thrown error and a rejected promise block as runner_error and never thro
 
 test('an invalid invocation blocks instead of reaching the runner', async () => {
   let called = false;
-  const runner: RoleRunner = { run: () => { called = true; return {}; } };
+  const runner: RoleRunner = { run: async () => { called = true; return {}; } };
   const bad = { ...inv(), role: 'wizard' } as unknown as Invocation;
   const out = await invokeRole(runner, bad, { pinnedVersion: PINNED });
   assert.equal(!out.ok && out.blocked.kind, 'malformed');
@@ -108,7 +108,7 @@ test('an explicit blocked result from the runner is returned as a result, not hi
 
 test('scriptedRunner is labelled simulated; other runners are not', () => {
   assert.equal(isSimulated(scriptedRunner(() => ({}))), true);
-  assert.equal(isSimulated({ run: () => ({}) }), false);
+  assert.equal(isSimulated({ run: async () => ({}) }), false);
 });
 
 test('scriptedRunner can replay a queue of responses in order and then fails loudly', async () => {
