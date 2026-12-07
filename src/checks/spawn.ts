@@ -78,3 +78,15 @@ export function resolveSpawn(command: string, args: readonly string[], ctx: Spaw
   return ok({ command: comSpec, args: ['/d', '/s', '/c', `"${line}"`], windowsVerbatimArguments: true });
 }
 
+
+/**
+ * Merge environments. Windows names are case-insensitive, so a later `PATH` must replace an inherited `Path` instead of
+ * sitting beside it (the child, and `resolveSpawn`, would see whichever they find first).
+ */
+export function mergeEnv(base: NodeJS.ProcessEnv, over: Record<string, string | undefined>): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = { ...base };
+  if (process.platform === 'win32') {
+    for (const k of Object.keys(over)) for (const have of Object.keys(out)) if (have !== k && have.toUpperCase() === k.toUpperCase()) delete out[have];
+  }
+  return { ...out, ...over };
+}

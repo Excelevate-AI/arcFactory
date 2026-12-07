@@ -4,7 +4,7 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { digestOf, sha256Hex } from '../domain/digest.ts';
 import type { CheckDefinition, CheckReceipt, Clock, ReceiptCause, Sha } from '../domain/types.ts';
 import { redactSecrets } from './redact.ts';
-import { resolveSpawn } from './spawn.ts';
+import { mergeEnv, resolveSpawn } from './spawn.ts';
 import type { SpawnContext } from './spawn.ts';
 
 export interface RunOptions {
@@ -106,7 +106,7 @@ export async function runCheck(def: CheckDefinition, o: RunOptions): Promise<Che
       else resolvePromise(build('fail', 'exit_nonzero', exitCode, text, digest));
     };
 
-    const env = { ...process.env, ...(o.env ?? {}) };
+    const env = mergeEnv(process.env, o.env ?? {});
     const planned = resolveSpawn(def.command, def.args, { platform: process.platform, env, cwd, ...(o.spawn ?? {}) });
     if (!planned.ok) {
       spawnError = new Error(planned.errors.join('; '));

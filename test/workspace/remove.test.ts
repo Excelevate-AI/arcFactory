@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createWorkspace, removeWorkspace, type Workspace } from '../../src/workspace/index.ts';
 import { makeRepo, tempDir, git, write } from './helpers.ts';
 
@@ -36,7 +36,7 @@ test('removeWorkspace is idempotent', async () => {
 test('removeWorkspace works when a crash already deleted the directory', async () => {
   const { root, ws } = await open();
   rmSync(ws.dir, { recursive: true, force: true });
-  assert.equal(git(root, 'worktree', 'list', '--porcelain').includes(ws.dir.replaceAll('\\', '/')), true, 'stale registration precondition');
+  assert.equal(git(root, 'worktree', 'list', '--porcelain').includes(basename(ws.dir)), true, 'stale registration precondition');
   const r = await removeWorkspace(ws);
   assert.equal(r.ok, true);
   assert.equal(git(root, 'worktree', 'list', '--porcelain').includes('ws'), false);

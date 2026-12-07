@@ -3,7 +3,7 @@ import type { ChildProcess } from 'node:child_process';
 import type { RoleRunner, RunOptions } from './invoke.ts';
 import type { Invocation } from './schema.ts';
 import { RunnerTimeoutError } from './invoke.ts';
-import { resolveSpawn } from '../checks/spawn.ts';
+import { mergeEnv, resolveSpawn } from '../checks/spawn.ts';
 import type { SpawnContext } from '../checks/spawn.ts';
 
 export interface ExecRunnerOptions {
@@ -166,14 +166,3 @@ function killTree(child: ChildProcess): void {
   try { child.kill('SIGKILL'); } catch { /* already gone */ }
 }
 
-/**
- * Merge environments. Windows names are case-insensitive, so a later `PATH` must replace an inherited `Path` instead of
- * sitting beside it (the child would see whichever it found first).
- */
-function mergeEnv(base: NodeJS.ProcessEnv, over: Record<string, string | undefined>): Record<string, string | undefined> {
-  const out: Record<string, string | undefined> = { ...base };
-  if (process.platform === 'win32') {
-    for (const k of Object.keys(over)) for (const have of Object.keys(out)) if (have !== k && have.toUpperCase() === k.toUpperCase()) delete out[have];
-  }
-  return { ...out, ...over };
-}

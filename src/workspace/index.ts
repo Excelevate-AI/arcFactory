@@ -25,9 +25,12 @@ export const PUSH_ATTEMPTS_FILE = 'push-attempts.log';
 export interface GitOutput { code: number; stdout: string; stderr: string }
 
 /** Run git with an args array (never a shell). Never throws on a non-zero exit. */
+/** Worktrees and candidate commits must hold exactly the committed bytes: no CRLF conversion whatever the user's git config says. */
+const BYTE_EXACT = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.eol=lf'];
+
 export function gitRun(cwd: string, args: string[], env?: Record<string, string>): Promise<GitOutput> {
   return new Promise((resolve) => {
-    execFile('git', args, { cwd, env: env ? { ...process.env, ...env } : process.env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    execFile('git', [...BYTE_EXACT, ...args], { cwd, env: env ? { ...process.env, ...env } : process.env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : 1) : 0;
       resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? err?.message ?? '') });
     });
