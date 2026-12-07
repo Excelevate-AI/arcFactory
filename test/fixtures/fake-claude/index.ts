@@ -3,6 +3,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { rmRetry } from '../../rm-retry.ts';
 
 const SCRIPT = join(import.meta.dirname, 'fake-claude.mjs');
 
@@ -96,7 +97,7 @@ export function installFakeClaude(initial: FakeConfig = {}): FakeClaude {
       const path = base['PATH'] ?? base['Path'] ?? process.env['PATH'] ?? '';
       return { ...base, PATH: `${bin}${sep}${path}` };
     },
-    cleanup() { rmSync(dir, { recursive: true, force: true }); },
+    cleanup() { rmRetry(dir); },
   };
   fake.configure(initial);
   return fake;

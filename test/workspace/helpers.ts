@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
+import { rmRetry } from '../rm-retry.ts';
 
 export function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -37,5 +38,5 @@ export function makeRepo(
   for (const [k, v] of Object.entries(files)) write(root, k, v);
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'init');
-  return { root, base: git(root, 'rev-parse', 'HEAD'), cleanup: () => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
+  return { root, base: git(root, 'rev-parse', 'HEAD'), cleanup: () => rmRetry(root) };
 }

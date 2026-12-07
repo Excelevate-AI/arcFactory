@@ -44,7 +44,7 @@ export function customMaker(act: (c: MakerCtx) => void, opts: { commit?: boolean
 export function tmp(prefix = 'arcf-adv-'): string {
   return realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
 }
-export function rm(p: string): void { rmSync(p, { recursive: true, force: true }); }
+export function rm(p: string): void { rmRetry(p); }
 
 /** Whether `pid` is alive. */
 export function alive(pid: number): boolean {
@@ -85,6 +85,7 @@ export function cliProject(maker: (inv: Invocation) => unknown, over: { recipe?:
 }
 
 import { baseMap, baseSlice } from '../controller/harness.ts';
+import { rmRetry } from '../rm-retry.ts';
 /** A Product map approved by `richard` whose slice touches src/auth/, which opens the security_review gate. */
 export function gateMap() {
   return baseMap({

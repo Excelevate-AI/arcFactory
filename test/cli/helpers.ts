@@ -14,6 +14,7 @@ import { checkerPasses, GOOD_FILES, makerWrites, roles, UNIT_SCRIPT } from '../c
 import { main } from '../../src/cli/main.ts';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { rmRetry } from '../rm-retry.ts';
 
 export const NOW = '2026-12-06T10:00:00.000Z';
 
@@ -97,7 +98,7 @@ export function makeHarness(o: HarnessOptions = {}): Harness {
       const code = await main(argv, io);
       return { code, out: out.join(''), err: err.join('') };
     },
-    cleanup() { repo.cleanup(); rmSync(stateRoot, { recursive: true, force: true }); },
+    cleanup() { repo.cleanup(); rmRetry(stateRoot); },
   };
 }
 

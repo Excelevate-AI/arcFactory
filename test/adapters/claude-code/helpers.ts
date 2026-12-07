@@ -9,6 +9,7 @@ import { sha256Hex } from '../../../src/domain/digest.ts';
 import type { Role, Stage } from '../../../src/domain/types.ts';
 import { installFakeClaude } from '../../fixtures/fake-claude/index.ts';
 import type { FakeClaude, FakeConfig } from '../../fixtures/fake-claude/index.ts';
+import { rmRetry } from '../../rm-retry.ts';
 
 export const PINNED = 'arcstack-9.9.9-simulated';
 
@@ -49,6 +50,6 @@ export function makeRig(cfg: FakeConfig = {}): Rig {
       if (!r.ok) throw new Error(`fixture invocation: ${r.errors.join('; ')}`);
       return r.value;
     },
-    cleanup() { fake.cleanup(); rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); },
+    cleanup() { fake.cleanup(); rmRetry(root); },
   };
 }

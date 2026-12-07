@@ -15,6 +15,7 @@ import { git, makeRepo } from '../workspace/helpers.ts';
 import type { TestRepo } from '../workspace/helpers.ts';
 import { nodeCheck } from '../checks/helpers.ts';
 import { resultFor } from '../bridge/fixtures.ts';
+import { rmRetry } from '../rm-retry.ts';
 
 export const PINNED = 'arcstack-1.4.0';
 export const T0 = '2026-12-06T10:00:00.000Z';
@@ -81,7 +82,7 @@ export function makeProject(over: { map?: ProjectMap; policy?: ProjectPolicy; ru
     repo, stateDir, clock, map, policy, store,
     deps: (o = {}) => ({ repoRoot: repo.root, stateDir, store, policy, map, runner, clock, mode: over.mode ?? 'guided', ids, ...o }),
     types: (runId) => { const r = store.readRun(runId); if (!r.ok) throw new Error(r.errors.join(';')); return r.value.map((e) => e.type); },
-    cleanup: () => { repo.cleanup(); rmSync(dirname(stateDir), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); },
+    cleanup: () => { repo.cleanup(); rmRetry(dirname(stateDir)); },
   };
 }
 
