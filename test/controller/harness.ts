@@ -81,7 +81,7 @@ export function makeProject(over: { map?: ProjectMap; policy?: ProjectPolicy; ru
     repo, stateDir, clock, map, policy, store,
     deps: (o = {}) => ({ repoRoot: repo.root, stateDir, store, policy, map, runner, clock, mode: over.mode ?? 'guided', ids, ...o }),
     types: (runId) => { const r = store.readRun(runId); if (!r.ok) throw new Error(r.errors.join(';')); return r.value.map((e) => e.type); },
-    cleanup: () => { repo.cleanup(); rmSync(dirname(stateDir), { recursive: true, force: true }); },
+    cleanup: () => { repo.cleanup(); rmSync(dirname(stateDir), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); },
   };
 }
 

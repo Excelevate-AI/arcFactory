@@ -44,7 +44,8 @@ test('a hung maker does not hang cancellation: the run returns and names what mi
 
 test('cancelling during a check returns promptly and says the check process may still be running', async () => {
   const ac = new AbortController();
-  const policy = basePolicy({ checks: [nodeCheck('unit', 'setTimeout(() => {}, 1500)', { timeoutMs: 5000 })] });
+  const CHECK_MS = process.platform === 'win32' ? 4000 : 1500; // git and process starts are slower on Windows
+  const policy = basePolicy({ checks: [nodeCheck('unit', `setTimeout(() => {}, ${CHECK_MS})`, { timeoutMs: 8000 })] });
   const r = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });
   const p = makeProject({ runner: r.runner, policy });
   // Abort 300ms after the candidate's pristine export exists (the check starts right after), so machine load before that cannot reorder the test.
@@ -52,9 +53,9 @@ test('cancelling during a check returns promptly and says the check process may 
   const hooks = { boundary: (name: string) => { if (name === 'snapshot.created') setTimeout(() => { abortedAt = Date.now(); ac.abort(); }, 300); } };
   try {
     const out = await runSlice(p.deps({ signal: ac.signal, hooks }), { sliceId: 'S1', runId: 'run-1' });
-    assert.ok(Date.now() - abortedAt < 1100, 'returns long before the 1500ms check ends');
+    assert.ok(Date.now() - abortedAt < CHECK_MS - 400, `returns long before the ${CHECK_MS}ms check ends`);
     assert.equal(out.stopReason, 'cancelled');
-    assert.deepEqual(out.cancellation?.mightStillBeRunning, ['check unit (its process stops at its 5000ms timeout at the latest)']);
+    assert.deepEqual(out.cancellation?.mightStillBeRunning, ['check unit (its process stops at its 8000ms timeout at the latest)']);
     assert.notEqual(out.candidate, null);
     assert.equal(r.calls.checker.length, 0);
   } finally { p.cleanup(); }

@@ -78,8 +78,10 @@ test('HOLDS: a candidate whose tree cannot be written to disk (a path longer tha
     DONE(c);
     const blob = (() => { const { execFileSync } = require_cp(); return execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: c.dir, input: 'x\n' }).toString().trim(); })();
     const long = `src/feature/${Array.from({ length: process.platform === 'win32' ? 200 : 30 }, () => 'd'.repeat(200)).join('/')}/f.txt`;
-    git(c.dir, 'update-index', '--add', '--cacheinfo', `100644,${blob},${long}`);
-    git(c.dir, 'update-index', '--skip-worktree', long);
+    // On stdin, not argv: a Windows command line is limited to about 32k characters, and this path is longer than that.
+    const cp = require_cp();
+    cp.execFileSync('git', ['update-index', '--add', '--index-info'], { cwd: c.dir, input: `100644 ${blob}\t${long}\n` });
+    cp.execFileSync('git', ['update-index', '--skip-worktree', '--stdin'], { cwd: c.dir, input: `${long}\n` });
   }));
   notReady(r.out.label);
   assert.match(r.out.reasons.join(' '), /could not be materialized/);

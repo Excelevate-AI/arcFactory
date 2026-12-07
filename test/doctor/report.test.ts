@@ -6,7 +6,7 @@ import { GOOD_PROBES, recipeText, resolver, sandbox } from './helpers.ts';
 
 const nodeCheck = { id: 'unit', kind: 'test', command: 'node', args: ['--test'], timeoutMs: 60000, required: true };
 
-test('a healthy project reports every item ok, in runtime, state, project order', async (t) => {
+test('a healthy project reports every item ok, in runtime, state, project order', { skip: process.platform === 'win32' ? 'simulates a POSIX host against the real filesystem; NTFS has no exec bit' : false }, async (t) => {
   const sb = sandbox(); t.after(sb.cleanup);
   sb.write('.arcfactory/project.json', recipeText({ checks: [nodeCheck] }));
   const report = await runDoctor({

@@ -37,5 +37,5 @@ export function makeRepo(
   for (const [k, v] of Object.entries(files)) write(root, k, v);
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'init');
-  return { root, base: git(root, 'rev-parse', 'HEAD'), cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, base: git(root, 'rev-parse', 'HEAD'), cleanup: () => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
