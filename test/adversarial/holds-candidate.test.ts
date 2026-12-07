@@ -293,7 +293,7 @@ test('HOLDS: scopeViolations rejects traversal, absolute, drive, UNC, backslash,
   assert.deepEqual(scopeViolations(['src/feature/ok.txt', 'src/feature/deep/er/ok.txt'], allowed), []);
 });
 
-test('HOLDS: a maker writing outside the allowed paths through a case variant (SRC/FEATURE) is out of scope on a case-sensitive tree', async () => {
+test('HOLDS: a maker writing outside the allowed paths through a case variant (SRC/FEATURE) is out of scope on a case-sensitive tree', { skip: process.platform === 'win32' ? 'NTFS is case-insensitive: SRC/FEATURE is src/feature there, so the write is in scope' : false }, async () => {
   const r = roles({ maker: makerWrites({ 'SRC/FEATURE/done.txt': 'done\n' }), checker: checkerPasses() });
   const p = makeProject({ runner: r.runner });
   try {

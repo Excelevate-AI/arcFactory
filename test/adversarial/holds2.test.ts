@@ -53,7 +53,7 @@ test('HOLDS: materializeHead writes committed bytes raw: modes, symlinks inside 
     const dir = join(out, 'view');
     assert.equal(readFileSync(join(dir, 'plain.txt'), 'utf8'), 'plain\n', 'eol=crlf attribute not applied');
     assert.ok(existsSync(join(dir, 'secret-doc.md')), 'export-ignore does not drop a committed file');
-    assert.equal(lstatSync(join(dir, 'run.sh')).mode & 0o111, 0o111, 'executable bit kept');
+    if (process.platform !== 'win32') assert.equal(lstatSync(join(dir, 'run.sh')).mode & 0o111, 0o111, 'executable bit kept'); // NTFS has no executable bit
     assert.ok(lstatSync(join(dir, 'alias')).isSymbolicLink());
     assert.ok(lstatSync(join(dir, 'vendor')).isDirectory() && readdirSync(join(dir, 'vendor')).length === 0, 'a gitlink is an empty directory');
     assert.ok(await verifyMaterialized(m.value));

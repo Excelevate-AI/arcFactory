@@ -30,7 +30,7 @@ export interface CleanPlan {
 
 const same = (a: string, b: string): boolean => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 const isInside = (outer: string, inner: string): boolean => { const r = relative(outer, inner); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); };
-const real = (p: string): string => { try { return realpathSync(p); } catch { return resolve(p); } };
+const real = (p: string): string => { try { return realpathSync.native(p); } catch { return resolve(p); } };
 
 async function registeredWorktrees(repoRoot: string): Promise<string[]> {
   const r = await gitRun(repoRoot, ['worktree', 'list', '--porcelain']);

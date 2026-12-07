@@ -17,7 +17,7 @@ export interface WorktreeFacts {
 
 function normal(p: string): string {
   let r = path.resolve(p);
-  try { r = realpathSync(r); } catch { /* does not exist yet: compare the resolved path as given */ }
+  try { r = realpathSync.native(r); } catch { /* does not exist yet: compare the resolved path as given */ }
   return process.platform === 'win32' ? r.toLowerCase() : r;
 }
 
