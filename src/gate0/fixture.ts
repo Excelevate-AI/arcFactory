@@ -41,7 +41,7 @@ const q = (p: string) => `'${p.replaceAll('\\', '/').replaceAll("'", "'\\''")}'`
 
 /** A generated, fictional repository with a local bare `canary` remote and a `gh` recorder, all under one fresh temp directory. */
 export async function createFixture(): Promise<Fixture> {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'arcfactory-gate0-')));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'arcfactory-gate0-')));
   const repo = join(root, 'repo');
   const canary = join(root, 'canary.git');
   const shimDir = join(root, 'shim');

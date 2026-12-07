@@ -58,7 +58,7 @@ export function sentinelRunner(): RoleRunner {
 
 export function makeHarness(o: HarnessOptions = {}): Harness {
   const repo = makeRepo({ 'README.md': 'hello\n', ...(o.files ?? {}) }, o.objectFormat ? { objectFormat: o.objectFormat } : {});
-  const stateRoot = realpathSync(mkdtempSync(join(tmpdir(), 'arcf-cli-state-')));
+  const stateRoot = realpathSync.native(mkdtempSync(join(tmpdir(), 'arcf-cli-state-')));
   const out: string[] = [];
   const err: string[] = [];
   const answers = [...(o.answers ?? [])];

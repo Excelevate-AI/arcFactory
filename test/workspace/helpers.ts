@@ -13,7 +13,7 @@ export function fakeObjectId(cwd: string, ch = 'a'): string {
 }
 
 export function tempDir(prefix = 'arcf-ws-'): string {
-  return realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  return realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
 }
 
 export function write(root: string, rel: string, content: string): void {

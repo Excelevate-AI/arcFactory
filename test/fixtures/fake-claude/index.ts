@@ -74,7 +74,7 @@ export interface FakeClaude {
 }
 
 export function installFakeClaude(initial: FakeConfig = {}): FakeClaude {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'fake-claude-')));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'fake-claude-')));
   const home = join(dir, 'home');
   const bin = join(dir, 'bin');
   mkdirSync(home);

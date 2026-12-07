@@ -24,7 +24,7 @@ export interface Rig {
 }
 
 export function makeRig(cfg: FakeConfig = {}): Rig {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'adapter-')));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'adapter-')));
   const workspace = join(root, 'workspace');
   const baseRepo = join(root, 'base');
   mkdirSync(workspace);

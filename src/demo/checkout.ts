@@ -17,7 +17,7 @@ export function hasCommit(repoRoot: string, head: string): boolean {
 
 /** `git worktree add --detach` at `head` in a fresh temp dir; cleanup removes the worktree and its registration. */
 export function checkoutAt(repoRoot: string, head: string): Checkout {
-  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'arcfactory-demo-checkout-')));
+  const parent = realpathSync.native(mkdtempSync(join(tmpdir(), 'arcfactory-demo-checkout-')));
   const dir = join(parent, 'work');
   git(repoRoot, 'worktree', 'add', '--detach', dir, head);
   return {

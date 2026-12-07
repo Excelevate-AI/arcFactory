@@ -42,7 +42,7 @@ export function customMaker(act: (c: MakerCtx) => void, opts: { commit?: boolean
 }
 
 export function tmp(prefix = 'arcf-adv-'): string {
-  return realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  return realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
 }
 export function rm(p: string): void { rmSync(p, { recursive: true, force: true }); }
 
