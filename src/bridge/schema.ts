@@ -35,6 +35,7 @@ export interface BridgeResult {
   candidateHead?: string;     // maker only
   contextId: string;
   findings?: CheckerFinding[]; // checker only
+  route?: { job: Job; size: Size }; // planner only (AF-004): arcStack's route and size for the goal
 }
 
 const JOBS = ['build', 'fix', 'restructure', 'improve', 'understand', 'review', 'decide', 'document', 'tune', 'resume', 'ship'];
@@ -153,7 +154,7 @@ export function validateInvocation(x: unknown): Result<Invocation> {
 
 const RESULT_KEYS = [
   'schemaVersion', 'invocationId', 'arcstackVersion', 'role', 'stage', 'inputRevision', 'status',
-  'blockedReason', 'artifacts', 'candidateHead', 'contextId', 'findings',
+  'blockedReason', 'artifacts', 'candidateHead', 'contextId', 'findings', 'route',
 ];
 const FINDING_KEYS = ['id', 'severity', 'summary', 'assertion', 'reproduction', 'acceptanceId'];
 
@@ -188,6 +189,15 @@ export function validateBridgeResult(x: unknown): Result<BridgeResult> {
     if (head === undefined) { if (status !== 'blocked') c.errors.push('candidateHead: required for a maker result'); }
     else if (typeof head !== 'string' || !SHA.test(head)) c.errors.push('candidateHead: must be a 40-hex git sha');
   } else if (head !== undefined) c.errors.push('candidateHead: only a maker result may carry one');
+
+  const route = o['route'];
+  if (route !== undefined) {
+    if (role !== undefined && role !== 'planner') c.errors.push('route: only a planner result may carry one');
+    else {
+      const ro = c.object(route, 'route', ['job', 'size']);
+      if (ro) { c.oneOf(ro, 'job', 'route', JOBS); c.oneOf(ro, 'size', 'route', SIZES); }
+    }
+  }
 
   const findings = o['findings'];
   if (findings !== undefined) {

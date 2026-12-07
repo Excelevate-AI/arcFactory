@@ -4,6 +4,8 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { digestOf, sha256Hex } from '../domain/digest.ts';
 import type { CheckDefinition, CheckReceipt, Clock, ReceiptCause, Sha } from '../domain/types.ts';
 import { redactSecrets } from './redact.ts';
+import { resolveSpawn } from './spawn.ts';
+import type { SpawnContext } from './spawn.ts';
 
 export interface RunOptions {
   cwd: string;
@@ -13,6 +15,8 @@ export interface RunOptions {
   env?: Record<string, string>;
   /** Cap on output retained in memory for the excerpt. The digest always covers the full output. */
   maxOutputBytes?: number;
+  /** Test seam: override the platform and file probe used to decide how the command is started. */
+  spawn?: Partial<Pick<SpawnContext, 'platform' | 'exists' | 'pathExt'>>;
 }
 
 export const EXCERPT_LIMIT = 4000;
@@ -81,6 +85,8 @@ export async function runCheck(def: CheckDefinition, o: RunOptions): Promise<Che
     let settled = false;
     let timedOut = false;
     let spawnError: Error | null = null;
+    let timer: NodeJS.Timeout | undefined;
+    let graceTimer: NodeJS.Timeout | undefined;
     let tail = Buffer.alloc(0);
     const hash = sha256Stream();
 
@@ -97,15 +103,23 @@ export async function runCheck(def: CheckDefinition, o: RunOptions): Promise<Che
       else resolvePromise(build('fail', 'exit_nonzero', exitCode, text, digest));
     };
 
+    const env = { ...process.env, ...(o.env ?? {}) };
+    const planned = resolveSpawn(def.command, def.args, { platform: process.platform, env, cwd, ...(o.spawn ?? {}) });
+    if (!planned.ok) {
+      spawnError = new Error(planned.errors.join('; '));
+      finish(null);
+      return;
+    }
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(def.command, def.args, {
+      child = spawn(planned.value.command, planned.value.args, {
         cwd,
         shell: false,
+        windowsVerbatimArguments: planned.value.windowsVerbatimArguments === true,
         windowsHide: true,
         detached: process.platform !== 'win32', // own process group so the tree can be killed
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, ...(o.env ?? {}) },
+        env,
       });
     } catch (e) {
       spawnError = e as Error;
@@ -123,8 +137,7 @@ export async function runCheck(def: CheckDefinition, o: RunOptions): Promise<Che
     child.on('error', (e) => { spawnError = e; finish(null); });
     child.on('close', (code) => finish(code));
 
-    let graceTimer: NodeJS.Timeout | undefined;
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       timedOut = true;
       killTree(child.pid);
       // A surviving grandchild can hold the pipes open; do not wait for them forever.

@@ -98,3 +98,10 @@ test('a hung child is killed on timeout and the role is blocked as timeout', asy
   for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal(alive(pid), false);
 });
+
+test('on Windows a .cmd runner with a cmd.exe metacharacter in its args is refused before spawning', async () => {
+  const runner = execRunner('npm', ['run', 'x & calc'], {
+    cwd: dir, env: { PATH: 'C:\\bin' }, spawn: { platform: 'win32', exists: (p) => p === 'C:\\bin\\npm.cmd' },
+  });
+  await assert.rejects(() => runner.run(inv()), /argument 2 contains a character cmd\.exe would interpret/);
+});

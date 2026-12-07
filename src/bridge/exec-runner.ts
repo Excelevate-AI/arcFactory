@@ -2,6 +2,8 @@ import { spawn, execFile } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import type { RoleRunner } from './invoke.ts';
 import { RunnerTimeoutError } from './invoke.ts';
+import { resolveSpawn } from '../checks/spawn.ts';
+import type { SpawnContext } from '../checks/spawn.ts';
 
 export interface ExecRunnerOptions {
   cwd: string;
@@ -10,6 +12,8 @@ export interface ExecRunnerOptions {
   env?: Record<string, string>;
   /** Stdout cap in bytes (default 16 MiB). Exceeding it kills the child and rejects. */
   maxOutputBytes?: number;
+  /** Test seam: override the platform and file probe used to decide how the command is started. */
+  spawn?: Partial<Pick<SpawnContext, 'platform' | 'exists' | 'pathExt'>>;
 }
 
 const DEFAULT_MAX_OUTPUT = 16 * 1024 * 1024;
@@ -33,10 +37,17 @@ export function execRunner(command: string, args: readonly string[], opts: ExecR
           fn();
         };
 
+        const env = { ...process.env, ...opts.env };
+        const planned = resolveSpawn(command, args, { platform: process.platform, env, cwd: opts.cwd, ...(opts.spawn ?? {}) });
+        if (!planned.ok) {
+          reject(new Error(`${command} cannot be started safely: ${planned.errors.join('; ')}`));
+          return;
+        }
         try {
-          child = spawn(command, [...args], {
+          child = spawn(planned.value.command, planned.value.args, {
             cwd: opts.cwd,
-            env: { ...process.env, ...opts.env },
+            env,
+            windowsVerbatimArguments: planned.value.windowsVerbatimArguments === true,
             stdio: ['pipe', 'pipe', 'pipe'],
             windowsHide: true,
             shell: false,

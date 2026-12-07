@@ -86,6 +86,7 @@ test('a passing result older than maxAgeMs is blocked as stale, a fresh one pass
   const old = { ...good, completedAt: '2026-01-01T09:00:00.000Z' };
   const r = receipt(old);
   assert.equal(r.state, 'blocked');
+  assert.equal(r.cause, 'ci_stale');
   assert.match(r.outputExcerpt, /stale/);
   assert.equal(receipt(good, { maxAgeMs: 4 * 60 * 1000 }).state, 'blocked'); // 5 min old, limit 4
   assert.equal(receipt(good, { maxAgeMs: 6 * 60 * 1000 }).state, 'pass');

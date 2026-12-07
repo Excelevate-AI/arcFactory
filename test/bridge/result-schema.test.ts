@@ -67,3 +67,27 @@ test('status blocked requires a blockedReason; findings only from checkers', () 
   assert.equal(validateBridgeResult(resultFor(planner, { status: 'blocked', blockedReason: 'brief missing' })).ok, true);
   assert.ok(errorsOf(resultFor(planner, { findings: [] })).some((e) => e.includes('findings')));
 });
+
+test('a planner result may carry a route validated against Job and Size', () => {
+  const planner = inv({ role: 'planner', stage: 'discover' });
+  const r = validateBridgeResult(resultFor(planner, { route: { job: 'fix', size: 'feature' } }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.ok && r.value.route, { job: 'fix', size: 'feature' });
+  assert.equal(validateBridgeResult(resultFor(planner)).ok, true);
+});
+
+test('a planner route with an unknown job or size, a missing half, or extra keys is rejected', () => {
+  const planner = inv({ role: 'planner', stage: 'discover' });
+  assert.ok(errorsOf(resultFor(planner, { route: { job: 'dance', size: 'feature' } })).some((e) => e.includes('route.job')));
+  assert.ok(errorsOf(resultFor(planner, { route: { job: 'build', size: 'huge' } })).some((e) => e.includes('route.size')));
+  assert.ok(errorsOf(resultFor(planner, { route: { job: 'build' } })).some((e) => e.includes('route.size: required')));
+  assert.ok(errorsOf(resultFor(planner, { route: { job: 'build', size: 'spike', why: 'x' } })).some((e) => e.includes('route.why: unknown field')));
+  assert.ok(errorsOf(resultFor(planner, { route: 'build/feature' })).some((e) => e.includes('route')));
+});
+
+test('only a planner result may carry a route', () => {
+  for (const role of ['maker', 'checker', 'explorer'] as const) {
+    const errs = errorsOf(resultFor(inv({ role }), { route: { job: 'build', size: 'spike' } }));
+    assert.ok(errs.some((e) => e.includes('route: only a planner result may carry one')), role);
+  }
+});

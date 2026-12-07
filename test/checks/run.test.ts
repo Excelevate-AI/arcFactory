@@ -187,3 +187,14 @@ test('extra env reaches the child and is not recorded in the receipt', async () 
     assert.ok(!JSON.stringify(r).includes('ARCF_FLAG'));
   } finally { t.cleanup(); }
 });
+
+test('on Windows a .cmd shim with a cmd.exe metacharacter in an argument is blocked before any process starts', async (t) => {
+  const { dir, cleanup } = tempDir(); t.after(cleanup);
+  const receipt = await runCheck(
+    { id: 'u', kind: 'test', command: 'npm', args: ['test', 'a & calc'], timeoutMs: 5000, required: true },
+    { cwd: dir, candidateHead: HEAD, clock: fixedClock(), runId: 'r1', spawn: { platform: 'win32', exists: (p) => p === 'C:\\bin\\npm.cmd' }, env: { PATH: 'C:\\bin' } },
+  );
+  assert.equal(receipt.state, 'blocked');
+  assert.equal(receipt.cause, 'spawn_error');
+  assert.match(receipt.outputExcerpt, /argument 2 contains a character cmd\.exe would interpret/);
+});

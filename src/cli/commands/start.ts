@@ -2,8 +2,11 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { FACTORY_JOBS, SIZE_ORDER } from '../../domain/types.ts';
 import type { Job, ProjectMap, Size } from '../../domain/types.ts';
+import { invokeRole } from '../../bridge/index.ts';
+import type { Invocation, RoleRunner } from '../../bridge/index.ts';
+import { sha256Hex } from '../../domain/digest.ts';
 import { buildBrief, validateMap, writeMap } from '../../plan/index.ts';
-import { classifyRisk } from '../../policy/index.ts';
+import { classifyRisk, raiseSize } from '../../policy/index.ts';
 import { initProject, loadPolicy, POLICY_FILE } from '../../project/index.ts';
 import { gitRun } from '../../workspace/index.ts';
 import { parseOrUsage, usageError } from '../args.ts';
@@ -12,6 +15,7 @@ import { newId } from '../ids.ts';
 import type { Io } from '../io.ts';
 import { loadProject, openStore } from '../project.ts';
 import { requireRepo } from '../repo.ts';
+import { resolveRunner } from '../runner.ts';
 import { MAP_FILE } from './plan.ts';
 
 export const BRIEF_JSON = 'docs/arcfactory/brief.json';
@@ -24,26 +28,50 @@ export const usage = [
   '  --constraint <text>   a constraint; repeat for several',
   '  --assume <text>       an assumption you are making; recorded with you as its source',
   '  --job <job> --size <size>   the route you state (build|fix|restructure|improve; spike|feature|product)',
+  '  --planner             ask the configured arcStack planner for the route and size (one read-only role call);',
+  '                        it can raise a size, never lower one the owner or the risk rules set',
   '  --slice-paths <a,b>   allowed paths for a one-slice proposal map (feature size only)',
   '  --checks <id,id>      configured check ids that observe the result',
   '  --owner <Name>        slice owner (default: git user.name)',
   '  --project <id> --arcstack <version>   create .arcfactory/project.json first when it is absent',
   '',
-  `Writes a brief proposal (${BRIEF_JSON}) and never invents a plan. Makes no model or network call.`,
+  `Writes a brief proposal (${BRIEF_JSON}) and never invents a plan. Makes no model or network call unless --planner is given.`,
 ].join('\n');
 
 const OPTIONS = {
   done: { type: 'string', multiple: true }, constraint: { type: 'string', multiple: true }, assume: { type: 'string', multiple: true },
   job: { type: 'string' }, size: { type: 'string' }, 'slice-paths': { type: 'string' }, checks: { type: 'string' }, owner: { type: 'string' },
-  project: { type: 'string' }, arcstack: { type: 'string' },
+  project: { type: 'string' }, arcstack: { type: 'string' }, planner: { type: 'boolean' },
 } as const;
 
 const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
 const csv = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 
 type Route =
-  | { status: 'unresolved'; reason: string }
-  | { status: 'stated'; job: Job; size: Size; source: string; raisedFrom?: Size; triggers?: string[] };
+  | { status: 'unresolved'; source: 'unresolved'; reason: string }
+  | { status: 'stated'; job: Job; size: Size; source: 'owner' | 'planner'; raisedFrom?: Size; triggers?: string[] };
+
+type PlannerAnswer = { ok: true; job: Job; size: Size } | { ok: false; reason: string };
+
+/** One read-only planner/discover call. Whatever comes back is untrusted: any problem becomes a reason, never a route. */
+async function askPlanner(
+  runner: RoleRunner, o: { briefRef: Invocation['briefRef']; job: Job; size: Size; inputRevision: string; pinned: string; timeoutMs?: number; invocationId: string },
+): Promise<PlannerAnswer> {
+  const invocation: Invocation = {
+    schemaVersion: 1, invocationId: o.invocationId, job: o.job, size: o.size, briefRef: o.briefRef, role: 'planner', stage: 'discover',
+    allowedTools: ['Read', 'Grep', 'Glob'], allowedPaths: [], inputRevision: o.inputRevision,
+    policy: { allowRepoLog: false, allowPush: false, allowPr: false }, pinnedArcstackVersion: o.pinned,
+  };
+  const out = await invokeRole(runner, invocation, { pinnedVersion: o.pinned, ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}) });
+  if (!out.ok) return { ok: false, reason: `planner blocked (${out.blocked.kind}): ${out.blocked.reason}` };
+  const r = out.result;
+  if (r.status !== 'ok') return { ok: false, reason: `planner reported ${r.status}: ${r.blockedReason ?? 'no reason given'}` };
+  if (!r.route) return { ok: false, reason: 'planner returned no route' };
+  if (!(FACTORY_JOBS as readonly string[]).includes(r.route.job)) {
+    return { ok: false, reason: `planner routed to "${r.route.job}", which is not an arcFactory build job (${FACTORY_JOBS.join(', ')})` };
+  }
+  return { ok: true, job: r.route.job, size: r.route.size };
+}
 
 function writeNew(repoRoot: string, rel: string, text: string): void {
   const path = join(repoRoot, ...rel.split('/'));
@@ -97,19 +125,49 @@ export async function run(args: string[], io: Io): Promise<number> {
     return reportFailure(io, { error: `${BRIEF_JSON} already exists; start never overwrites`, stage: 'start', workChanged: 'no', next: `Edit ${BRIEF_JSON} yourself, or move it aside and run "arcfactory start" again.` });
   }
 
-  // Route: only what the owner stated, raised (never lowered) by the risk rules. Nothing is guessed.
+  // Route: what the owner stated and/or the planner answered, raised (never lowered) by the risk rules. Nothing is guessed.
   const text = [goal, ...brief.value.constraints, ...brief.value.definitionOfDone].join('\n');
+  const ownerSize = sizeFlag as Size | undefined;
+  const ownerJob = job as Job | undefined;
+  let planned: PlannerAnswer | null = null;
+  if (v['planner']) {
+    const resolved = resolveRunner(io, ctx, 'start');
+    if (!resolved) return 1;
+    const floor = classifyRisk({ text, requestedSize: ownerSize ?? 'spike', ...(ownerJob ? { job: ownerJob } : {}) });
+    const id = io.ids?.next('invocation') ?? newId(io, 'invocation');
+    const briefText = `${JSON.stringify({
+      goal: brief.value.goal, constraints: brief.value.constraints, definitionOfDone: brief.value.definitionOfDone,
+      assumptions: brief.value.assumptions, statedRoute: ownerJob && ownerSize ? { job: ownerJob, size: ownerSize } : null, riskFloor: floor.size,
+    }, null, 2)}\n`;
+    const briefPath = join(ctx.stateDir, 'briefs', `start-${id}-planner.json`);
+    mkdirSync(dirname(briefPath), { recursive: true });
+    writeFileSync(briefPath, briefText, 'utf8');
+    const head = (await gitRun(repoRoot, ['rev-parse', 'HEAD'])).stdout.trim();
+    planned = await askPlanner(resolved.runner, {
+      briefRef: { path: briefPath, digest: sha256Hex(briefText) }, job: ownerJob ?? 'build', size: floor.size, inputRevision: head || 'unborn',
+      pinned: ctx.policy.arcstackVersion, invocationId: id, ...(ctx.policy.runner?.timeoutMs !== undefined ? { timeoutMs: ctx.policy.runner.timeoutMs } : {}),
+    });
+  }
   let route: Route;
   let routeLine: string;
-  if (job !== undefined && sizeFlag !== undefined) {
-    const risk = classifyRisk({ text, requestedSize: sizeFlag as Size, job: job as Job });
-    route = { status: 'stated', job: job as Job, size: risk.size, source: 'owner, --job and --size', ...(risk.raisedFrom ? { raisedFrom: risk.raisedFrom, triggers: risk.triggers } : {}) };
+  if (ownerJob !== undefined && ownerSize !== undefined) {
+    const plannerSize = planned?.ok ? planned.size : undefined;
+    const requested = plannerSize ? raiseSize(ownerSize, plannerSize) : ownerSize;
+    const risk = classifyRisk({ text, requestedSize: requested, job: ownerJob });
+    const byPlanner = plannerSize !== undefined && requested !== ownerSize;
+    route = { status: 'stated', job: ownerJob, size: risk.size, source: byPlanner ? 'planner' : 'owner', ...(risk.raisedFrom ? { raisedFrom: risk.raisedFrom, triggers: risk.triggers } : {}) };
+    routeLine = byPlanner ? `Route: ${ownerJob}, size ${risk.size} (owner size ${ownerSize}, raised by the planner${risk.raisedFrom ? `, then by the risk rules: ${risk.triggers.join('; ')}` : ''})`
+      : risk.raisedFrom ? `Route: ${ownerJob}, size ${risk.size} (stated size ${risk.raisedFrom}, raised: ${risk.triggers.join('; ')})`
+      : `Route: ${ownerJob}, size ${risk.size} (stated by the owner)`;
+  } else if (planned?.ok) {
+    const risk = classifyRisk({ text, requestedSize: planned.size, job: planned.job });
+    route = { status: 'stated', job: planned.job, size: risk.size, source: 'planner', ...(risk.raisedFrom ? { raisedFrom: risk.raisedFrom, triggers: risk.triggers } : {}) };
     routeLine = risk.raisedFrom
-      ? `Route: ${job}, size ${risk.size} (stated size ${risk.raisedFrom}, raised: ${risk.triggers.join('; ')})`
-      : `Route: ${job}, size ${risk.size} (stated by the owner)`;
+      ? `Route: ${planned.job}, size ${risk.size} (planner size ${risk.raisedFrom}, raised: ${risk.triggers.join('; ')})`
+      : `Route: ${planned.job}, size ${risk.size} (from the arcStack planner)`;
   } else {
-    const reason = 'no route was stated: pass --job and --size, or resolve it with the pinned arcStack planner';
-    route = { status: 'unresolved', reason };
+    const reason = planned && !planned.ok ? planned.reason : 'no route was stated: pass --job and --size, or resolve it with the pinned arcStack planner';
+    route = { status: 'unresolved', source: 'unresolved', reason };
     const floor = classifyRisk({ text, requestedSize: 'spike' });
     routeLine = `Route: unresolved (${reason})`;
     if (floor.triggers.length > 0) routeLine += `\nRisk floor: size ${floor.size} or higher (${floor.triggers.join('; ')})`;

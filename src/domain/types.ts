@@ -108,7 +108,7 @@ export interface Candidate {
 
 export type ReceiptCause =
   | 'exit_nonzero' | 'timeout' | 'spawn_error' | 'malformed_result'
-  | 'ci_pending' | 'ci_unreachable' | 'ci_wrong_revision' | 'ci_identity_mismatch' | 'not_run';
+  | 'ci_pending' | 'ci_unreachable' | 'ci_wrong_revision' | 'ci_identity_mismatch' | 'ci_stale' | 'not_run';
 
 /** PRD s5 "Check receipt": observed by the controller or a validated CI provider. */
 export interface CheckReceipt {

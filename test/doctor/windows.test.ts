@@ -17,18 +17,29 @@ async function onWindows(sb: Sandbox, probes: object = {}): Promise<DoctorReport
 }
 const item = (r: DoctorReport, id: string) => r.items.find((i) => i.id === id)!;
 
-test('on Windows a .cmd shim such as npm is called out with the node <script> advice', async (t) => {
+test('on Windows a .cmd shim such as npm is accepted as handled, with the node <script> preference noted', async (t) => {
   const sb = sandbox(); t.after(sb.cleanup);
   sb.exe('node.exe'); sb.exe('npm.cmd'); sb.exe('tsc.exe');
   sb.write('.arcfactory/project.json', recipeText({ checks: [chk('unit', 'npm', ['test']), chk('types', 'tsc')] }));
   const r = await onWindows(sb);
   const unit = item(r, 'check:unit');
-  assert.equal(unit.status, 'warn');
-  assert.equal(unit.message, 'Required check "unit": "npm" resolves to a .cmd shim, which cannot be started without a shell.');
-  assert.equal(unit.repair, 'Configure check "unit" as command "node" with the package script as its first argument (for example node_modules/npm/bin/npm-cli.js), or point command at an .exe.');
+  assert.equal(unit.status, 'ok');
+  assert.match(unit.message, /^Required check "unit": .*npm\.cmd is a \.cmd shim; arcFactory starts it through cmd\.exe \/d \/s \/c with validated arguments\. Prefer "node <script>" to avoid the shell\.$/);
   assert.equal(item(r, 'check:types').status, 'ok');
+  assert.equal(r.canAdmitMaker, true);
+});
+
+test('on Windows a .cmd shim whose arguments cmd.exe would interpret still blocks maker admission with the node <script> advice', async (t) => {
+  const sb = sandbox(); t.after(sb.cleanup);
+  sb.exe('node.exe'); sb.exe('npm.cmd');
+  sb.write('.arcfactory/project.json', recipeText({ checks: [chk('unit', 'npm', ['test', 'a & calc'])] }));
+  const r = await onWindows(sb);
+  const unit = item(r, 'check:unit');
+  assert.equal(unit.status, 'warn');
+  assert.equal(unit.blocksMaker, true);
+  assert.match(unit.message, /^Required check "unit": "npm" is a \.cmd shim and argument 2 contains a character cmd\.exe would interpret/);
+  assert.equal(unit.repair, 'Configure check "unit" as command "node" with the package script as its first argument (for example node_modules/npm/bin/npm-cli.js), or point command at an .exe.');
   assert.equal(r.canAdmitMaker, false);
-  assert.equal(r.canInvokeArcstack, true);
 });
 
 test('on Windows a missing sh blocks maker admission and names Git for Windows', async (t) => {

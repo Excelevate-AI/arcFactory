@@ -8,3 +8,5 @@ export type { GuardResult } from './guard.ts';
 export { validateCiResult } from './ci.ts';
 export type { CiValidationOptions } from './ci.ts';
 export { staleReceipts, latestFreshState } from './staleness.ts';
+export { resolveSpawn } from './spawn.ts';
+export type { SpawnPlan, SpawnContext } from './spawn.ts';

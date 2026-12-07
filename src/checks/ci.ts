@@ -96,6 +96,6 @@ export function validateCiResult(raw: unknown, o: CiValidationOptions): Result<C
   if (completedMs === undefined) return make('blocked', 'malformed_result', 'completed CI result has no valid completedAt');
   const age = o.now.getTime() - completedMs;
   if (age < -FUTURE_SKEW_MS) return make('blocked', 'malformed_result', 'CI completedAt is in the future');
-  if (age > o.maxAgeMs) return make('blocked', 'not_run', `stale: CI result is older than ${o.maxAgeMs}ms`);
+  if (age > o.maxAgeMs) return make('blocked', 'ci_stale', `stale: CI result is older than ${o.maxAgeMs}ms`);
   return make('pass', undefined, 'CI concluded success');
 }

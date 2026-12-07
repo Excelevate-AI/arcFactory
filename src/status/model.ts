@@ -220,7 +220,8 @@ export function projectStatus(input: StatusInput): StatusModel {
   else if (failed.length > 0) nextAction = { owner: 'controller', action: `${resume}: a bounded repair starts from failed check${failed.length > 1 ? 's' : ''} ${ids(failed)}.`, source: failed[0]!.source };
   else if (blockedChecks.length > 0) {
     const cause = blockedChecks[0]!.cause;
-    nextAction = { owner: currentSlice.owner, action: `Fix blocked check${blockedChecks.length > 1 ? 's' : ''} ${ids(blockedChecks)}${cause ? ` (${cause})` : ''}, then run "${COMMANDS.resume}".`, source: blockedChecks[0]!.source };
+    if (cause === 'ci_stale') nextAction = { owner: currentSlice.owner, action: `Re-run CI for check ${ids(blockedChecks)} on the current candidate: its result is stale. Then run "${COMMANDS.resume}".`, source: blockedChecks[0]!.source };
+    else nextAction = { owner: currentSlice.owner, action: `Fix blocked check${blockedChecks.length > 1 ? 's' : ''} ${ids(blockedChecks)}${cause ? ` (${cause})` : ''}, then run "${COMMANDS.resume}".`, source: blockedChecks[0]!.source };
   } else if (unavailable.length > 0) nextAction = { owner: 'controller', action: `${resume} to re-run check${unavailable.length > 1 ? 's' : ''} ${ids(unavailable)}: the receipt is unavailable.`, source: unavailable[0]!.source };
   else if (planned.length > 0) nextAction = { owner: 'controller', action: `${resume} to run the planned checks: ${ids(planned)}.`, source: candidate.source };
   else if (checker.state === 'none' || checker.state === 'stale') nextAction = { owner: 'controller', action: `${resume} to start the independent checker.`, source: checker.source };

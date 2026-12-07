@@ -133,3 +133,13 @@ test('readiness reasons are carried when the verdict is not ready', () => {
   assert.equal(m.ready.claim, 'not_ready');
   assert.deepEqual(m.ready.reasons, ['No checker result exists for this candidate.']);
 });
+
+test('a stale CI result is a blocked check whose cause and next action name the stale CI result', () => {
+  const l = s2();
+  l.push('check.receipt', receiptData(unitCheck, HEAD_A, 'pass', '2026-12-06T10:10:00.000Z'), { sliceId: 'S2' });
+  l.push('check.receipt', receiptData(lintCheck, HEAD_A, 'blocked', '2026-12-06T10:11:00.000Z', { cause: 'ci_stale' }), { sliceId: 'S2' });
+  const m = projectStatus({ map, policy, events: l.events, now: NOW });
+  assert.equal(m.checks[1]!.cause, 'ci_stale');
+  assert.match(renderStatus(m), /lint: blocked \(ci_stale\)/);
+  assert.match(m.next.action, /^Re-run CI for check lint on the current candidate: its result is stale/);
+});

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { resolveSpawn } from '../checks/spawn.ts';
 import type { Result } from '../domain/result.ts';
 import type { ProjectPolicy } from '../domain/types.ts';
 import { POLICY_FILE } from '../project/index.ts';
@@ -40,11 +41,18 @@ export function projectItems(
         repair: `Install "${c.command}" or correct the command for check "${c.id}" in ${POLICY_FILE}.`,
       });
     } else if (ctx.platform === 'win32' && /\.(?:cmd|bat)$/i.test(found)) {
-      items.push({
-        id: `check:${c.id}`, stage: 'project', status: 'warn', blocksMaker: c.required,
-        message: `${label}: "${c.command}" resolves to a .cmd shim, which cannot be started without a shell.`,
-        repair: `Configure check "${c.id}" as command "node" with the package script as its first argument (for example node_modules/npm/bin/npm-cli.js), or point command at an .exe.`,
-      });
+      // `found` is already a resolved path, so the probe only has to apply resolveSpawn's argument rules.
+      const shim = resolveSpawn(found, c.args, { platform: 'win32', env: ctx.env, exists: () => true });
+      items.push(shim.ok
+        ? {
+          id: `check:${c.id}`, stage: 'project', status: 'ok',
+          message: `${label}: ${found} is a .cmd shim; arcFactory starts it through cmd.exe /d /s /c with validated arguments. Prefer "node <script>" to avoid the shell.`,
+        }
+        : {
+          id: `check:${c.id}`, stage: 'project', status: 'warn', blocksMaker: c.required,
+          message: `${label}: "${c.command}" is a .cmd shim and ${shim.errors.join('; ')}.`,
+          repair: `Configure check "${c.id}" as command "node" with the package script as its first argument (for example node_modules/npm/bin/npm-cli.js), or point command at an .exe.`,
+        });
     } else items.push({ id: `check:${c.id}`, stage: 'project', status: 'ok', message: `${label}: ${found}` });
   }
   return items;
