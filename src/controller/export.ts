@@ -64,6 +64,7 @@ export async function exportSlicePacket(deps: ControllerDeps, outcome: RunOutcom
       mode: deps.mode, approvals: req.approval ? [req.approval] : [], now: deps.clock.now().toISOString(), runId: outcome.runId,
       candidateHead: candidate.head, planRevision: deps.map.revision,
       policyDefaults: { allowPush: deps.policy.allowPush, allowDraftPr: deps.policy.allowDraftPr },
+      ...(deps.isAuthentic ? { isAuthentic: deps.isAuthentic } : {}),
     };
     const d = decideAction(request, ctx);
     const id = ids.next('decision');

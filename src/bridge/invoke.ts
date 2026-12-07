@@ -4,8 +4,15 @@ import { migrateLegacyIdentifiers } from './legacy.ts';
 
 /** The seam to arcStack / Claude Code. Output is raw and untrusted. */
 export interface RoleRunner {
-  run(invocation: Invocation): Promise<unknown>;
+  /**
+   * `opts.signal` aborts when the controller gives up on the call (slice wall clock or run cancellation). A runner that
+   * owns a process must stop it then: abandoning the promise would leave the role running unobserved. Optional, so
+   * runners written against the one-argument form keep working.
+   */
+  run(invocation: Invocation, opts?: RunOptions): Promise<unknown>;
 }
+
+export interface RunOptions { signal?: AbortSignal }
 
 export type BlockedKind = 'malformed' | 'unsupported_version' | 'identity_mismatch' | 'runner_error' | 'timeout';
 export interface Blocked { reason: string; kind: BlockedKind }
@@ -17,6 +24,8 @@ export type InvokeOutcome =
 export interface InvokeOptions {
   pinnedVersion: string;
   timeoutMs?: number;
+  /** Passed through to the runner; aborting it asks the runner to stop what it started. */
+  signal?: AbortSignal;
   /** Rewrite legacy `estack` identifiers in the raw result before validating (one adapter). Default false. */
   acceptLegacy?: boolean;
 }
@@ -51,7 +60,7 @@ export async function invokeRole(
 
   let raw: unknown;
   try {
-    raw = await withDeadline(Promise.resolve().then(() => runner.run(inv.value)), opts.timeoutMs);
+    raw = await withDeadline(Promise.resolve().then(() => runner.run(inv.value, opts.signal ? { signal: opts.signal } : undefined)), opts.timeoutMs);
   } catch (e) {
     if (e instanceof RunnerTimeoutError) return blocked('timeout', e.message);
     return blocked('runner_error', describe(e));

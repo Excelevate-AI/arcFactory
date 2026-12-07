@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { Approval, RunEvent } from '../domain/types.ts';
+import { canonicalJson } from '../domain/digest.ts';
 
 /** Checks one approval against its recorded signature. Supplied by whoever owns the key (the store); policy never sees it. */
 export type SignatureCheck = (approval: Approval, mac: unknown) => boolean;
@@ -20,6 +21,11 @@ export interface ApprovalLedger {
   forged: ForgedApproval[];
   /** Whether this `approval.granted` event may settle a waiting item. */
   settles(e: RunEvent): boolean;
+  /**
+   * Whether `approval` is exactly one the ledger believed (same content as an entry of `approvals`). Hand this to the controller
+   * (`ControllerDeps.isAuthentic`) so `verifyApproval` rejects anything else with `bad_signature` inside the policy seam.
+   */
+  isAuthentic(approval: Approval): boolean;
 }
 
 const isStr = (v: unknown): v is string => typeof v === 'string' && v !== '';
@@ -60,8 +66,10 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
     const ref = e.data['approvalId'];
     if (check && isStr(ref) && !authenticIds.has(ref)) note(e, ref);
   }
+  const believed = new Set(approvals.map((a) => canonicalJson(a)));
   return {
     approvals, forged,
+    isAuthentic: (a) => believed.has(canonicalJson(a)),
     settles(e) {
       if (!check) return true;
       if (e.data['approval'] !== undefined) return verdict.get(e.seq) === true;

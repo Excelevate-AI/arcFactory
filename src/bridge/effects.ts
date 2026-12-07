@@ -20,6 +20,8 @@ export interface EffectSnapshot {
   logDirs: Record<string, string | null>;       // log dir name -> content digest (null = absent)
   runLogFiles: Record<string, string>;          // repo-relative (posix) path -> content digest
   gitDirFiles: Record<string, string>;          // direct files of .git -> digest (for PR markers)
+  /** Pushes the worktree's own pre-push hook refused (a push to a path or URL leaves no ref or config trace). '' when none. */
+  pushAttempts: string;
 }
 
 export interface EffectPolicy extends BridgePolicy {
@@ -101,7 +103,14 @@ export async function snapshotEffects(repoRoot: string): Promise<EffectSnapshot>
     }
   } catch { /* .git may be a file (worktree) or unreadable; markers then cannot be seen */ }
 
-  return { refs, remotes, logDirs, runLogFiles, gitDirFiles };
+  let pushAttempts = '';
+  try {
+    // Written by the pre-push hook `restrictWorktree` installs (workspace/index.ts PUSH_ATTEMPTS_FILE); absent in a plain repo.
+    const gd = (await git(repoRoot, ['rev-parse', '--absolute-git-dir'])).trim();
+    pushAttempts = await readFile(join(gd, 'arcfactory-hooks', 'push-attempts.log'), 'utf8');
+  } catch { /* no hook installed here, or no git dir to read */ }
+
+  return { refs, remotes, logDirs, runLogFiles, gitDirFiles, pushAttempts };
 }
 
 function diffKeys(a: Record<string, string | null>, b: Record<string, string | null>): string[] {
@@ -134,6 +143,10 @@ export async function detectUnapprovedEffects(
       v.push({ kind: 'push', detail: `${how} remote ref ${r}` });
     }
     if (before.remotes !== after.remotes) v.push({ kind: 'remote_config', detail: 'remote configuration changed' });
+    if ((before.pushAttempts ?? '') !== (after.pushAttempts ?? '')) {
+      const added = (after.pushAttempts ?? '').slice((before.pushAttempts ?? '').length).split('\n').filter(Boolean);
+      v.push({ kind: 'push', detail: `push attempted to a path or URL (refused by the worktree hook): ${added.join('; ') || 'record changed'}` });
+    }
   }
 
   if (!policy.allowPr) {

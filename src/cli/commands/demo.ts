@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { reportFailure } from '../errors.ts';
 import type { Io } from '../io.ts';
 
@@ -8,10 +6,6 @@ export const usage = 'usage: arcfactory demo\n\nRuns the synthetic demo on the r
 const DEMO_MODULE = new URL('../../demo/index.ts', import.meta.url);
 
 export async function run(_args: string[], io: Io): Promise<number> {
-  if (!existsSync(fileURLToPath(DEMO_MODULE))) {
-    io.stdout.write('demo is provided by `arcfactory demo` in wave 3\n');
-    return 0;
-  }
   try {
     const mod = (await import(DEMO_MODULE.href)) as { runDemo?: (io: Io) => number | void | Promise<number | void> };
     if (typeof mod.runDemo !== 'function') {

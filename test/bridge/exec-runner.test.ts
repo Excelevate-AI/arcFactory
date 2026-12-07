@@ -105,3 +105,26 @@ test('on Windows a .cmd runner with a cmd.exe metacharacter in its args is refus
   });
   await assert.rejects(() => runner.run(inv()), /argument 2 contains a character cmd\.exe would interpret/);
 });
+
+test('the child gets no git transport by default (GIT_ALLOW_PROTOCOL), and opts.env can loosen it on purpose', async () => {
+  const s = script('gitenv.mjs', `
+    process.stdin.resume(); process.stdin.on('end', () => {
+      process.stdout.write(JSON.stringify({ allow: process.env.GIT_ALLOW_PROTOCOL ?? null }));
+    });`);
+  assert.deepEqual(await execRunner(process.execPath, [s], { cwd: dir, timeoutMs: 10_000 }).run(inv()), { allow: 'none' });
+  assert.deepEqual(await execRunner(process.execPath, [s], { cwd: dir, timeoutMs: 10_000, env: { GIT_ALLOW_PROTOCOL: 'file' } }).run(inv()), { allow: 'file' });
+});
+
+test('aborting the signal kills the child process and rejects as a timeout; an already aborted signal never starts it', async () => {
+  const pidFile = join(dir, 'abort.pid');
+  const runner = execRunner(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`], { cwd: dir });
+  const ac = new AbortController();
+  const pending = runner.run(inv(), { signal: ac.signal });
+  for (let i = 0; i < 100 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 50));
+  const pid = Number(readFileSync(pidFile, 'utf8'));
+  ac.abort();
+  await assert.rejects(pending, /stopped|gave up/);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.throws(() => process.kill(pid, 0), 'the child is gone');
+  await assert.rejects(runner.run(inv(), { signal: ac.signal }), /not started/);
+});

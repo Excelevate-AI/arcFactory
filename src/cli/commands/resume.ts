@@ -8,6 +8,7 @@ import { failureText, reportFailure } from '../errors.ts';
 import type { Io } from '../io.ts';
 import { describeOutcome, exitFor } from '../outcome.ts';
 import { loadProject, openStore } from '../project.ts';
+import { signatureCheck, verifiedApprovals } from '../approvals.ts';
 import { resolveRunner } from '../runner.ts';
 import type { Mode } from '../../domain/types.ts';
 import { MAP_FILE } from './plan.ts';
@@ -89,7 +90,12 @@ export async function run(args: string[], io: Io): Promise<number> {
         next: confirmed === 'no_terminal' ? 'Run it on a terminal and type "yes", or add --yes-risk: arcfactory resume --yes-risk.' : 'Run "arcfactory resume" again and type "yes" when you mean it.',
       });
     }
-    const outcome = await recovery.resumeRun(deps, opts);
+    // Human approvals come from the log through the signature-checked ledger (policy.readApprovalLedger), so an open gate closes
+    // only for an exact, signed approval of this run and candidate; the same verdict goes into the controller's decisions.
+    const fresh = store.read();
+    const ledger = verifiedApprovals(ctx, fresh.ok ? fresh.value : events.ok ? events.value : [], store);
+    deps.isAuthentic = ledger.isAuthentic;
+    const outcome = await recovery.resumeRun(deps, { ...opts, approvals: ledger.approvals, isAuthentic: ledger.isAuthentic, signatureCheck: signatureCheck(ctx) });
     io.stdout.write(describeReport(outcome));
     if (outcome.outcome) {
       io.stdout.write(describeOutcome(outcome.outcome, mode));

@@ -1,4 +1,5 @@
 import { isSimulated } from '../bridge/index.ts';
+import { openWaiting, readApprovalLedger } from '../policy/index.ts';
 import type { RunStore } from '../store/index.ts';
 import type { Candidate, CheckReceipt, CheckerFinding, CheckerResult, EventType, Slice, StopReason } from '../domain/types.ts';
 import type { ReadinessResult } from '../readiness/index.ts';
@@ -74,6 +75,11 @@ export function stop(st: RunState, reason: StopReason, reasons: string[]): void 
 export function queueDecision(st: RunState, item: Omit<DecisionItem, 'id' | 'runId' | 'sliceId'>, eventData: Record<string, unknown> = {}): DecisionItem {
   const ids = st.deps.ids ?? { next: (k: string) => `${k}-${st.waiting.length + 1}` };
   const full: DecisionItem = { ...item, id: ids.next('decision'), runId: st.runId, sliceId: st.input.sliceId };
+  if (full.kind === 'approval') {
+    // A resumed run asks the same question again: keep the item the owner can already see instead of adding a second one.
+    const again = unansweredApproval(st, full);
+    if (again) { st.waiting.push({ ...full, id: again }); return st.waiting[st.waiting.length - 1]!; }
+  }
   st.waiting.push(full);
   const owner = st.slice?.owner;
   if (full.kind === 'approval') {
@@ -86,6 +92,17 @@ export function queueDecision(st: RunState, item: Omit<DecisionItem, 'id' | 'run
   }
   st.deps.onDecisionQueued?.(full);
   return full;
+}
+
+/** The id of an earlier `approval.waiting` of this run for the same action, target and candidate that nothing has answered yet. */
+function unansweredApproval(st: RunState, item: DecisionItem): string | null {
+  const events = st.store.readRun(st.runId);
+  if (!events.ok) return null;
+  const open = openWaiting(events.value, readApprovalLedger(events.value));
+  const same = open.filter((e) => e.type === 'approval.waiting' && e.data['action'] === item.action && e.data['target'] === item.target
+    && e.data['candidateHead'] === item.candidateHead);
+  const id = same.at(-1)?.data['id'];
+  return typeof id === 'string' ? id : null;
 }
 
 export function buildOutcome(st: RunState): RunOutcome {

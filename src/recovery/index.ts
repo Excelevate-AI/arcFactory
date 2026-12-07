@@ -2,6 +2,7 @@ import { runSlice, workspaceDirFor } from '../controller/index.ts';
 import type { ControllerDeps } from '../controller/index.ts';
 import type { RunEvent } from '../domain/types.ts';
 import type { Result } from '../domain/result.ts';
+import { readApprovalLedger } from '../policy/index.ts';
 import { openRunLogReadOnly, openRunStore } from '../store/index.ts';
 import type { LockHolder, LockStatus, RunStore } from '../store/index.ts';
 import { deriveProgress, pendingEffectsOf } from './progress.ts';
@@ -118,7 +119,13 @@ export async function resumeRun(deps: ControllerDeps, opts: ResumeOptions = {}):
     if (previous.state === 'stale') {
       store.append({ type: 'note', runId, data: { kind: 'stale_lock_taken_over', previous: { runId: previous.holder.runId, owner: previous.holder.owner, pid: previous.holder.pid } } });
     }
-    const live = { ...deps, store };
+    // Approvals: those handed in, else those the run log holds, read through the ledger (never raw event data).
+    const logged = store.read();
+    const ledger = logged.ok ? readApprovalLedger(logged.value, opts.signatureCheck) : null;
+    const approvals = opts.approvals ?? ledger?.approvals ?? [];
+    // Approvals handed in by the caller are the caller's responsibility (the CLI verified them); only log-derived ones get the ledger's verdict.
+    const isAuthentic = opts.isAuthentic ?? deps.isAuthentic ?? (opts.approvals ? undefined : ledger?.isAuthentic);
+    const live: ControllerDeps = { ...deps, store, ...(isAuthentic ? { isAuthentic } : {}) };
     const writers: Writers = { confirm: (key, data) => { store.confirm(key, data); }, markUnknown: (key, data) => { store.markUnknown(key, data); } };
     const analysis = await analyze(live, opts, writers, true);
     for (const step of analysis.steps) await step.apply?.();
@@ -132,7 +139,7 @@ export async function resumeRun(deps: ControllerDeps, opts: ResumeOptions = {}):
     const workspaceReady = facts !== null && facts.exists && facts.registered && facts.descendsFromBase;
     handedOver = true;
     const outcome = await runSlice(live, {
-      sliceId: open.sliceId, runId, doneSliceIds: [],
+      sliceId: open.sliceId, runId, doneSliceIds: [], approvals,
       resume: {
         lock: lock.value, startedAt: progress.startedAt, attempt: progress.attempt, workspaceReady,
         recapture: worked?.invalidated === true, makerContextIds: progress.makerContextIds,

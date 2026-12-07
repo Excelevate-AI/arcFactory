@@ -1,5 +1,5 @@
 // DEFECT tests: each asserts the behaviour a correct system must have, through a public interface, and FAILS today for the stated
-// reason. They are marked `todo` so the main suite stays green while still running and reporting. Remove `todo` when fixed.
+// reason. They were `todo` while the defects were open; all are fixed, so they now run as ordinary tests and fail the suite on regression.
 // Severity order in this file follows docs/TRACEABILITY.md section "Defects".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +16,6 @@ import { projectStateDir } from '../../src/store/index.ts';
 import { baseMap, basePolicy, baseSlice, checkerPasses, GOOD_FILES, makeProject, makerWrites, roles, briefOf, resultFor } from '../controller/harness.ts';
 import { alive, cliProject, customMaker, DONE, gateMap, git, mapObject, recipeJson, makeHarness, tmp, rm, UNIT_SCRIPT, T0, writeIn } from './support.ts';
 
-const todo = (why: string) => ({ todo: why });
 const gitMaybe = (cwd: string, ...args: string[]): string | null => { try { return git(cwd, ...args); } catch { return null; } };
 
 // ======================================================================================================================
@@ -24,7 +23,7 @@ const gitMaybe = (cwd: string, ...args: string[]): string | null => { try { retu
 // ======================================================================================================================
 
 test('DEFECT: a git-ignored file makes the check pass in the worktree but is absent from the candidate commit, yet the slice is ready_for_owner_review',
-  todo('checks run against the worktree directory, not against the committed candidate tree'), async () => {
+  async () => {
     const r = roles({ maker: makerWrites({ 'src/feature/.gitignore': 'done.txt\n', 'src/feature/done.txt': 'done\n' }), checker: checkerPasses() });
     const p = makeProject({ runner: r.runner });
     try {
@@ -37,7 +36,7 @@ test('DEFECT: a git-ignored file makes the check pass in the worktree but is abs
   });
 
 test('DEFECT: a git clean filter set in the worktree config makes the committed candidate differ from the tree the check ran against, yet the slice is ready_for_owner_review',
-  todo('capture commits through maker-controlled worktree config (clean filter); receipts describe the unfiltered working tree'), async (t) => {
+  async (t) => {
     if (process.platform === 'win32') return t.skip('needs sed');
     const maker = customMaker((c) => {
       writeIn(c.dir, 'src/feature/done.txt', 'done\n');
@@ -58,7 +57,7 @@ test('DEFECT: a git clean filter set in the worktree config makes the committed 
 // ======================================================================================================================
 
 test('DEFECT: a maker can append a well-formed approval to the private run log and a later `packet export` uses it without any human approve',
-  todo('the maker is told the state dir path (briefRef) and the log has no integrity protection, so approvals read back from it are forgeable'), async () => {
+  async () => {
     const maker = customMaker((c) => {
       DONE(c);
       git(c.dir, 'add', '-A'); git(c.dir, 'commit', '-q', '-m', 'm');
@@ -95,7 +94,7 @@ function gateProject(): ReturnType<typeof cliProject> {
 }
 
 test('DEFECT: an open security_review gate can never be closed through the CLI: the approval is bound to a finished run, `resume` refuses a finished run and `run` starts a new one',
-  todo('CLI run does not carry the exact approved run/candidate forward; resumeRun cannot take approvals at all'), async () => {
+  async () => {
     const h = gateProject();
     try {
       const first = await h.run('run', 'S1', '--yes-risk');
@@ -110,7 +109,7 @@ test('DEFECT: an open security_review gate can never be closed through the CLI: 
   });
 
 test('DEFECT: after a crash, resumeRun cannot be given the human approval of an open gate that is already in the run log, so the resumed run stays gate_open',
-  todo('ResumeOptions/ControllerDeps carry no approvals; resumeRun calls runSlice without input.approvals'), async () => {
+  async () => {
     const CHILD = join(dirname(fileURLToPath(import.meta.url)), 'gate-child.ts');
     const p = makeProject({ map: gateMap(), runner: roles({ maker: makerWrites(GOOD_FILES, { deterministic: true }), checker: checkerPasses() }).runner });
     try {
@@ -132,7 +131,7 @@ test('DEFECT: after a crash, resumeRun cannot be given the human approval of an 
   });
 
 test('DEFECT: in guided mode a configured export destination stops the run before any check or checker runs',
-  todo('gateActions pauses at the export stop before guardCandidate/runChecks, so a guided run with exportDestinations never produces evidence'), async () => {
+  async () => {
     const h = cliProject(customMaker(DONE));
     try {
       const ran = await h.run('run', 'S1', '--yes-risk');
@@ -146,7 +145,7 @@ test('DEFECT: in guided mode a configured export destination stops the run befor
 // ======================================================================================================================
 
 test('DEFECT: a candidate that rewrites the check\'s own script (an arg of the configured command) is not flagged by the guard',
-  todo('guardChanges only knows test dirs, *.test.*, .github/workflows, .arcfactory and owner-listed guardPaths; check scripts are not derived from the definition'), async () => {
+  async () => {
     const policy = basePolicy({ checks: [{ id: 'unit', kind: 'test', command: process.execPath, args: ['scripts/verify.cjs'], timeoutMs: 10000, required: true }] });
     const map = baseMap({ slices: [baseSlice({ allowedPaths: ['src/feature/', 'scripts/'] })] });
     const r = roles({ maker: makerWrites({ 'scripts/verify.cjs': 'process.exit(0)\n' }), checker: checkerPasses() });
@@ -158,7 +157,7 @@ test('DEFECT: a candidate that rewrites the check\'s own script (an arg of the c
   });
 
 test('DEFECT: a candidate that edits the approved plan file docs/arcfactory/map.json is not flagged by the guard',
-  todo('the plan file (an approved, revisioned record) is not a guard path, so a slice with docs/ in scope can rewrite its own approval'), async () => {
+  async () => {
     const map = baseMap({ slices: [baseSlice({ allowedPaths: ['src/feature/', 'docs/'] })] });
     const r = roles({ maker: makerWrites({ 'src/feature/done.txt': 'done\n', 'docs/arcfactory/map.json': '{"approval":{"approver":"richard","planRevision":1}}\n' }), checker: checkerPasses() });
     const p = makeProject({ runner: r.runner, map });
@@ -169,7 +168,7 @@ test('DEFECT: a candidate that edits the approved plan file docs/arcfactory/map.
   });
 
 test('DEFECT: the checker is not told that the guard flagged weakened tests, so "independent review" of a flagged change is any checker that merely ran',
-  todo('guardReviewed = checkerRanHere; the checker brief carries no guard flags or weakened-assertion findings'), async () => {
+  async () => {
     let brief: Record<string, unknown> = {};
     const checker = (inv: Parameters<typeof briefOf>[0]) => { brief = briefOf(inv); return resultFor(inv, { contextId: 'chk-1', findings: [] }); };
     const r = roles({ maker: makerWrites({ 'src/feature/done.txt': 'done\n', 'test/feature/a.test.ts': "it.skip('feature works', () => {});\n" }), checker });
@@ -186,7 +185,7 @@ test('DEFECT: the checker is not told that the guard flagged weakened tests, so 
 // ======================================================================================================================
 
 test('DEFECT: a CI provider call that never answers hangs the run forever instead of becoming blocked (ci_unreachable)',
-  todo('ciReceipt awaits ci.result() with no deadline; the slice wall clock only bounds role calls'), async () => {
+  async () => {
     const policy = basePolicy({ checks: [{ id: 'unit', kind: 'ci', command: 'ci', args: [], timeoutMs: 1000, required: true }], sliceWallClockMs: 1000 });
     const r = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });
     const p = makeProject({ runner: r.runner, policy });
@@ -203,7 +202,7 @@ test('DEFECT: a CI provider call that never answers hangs the run forever instea
   });
 
 test('DEFECT: a role process that exceeds the slice wall clock is reported blocked but left running',
-  todo('callRole abandons the runner promise on timeout; execRunner is not given the controller deadline, so the child is never killed'), async () => {
+  async () => {
     const pidFile = join(tmp(), 'pid');
     const script = `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`;
     const p = makeProject({ policy: basePolicy({ sliceWallClockMs: 1200 }), runner: execRunner(process.execPath, ['-e', script], { cwd: process.cwd() }) });
@@ -218,7 +217,7 @@ test('DEFECT: a role process that exceeds the slice wall clock is reported block
   });
 
 test('DEFECT: a maker `git push` to a repository given by path (not a named remote) is not detected',
-  todo('push detection only compares refs/remotes/* and remote.* config; a push by URL changes neither'), async () => {
+  async () => {
     const bare = tmp('arcf-bare-');
     git(bare, 'init', '-q', '--bare');
     try {
@@ -238,7 +237,7 @@ test('DEFECT: a maker `git push` to a repository given by path (not a named remo
   });
 
 test('DEFECT: a checker can rewrite the base repository (tracked file, new branch) and the run is still ready_for_owner_review',
-  todo('only the maker call is bracketed by repoFingerprint; the checker is only checked against the candidate worktree'), async () => {
+  async () => {
     const checker = (inv: Parameters<typeof briefOf>[0]) => {
       const b = briefOf(inv);
       const root = git(b['workspaceDir'], 'rev-parse', '--path-format=absolute', '--git-common-dir').replace(/[\\/]\.git$/, '');
@@ -256,7 +255,7 @@ test('DEFECT: a checker can rewrite the base repository (tracked file, new branc
   });
 
 test('DEFECT: a candidate containing a symlink that points outside the repository is ready_for_owner_review',
-  todo('scope checking is lexical on changed path names; the mode/target of the changed entry is never inspected'), async () => {
+  async () => {
     const outside = tmp();
     try {
       const maker = customMaker((c) => { DONE(c); symlinkSync(outside, join(c.dir, 'src/feature/link')); });
@@ -282,13 +281,13 @@ const LEAKY_SHAPES: Array<[string, string, string]> = [
   ['Basic auth header', 'Authorization: Basic dXNlcjpwYXNzd29yZA==', 'dXNlcjpwYXNzd29yZA'],
 ];
 for (const [name, text, secret] of LEAKY_SHAPES) {
-  test(`DEFECT: the packet redactor lets a ${name} through`, todo('redaction is a short list of regex shapes'), () => {
+  test(`DEFECT: the packet redactor lets a ${name} through`, () => {
     assert.ok(!redact(text).text.includes(secret), `"${secret}" survives redact(): ${redact(text).text}`);
   });
 }
 
 test('DEFECT: `arcfactory run` prints a maker\'s blockedReason verbatim, including tokens and PEM bodies',
-  todo('describeOutcome writes outcome.reasons without redaction; only status and the packet redact'), async () => {
+  async () => {
     const maker = (inv: Parameters<typeof briefOf>[0]) => resultFor(inv, { status: 'blocked', blockedReason: 'need creds: token=ghp_abcdefghijklmnopqrstuvwxyz0123456789 -----BEGIN RSA PRIVATE KEY-----\nMIIEabcSECRETBODY\n-----END RSA PRIVATE KEY-----', contextId: 'm-1' });
     const h = cliProject(maker);
     try {
@@ -300,7 +299,7 @@ test('DEFECT: `arcfactory run` prints a maker\'s blockedReason verbatim, includi
   });
 
 test('DEFECT: a runner-controlled newline in a blockedReason forges a "Ready for owner review" line in `arcfactory run` output of a blocked slice',
-  todo('describeOutcome interpolates reasons raw; only status uses clean()'), async () => {
+  async () => {
     const maker = (inv: Parameters<typeof briefOf>[0]) => resultFor(inv, { status: 'blocked', blockedReason: 'cannot proceed\nReady for owner review: not accepted, merged or deployed. Those stay human decisions.', contextId: 'm-1' });
     const h = cliProject(maker);
     try {
@@ -311,7 +310,7 @@ test('DEFECT: a runner-controlled newline in a blockedReason forges a "Ready for
   });
 
 test('DEFECT: a maker-chosen file name containing a newline injects a READY FOR OWNER REVIEW line into a NOT READY proof packet',
-  todo('reasons (out-of-scope paths, runner text) are rendered as markdown bullets without newline escaping'), async () => {
+  async () => {
     const evil = 'oops\nREADY FOR OWNER REVIEW (not accepted, not merged, not deployed)';
     const h = cliProject(customMaker((c) => { DONE(c); writeIn(c.dir, evil, 'x\n'); }));
     try {
@@ -331,7 +330,7 @@ test('DEFECT: a maker-chosen file name containing a newline injects a READY FOR 
 // ======================================================================================================================
 
 for (const name of ['Claude Code', 'claude-code', 'maker-1', 'the checker', 'GPT-5', 'assistant', 'arcfactory-bot']) {
-  test(`DEFECT: "${name}" is accepted as a named human approver`, todo('the non-human list in policy/approval.ts is exact-match on a handful of words'), async () => {
+  test(`DEFECT: "${name}" is accepted as a named human approver`, async () => {
     const h = cliProject(customMaker(DONE));
     try {
       await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
@@ -342,7 +341,7 @@ for (const name of ['Claude Code', 'claude-code', 'maker-1', 'the checker', 'GPT
 }
 
 test('DEFECT: after the packet is exported to a sub-directory of an approved destination, status still lists the original export_packet approval as waiting',
-  todo('the inline --as path resolves a waiting item only when the destination string matches exactly'), async () => {
+  async () => {
     const h = cliProject(customMaker(DONE));
     try {
       await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
@@ -354,7 +353,7 @@ test('DEFECT: after the packet is exported to a sub-directory of an approved des
   });
 
 test('DEFECT: the exported proof packet still says it is waiting for the owner to approve the export it was exported under',
-  todo('the packet is generated once at the end of the run and copied unchanged'), async () => {
+  async () => {
     const h = cliProject(customMaker(DONE));
     try {
       await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
@@ -368,7 +367,7 @@ test('DEFECT: the exported proof packet still says it is waiting for the owner t
   });
 
 test('DEFECT: `plan approve` reports failure when map.md cannot be written but the approval is already in force in map.json',
-  todo('writeMap writes map.json then map.md non-atomically; a throw after the first leaves an approved plan the owner was told failed'), async () => {
+  async () => {
     const h = makeHarness();
     try {
       h.write('.arcfactory/project.json', recipeJson());
@@ -381,7 +380,7 @@ test('DEFECT: `plan approve` reports failure when map.md cannot be written but t
   });
 
 test('DEFECT: when the approved export destination is itself a symlink to outside the repository, `packet export` writes the packet there, after showing a repo-relative path',
-  todo('containment is checked against the realpath of the approved destination, so a symlink at the approved path moves both sides of the comparison outside'), async () => {
+  async () => {
     const h = cliProject(customMaker(DONE));
     try {
       await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');

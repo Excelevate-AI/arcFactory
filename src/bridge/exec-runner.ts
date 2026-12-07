@@ -1,6 +1,6 @@
 import { spawn, execFile } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import type { RoleRunner } from './invoke.ts';
+import type { RoleRunner, RunOptions } from './invoke.ts';
 import { RunnerTimeoutError } from './invoke.ts';
 import { resolveSpawn } from '../checks/spawn.ts';
 import type { SpawnContext } from '../checks/spawn.ts';
@@ -16,6 +16,7 @@ export interface ExecRunnerOptions {
   spawn?: Partial<Pick<SpawnContext, 'platform' | 'exists' | 'pathExt'>>;
 }
 
+const NO_GIT_TRANSPORT: Record<string, string> = { GIT_ALLOW_PROTOCOL: 'none', GIT_SSH_COMMAND: 'false', GIT_TERMINAL_PROMPT: '0' };
 const DEFAULT_MAX_OUTPUT = 16 * 1024 * 1024;
 
 /**
@@ -24,20 +25,30 @@ const DEFAULT_MAX_OUTPUT = 16 * 1024 * 1024;
  */
 export function execRunner(command: string, args: readonly string[], opts: ExecRunnerOptions): RoleRunner {
   return {
-    run(invocation) {
+    run(invocation, runOpts?: RunOptions) {
       return new Promise<unknown>((resolve, reject) => {
+        const signal = runOpts?.signal;
+        if (signal?.aborted) { reject(new Error(`${command} was not started: the run gave up on it`)); return; }
         let settled = false;
         let stdout = '';
         let stderr = '';
         let child: ChildProcess;
+        const onAbort = () => finish(() => {
+          killTree(child);
+          reject(new RunnerTimeoutError(`${command} was stopped: the run gave up on it (slice wall clock or cancellation)`));
+        });
         const finish = (fn: () => void) => {
           if (settled) return;
           settled = true;
           if (timer) clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
           fn();
         };
 
-        const env = { ...process.env, ...opts.env };
+        // The role gets no git transport by default: a push to a path or URL leaves no local trace, so it is prevented here
+        // rather than detected (GIT_ALLOW_PROTOCOL overrides config such as `-c protocol.file.allow=always`). `opts.env` may
+        // loosen this on purpose. It does not contain a role that runs its own git with a cleaned environment.
+        const env = { ...process.env, ...NO_GIT_TRANSPORT, ...opts.env };
         const planned = resolveSpawn(command, args, { platform: process.platform, env, cwd: opts.cwd, ...(opts.spawn ?? {}) });
         if (!planned.ok) {
           reject(new Error(`${command} cannot be started safely: ${planned.errors.join('; ')}`));
@@ -49,6 +60,8 @@ export function execRunner(command: string, args: readonly string[], opts: ExecR
             env,
             windowsVerbatimArguments: planned.value.windowsVerbatimArguments === true,
             stdio: ['pipe', 'pipe', 'pipe'],
+            // Own process group on POSIX, so an abort or timeout can stop the whole tree, not just the direct child.
+            detached: process.platform !== 'win32',
             windowsHide: true,
             shell: false,
           });
@@ -63,6 +76,8 @@ export function execRunner(command: string, args: readonly string[], opts: ExecR
             reject(new RunnerTimeoutError(`${command} exceeded ${opts.timeoutMs}ms and was killed`));
           });
         }, opts.timeoutMs);
+
+        signal?.addEventListener('abort', onAbort, { once: true });
 
         const cap = opts.maxOutputBytes ?? DEFAULT_MAX_OUTPUT;
         child.stdout!.setEncoding('utf8');
@@ -94,7 +109,7 @@ export function execRunner(command: string, args: readonly string[], opts: ExecR
   };
 }
 
-/** Best-effort: SIGKILL on POSIX; `taskkill /T /F` on Windows so grandchildren die too. */
+/** Best-effort: SIGKILL of the process group on POSIX; `taskkill /T /F` on Windows so grandchildren die too. */
 function killTree(child: ChildProcess): void {
   if (child.pid === undefined) return;
   if (process.platform === 'win32') {
@@ -103,5 +118,6 @@ function killTree(child: ChildProcess): void {
     });
     return;
   }
+  try { process.kill(-child.pid, 'SIGKILL'); return; } catch { /* no group (not detached) or already gone */ }
   try { child.kill('SIGKILL'); } catch { /* already gone */ }
 }

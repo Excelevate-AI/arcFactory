@@ -16,6 +16,7 @@ export function decisionContext(st: RunState, candidateHead?: Sha): DecisionCont
     mode: deps.mode, approvals: input.approvals ?? [], now: deps.clock.now().toISOString(), runId: st.runId,
     ...(candidateHead ? { candidateHead } : {}), planRevision: deps.map.revision,
     policyDefaults: { allowPush: deps.policy.allowPush, allowDraftPr: deps.policy.allowDraftPr },
+    ...(deps.isAuthentic ? { isAuthentic: deps.isAuthentic } : {}),
   };
 }
 

@@ -1,4 +1,6 @@
 import type { RunOutcome } from '../controller/index.ts';
+import type { Approval } from '../domain/types.ts';
+import type { SignatureCheck } from '../policy/index.ts';
 
 /** Answer from a provider readback: the thing exists, does not exist, or the probe cannot tell. */
 export type ProbeAnswer = 'present' | 'absent' | 'unknown';
@@ -12,7 +14,19 @@ export interface ProviderProbe {
   prExists(key: string): Promise<ProbeAnswer> | ProbeAnswer;
 }
 
-export interface ResumeOptions { runId?: string; probe?: ProviderProbe }
+export interface ResumeOptions {
+  runId?: string;
+  probe?: ProviderProbe;
+  /**
+   * Human approvals the resumed run may act on (an open gate is closed only by an exact one for this run and candidate).
+   * Default: those recorded in the run log, read through `policy.readApprovalLedger` (verified when `signatureCheck` is given).
+   */
+  approvals?: Approval[];
+  /** Whether an approval is authentic; also given to the controller's decisions. Default: the ledger's own verdict. */
+  isAuthentic?: (approval: Approval) => boolean;
+  /** Signature check used when reading approvals from the log (see `policy.SignatureCheck`). Ignored when `approvals` is given. */
+  signatureCheck?: SignatureCheck;
+}
 
 export interface ReconciledEffect {
   idempotencyKey: string;

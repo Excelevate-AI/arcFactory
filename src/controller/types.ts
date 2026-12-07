@@ -9,7 +9,8 @@ import type { ReadinessResult } from '../readiness/index.ts';
 /** The CI seam (a true external system). `result` returns the provider's raw, untrusted answer for a head. */
 export interface CiProvider {
   readonly name: string;
-  result(head: Sha, def: CheckDefinition): Promise<unknown>;
+  /** `opts.signal` aborts when the controller's deadline passes; a provider should stop waiting then. */
+  result(head: Sha, def: CheckDefinition, opts?: { signal?: AbortSignal }): Promise<unknown>;
 }
 
 /** Source of run and invocation ids. Inject a deterministic one in tests. */
@@ -53,6 +54,11 @@ export interface ControllerDeps {
   ci?: CiProvider;
   ids?: IdSource;
   signal?: AbortSignal;
+  /**
+   * Whether an approval is one a human really recorded (see policy `ApprovalLedger.isAuthentic`). Passed into every decision so
+   * `verifyApproval` rejects anything else as `bad_signature`. Omit only when the approvals come from trusted code.
+   */
+  isAuthentic?: (approval: Approval) => boolean;
   onDecisionQueued?(item: DecisionItem): void;
   hooks?: ControllerHooks;
 }

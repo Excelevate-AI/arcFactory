@@ -88,7 +88,7 @@ test('4b the secret-looking fixture string is in the repo but in no exported fil
     assert.equal(readFileSync(join(r.packet.directory, f), 'utf8').includes(FIXTURE_SECRET), false, f);
   }
   assert.equal(r.transcript.some((l) => l.includes(FIXTURE_SECRET)), false);
-  assert.match(readFileSync(join(r.packet.directory, 'proof-packet.md'), 'utf8'), /api_key=\[REDACTED\]/);
+  assert.match(readFileSync(join(r.packet.directory, 'proof-packet.md'), 'utf8'), /api_key=\[REDACTED(?::[a-z-]+)?\]/);
 });
 
 test('4c teammate readback: from the repo and the packet alone, find decision, owner, candidate, gaps, next owner, and re-run one check', { timeout: 240_000 }, async () => {

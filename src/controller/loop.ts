@@ -62,12 +62,10 @@ export async function attemptLoop(st: RunState): Promise<void> {
     if (!made.ok) return;
     st.makerContextIds.push(made.contextId);
     if (!scopeIntact(st)) return;
-    if (gateActions(st, attempt, made.candidate)) {
-      await judge(st, attempt, made.ws, made.candidate);
-      st.stopReason = 'gate_open';
-      st.reasons.push(`waiting for the owner at a planned stop: ${st.waiting.map((w) => `${w.action} on ${w.target}`).join('; ')}`);
-      return;
-    }
+    // Autonomous mode queues the planned external actions up front and carries on. Guided mode defers them until the
+    // evidence exists: the planned owner stop (export, draft PR) comes after guard, checks and checker, never before (D4).
+    const autonomous = deps.mode === 'autonomous';
+    if (autonomous) gateActions(st, attempt, made.candidate);
     await guardCandidate(st, made.ws, made.candidate);
     const view = pristineView(st, attempt, made.candidate);
     let receipts: CheckReceipt[];
@@ -79,7 +77,15 @@ export async function attemptLoop(st: RunState): Promise<void> {
       if (receipts.every((r) => r.state === 'pass') && !checkerRecorded && !(await checkerAttempt(st, attempt, made.ws, view, made.candidate)).ok) return;
     } finally { await view.release(); }
     await judge(st, attempt, made.ws, made.candidate);
-    if (st.label === 'ready_for_owner_review') { st.stopReason = 'ready'; st.findings = st.checkerResult?.findings ?? []; return; }
+    if (st.label === 'ready_for_owner_review') {
+      if (!autonomous && gateActions(st, attempt, made.candidate)) {
+        st.stopReason = 'gate_open';
+        st.findings = st.checkerResult?.findings ?? [];
+        st.reasons.push(`waiting for the owner at a planned stop: ${st.waiting.map((w) => `${w.action} on ${w.target}`).join('; ')}`);
+        return;
+      }
+      st.stopReason = 'ready'; st.findings = st.checkerResult?.findings ?? []; return;
+    }
     // Everything else holds and only policy gates are open: more repair cannot help; the owner has to approve them.
     const gates = openGatesFor(st, made.candidate);
     if (gates.length > 0 && st.readiness!.reasons.every((r) => gates.some((g) => r === REASONS.gateOpen(g)))) {

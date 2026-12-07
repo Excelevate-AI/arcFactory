@@ -5,6 +5,7 @@ import type { Candidate, CheckDefinition, CheckReceipt } from '../domain/types.t
 import type { Workspace } from '../workspace/index.ts';
 import type { PristineView } from './pristine.ts';
 import { raceAbort, throwIfAborted } from './cancel.ts';
+import { remainingMs } from './invoke.ts';
 import { boundary, emit } from './state.ts';
 import type { RunState } from './state.ts';
 
@@ -20,7 +21,19 @@ async function ciReceipt(st: RunState, def: CheckDefinition, candidate: Candidat
   const ci = st.deps.ci;
   let raw: unknown = null;
   if (ci) {
-    try { raw = await ci.result(candidate.head, def); } catch (e) { raw = { error: String(e) }; }
+    // D8: a provider that never answers must not hang the run. The deadline is the check's own timeout or the slice's
+    // remaining wall clock, whichever is shorter; on expiry the call is aborted and the result is "unreachable" (blocked).
+    const ms = Math.min(def.timeoutMs, remainingMs(st));
+    const abort = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<unknown>((resolve) => {
+      timer = setTimeout(() => { abort.abort(); resolve({ error: `the CI provider ${ci.name} did not answer within ${ms}ms` }); }, ms);
+      timer.unref();
+    });
+    try {
+      raw = await Promise.race([Promise.resolve().then(() => ci.result(candidate.head, def, { signal: abort.signal })), expired]);
+    } catch (e) { raw = { error: String(e) }; }
+    finally { clearTimeout(timer); }
   }
   const validated = validateCiResult(raw, {
     candidateHead: candidate.head, provider: ci?.name ?? 'none', now: st.deps.clock.now(), maxAgeMs: CI_MAX_AGE_MS,

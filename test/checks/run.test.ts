@@ -198,3 +198,14 @@ test('on Windows a .cmd shim with a cmd.exe metacharacter in an argument is bloc
   assert.equal(receipt.cause, 'spawn_error');
   assert.match(receipt.outputExcerpt, /argument 2 contains a character cmd\.exe would interpret/);
 });
+
+test('a Slack token in a check\'s output is masked in the receipt excerpt (one rule list shared with the packet)', async () => {
+  const t = tempDir();
+  try {
+    const def = nodeCheck('unit', 'console.log("notify via xoxb-123456789012-abcdefABCDEF1234 and DB postgres://admin:hunter2hunter2@db.internal/prod")');
+    const r = await runCheck(def, { cwd: t.dir, candidateHead: HEAD, clock: fixedClock(), runId: 'run-1' });
+    assert.ok(!r.outputExcerpt.includes('xoxb-123456789012'), r.outputExcerpt);
+    assert.ok(!r.outputExcerpt.includes('hunter2hunter2'), r.outputExcerpt);
+    assert.match(r.outputExcerpt, /REDACTED/);
+  } finally { t.cleanup(); }
+});

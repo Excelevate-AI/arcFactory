@@ -43,7 +43,8 @@ function writeBrief(st: RunState, call: RoleCall, invocationId: string): Invocat
   return { path, digest: sha256Hex(text) };
 }
 
-function remainingMs(st: RunState): number {
+/** Milliseconds left of the slice wall clock (at least 1). */
+export function remainingMs(st: RunState): number {
   const elapsed = st.deps.clock.now().getTime() - st.startedAt.getTime();
   return Math.min(MAX_TIMER_MS, Math.max(1, st.deps.policy.sliceWallClockMs - elapsed));
 }
@@ -52,9 +53,12 @@ function remainingMs(st: RunState): number {
  * The slice's remaining wall clock bounds one role call. The timer is unref'd and cleared on completion so a
  * cancelled or hung call can never keep the process alive.
  */
-function withDeadline(work: Promise<InvokeOutcome>, ms: number, role: Role): Promise<InvokeOutcome> {
+function withDeadline(work: Promise<InvokeOutcome>, ms: number, role: Role, onExpire: () => void): Promise<InvokeOutcome> {
   return new Promise<InvokeOutcome>((resolve, reject) => {
-    const timer = setTimeout(() => resolve({ ok: false, blocked: { kind: 'timeout', reason: `${role} exceeded the slice wall clock (${ms}ms left)` } }), ms);
+    const timer = setTimeout(() => {
+      onExpire(); // D9: tell the runner to stop its process before the call is reported blocked
+      resolve({ ok: false, blocked: { kind: 'timeout', reason: `${role} exceeded the slice wall clock (${ms}ms left)` } });
+    }, ms);
     timer.unref();
     work.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
   });
@@ -72,10 +76,17 @@ export async function callRole(st: RunState, call: RoleCall): Promise<RoleOutcom
   };
   const before = await Promise.all(call.watch.map((d) => snapshotEffects(d)));
   emit(st, 'role.invoked', { role: call.role, invocationId, inputRevision: call.inputRevision, policy: call.policy }, { attempt: call.attempt });
-  const invoked = await raceAbort(
-    st, withDeadline(invokeRole(deps.runner, invocation, { pinnedVersion: deps.policy.arcstackVersion }), remainingMs(st), call.role),
-    `${call.role} was running`, `${call.role} role invocation ${invocationId} (the runner cannot be stopped from here)`,
-  );
+  // The call's own abort signal: fired on wall-clock expiry and on run cancellation, so the runner can stop its process.
+  const stop = new AbortController();
+  const onRunAbort = () => stop.abort();
+  if (deps.signal?.aborted) stop.abort(); else deps.signal?.addEventListener('abort', onRunAbort, { once: true });
+  let invoked: InvokeOutcome;
+  try {
+    invoked = await raceAbort(
+      st, withDeadline(invokeRole(deps.runner, invocation, { pinnedVersion: deps.policy.arcstackVersion, signal: stop.signal }), remainingMs(st), call.role, () => stop.abort()),
+      `${call.role} was running`, `${call.role} role invocation ${invocationId} (asked to stop; a runner that ignores the request may still be running)`,
+    );
+  } finally { deps.signal?.removeEventListener('abort', onRunAbort); }
   const after = await Promise.all(call.watch.map((d) => snapshotEffects(d)));
 
   const violations: EffectViolation[] = [];

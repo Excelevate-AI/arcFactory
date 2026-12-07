@@ -17,7 +17,7 @@ test('cancelling while the checker runs preserves the candidate, records run.can
     assert.equal(out.checkerResult, null);
     const wsDir = workspaceDirFor(p.stateDir, 'run-1', 1);
     assert.equal(out.candidate?.head, git(wsDir, 'rev-parse', 'HEAD'));
-    assert.deepEqual(out.cancellation, { mightStillBeRunning: ['checker role invocation t-invocation-2 (the runner cannot be stopped from here)'], workspace: wsDir });
+    assert.deepEqual(out.cancellation, { mightStillBeRunning: ['checker role invocation t-invocation-2 (asked to stop; a runner that ignores the request may still be running)'], workspace: wsDir });
     const events = p.store.readRun('run-1');
     assert.ok(events.ok);
     const cancelled = events.value.find((e) => e.type === 'run.cancelled');
@@ -36,7 +36,7 @@ test('a hung maker does not hang cancellation: the run returns and names what mi
     const out = await runSlice(p.deps({ signal: ac.signal }), { sliceId: 'S1', runId: 'run-1' });
     assert.equal(out.stopReason, 'cancelled');
     assert.equal(out.candidate, null);
-    assert.deepEqual(out.cancellation?.mightStillBeRunning, ['maker role invocation t-invocation-1 (the runner cannot be stopped from here)']);
+    assert.deepEqual(out.cancellation?.mightStillBeRunning, ['maker role invocation t-invocation-1 (asked to stop; a runner that ignores the request may still be running)']);
     assert.equal(out.cancellation?.workspace, workspaceDirFor(p.stateDir, 'run-1', 1));
     assert.equal(p.store.inspectWriterLock().state, 'free');
   } finally { p.cleanup(); }

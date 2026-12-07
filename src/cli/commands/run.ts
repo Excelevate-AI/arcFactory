@@ -9,6 +9,7 @@ import { reportFailure } from '../errors.ts';
 import type { Io } from '../io.ts';
 import { loadProject, openStore } from '../project.ts';
 import { signatureCheck, verifiedApprovals } from '../approvals.ts';
+import { openGateRun } from '../../recovery/runs.ts';
 import { resolveRunner } from '../runner.ts';
 import type { Mode } from '../../domain/types.ts';
 import { MAP_FILE } from './plan.ts';
@@ -46,6 +47,14 @@ export async function run(args: string[], io: Io): Promise<number> {
   if (!store) return 1;
   const events = store.read();
   if (!events.ok) return reportFailure(io, { error: events.errors.join('; '), stage: 'run', workChanged: 'no', next: 'Run "arcfactory resume --inspect" to see the run log state.' });
+  // A run stopped at an open gate (or a planned owner stop) is not finished: the approval is bound to that run and its candidate.
+  const gateRun = openGateRun(events.value, sliceId);
+  if (gateRun) {
+    return reportFailure(io, {
+      error: `slice ${sliceId} has run ${gateRun} stopped at an open gate or planned owner stop; a new run would not carry its approval`, stage: 'run', workChanged: 'no',
+      next: 'Approve what is waiting ("arcfactory status" lists it, then "arcfactory approve <id> --as \"<Name>\""), then run "arcfactory resume" to continue that run.',
+    });
+  }
   const now = io.clock.now().toISOString();
   const ledger = verifiedApprovals(ctx, events.value, store);
   const status = projectStatus({ map, policy: ctx.policy, events: events.value, now, signatureCheck: signatureCheck(ctx) });
@@ -68,7 +77,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   try {
     outcome = await runSlice({
       repoRoot: ctx.repoRoot, stateDir: ctx.stateDir, store, policy: ctx.policy, map, runner: runner.runner, clock: io.clock, mode,
-      ...(io.ids ? { ids: io.ids } : {}), ...(io.ci ? { ci: io.ci } : {}),
+      isAuthentic: ledger.isAuthentic, ...(io.ids ? { ids: io.ids } : {}), ...(io.ci ? { ci: io.ci } : {}),
     }, { sliceId, approvals: ledger.approvals, doneSliceIds: status.slices.doneIds });
   } catch (e) {
     return reportFailure(io, { error: `run failed: ${(e as Error).message}`, stage: 'run', workChanged: 'unknown', next: 'Run "arcfactory resume --inspect" to see what the run log and workspace hold before retrying.' });

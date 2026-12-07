@@ -20,6 +20,7 @@ export function describeOutcome(outcome: RunOutcome, mode: Mode): string {
     out.push(`waiting ${t(w.id)}: ${t(w.summary)}`);
     out.push(w.humanOnly ? '  human action required: arcFactory never performs this.' : `  decide with: arcfactory approve ${t(w.id)} --as "<Name>"`);
   }
+  if (outcome.stopReason === 'gate_open' && outcome.waiting.length > 0) out.push('After approving, continue this run (it keeps its candidate and evidence): arcfactory resume');
   if (outcome.fiveLineReport.length > 0) out.push('Report:', ...outcome.fiveLineReport.map((l, i) => `  ${i + 1}. ${t(l)}`));
   if (outcome.label === 'ready_for_owner_review') out.push('Ready for owner review: not accepted, merged or deployed. Those stay human decisions.');
   return `${out.join('\n')}\n`;

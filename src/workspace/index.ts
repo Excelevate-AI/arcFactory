@@ -18,6 +18,9 @@ export interface Workspace {
   branch: string | null;
 }
 
+/** Name of the file, inside a maker worktree's `arcfactory-hooks` git directory, where its pre-push hook records each refused push. */
+export const PUSH_ATTEMPTS_FILE = 'push-attempts.log';
+
 export interface GitOutput { code: number; stdout: string; stderr: string }
 
 /** Run git with an args array (never a shell). Never throws on a non-zero exit. */
@@ -119,6 +122,12 @@ export async function restrictWorktree(ws: Workspace): Promise<Result<true>> {
   ].join('\n');
   const hookPath = join(hooks, 'reference-transaction');
   writeFileSync(hookPath, script, { mode: 0o755 });
+  // A push to a path or URL (not a named remote) changes no local ref or config, so the effect guard cannot see it afterwards.
+  // This hook refuses every push from the worktree and leaves a record the controller reads (PUSH_ATTEMPTS_FILE). It is
+  // bypassed by `git push --no-verify` or a replaced `core.hooksPath`; the env the runner gets (GIT_ALLOW_PROTOCOL) is the other layer.
+  const log = join(hooks, PUSH_ATTEMPTS_FILE).replaceAll('\\', '/').replaceAll("'", "'\\''");
+  const prePush = ['#!/bin/sh', `echo "push $1 $2" >> '${log}'`, 'echo "arcFactory: the maker may not push (refused)" >&2', 'cat >/dev/null', 'exit 1', ''].join('\n');
+  writeFileSync(join(hooks, 'pre-push'), prePush, { mode: 0o755 });
   const cfg: Array<[string, string]> = [['core.hooksPath', hooks.replaceAll('\\', '/')], ['protocol.allow', 'never']];
   for (const [k, v] of cfg) {
     const r = await gitRun(ws.dir, ['config', '--worktree', k, v]);

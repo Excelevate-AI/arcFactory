@@ -38,16 +38,17 @@ test('autonomous: a missing approval becomes a waiting item while the unrelated 
   } finally { p.cleanup(); }
 });
 
-test('guided: the same pause stops the run at that planned stop; the ceiling is the same as in autonomous', async () => {
+test('guided: the same pause stops the run at that planned stop, after the evidence exists; the ceiling is the same as in autonomous', async () => {
   const r = fixed();
   const p = makeProject({ runner: r.runner, policy: draftPr(), mode: 'guided' });
   try {
     const out = await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-1' });
     assert.equal(out.stopReason, 'gate_open');
-    assert.equal(out.label, 'in_progress');
+    // D4: guard, checks and the checker run first; only the planned owner stop (the draft PR) is paused.
+    assert.equal(out.label, 'ready_for_owner_review');
     assert.deepEqual(out.waiting.map((w) => [w.action, w.target, w.scope]), [['open_draft_pr', PR_TARGET, 'slice:S1']]);
-    assert.deepEqual(out.receipts, []);
-    assert.equal(r.calls.checker.length, 0);
+    assert.equal(out.receipts[0]?.state, 'pass');
+    assert.equal(r.calls.checker.length, 1);
     assert.notEqual(out.candidate, null);
   } finally { p.cleanup(); }
 });
