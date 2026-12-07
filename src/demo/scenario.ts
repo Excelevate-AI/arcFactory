@@ -21,7 +21,7 @@ import { CHILD_ENV } from './child.ts';
 import type { ChildConfig } from './child.ts';
 import { evaluateAssertions } from './assertions.ts';
 import { authSources, createDemoRepo, DEMO_OWNER, FIXTURE_SECRET, PROOF_DIR, withExportDestination } from './fixture.ts';
-import { malformedRoleResult, realCheckCatches, states, testRunnerFault } from './variants.ts';
+import { gatePath, malformedRoleResult, realCheckCatches, states, testRunnerFault } from './variants.ts';
 import { verifyPacketFromRepoOnly } from './teammate.ts';
 import type { TeammateReadback } from './teammate.ts';
 import { CHECK, HARNESS, makeNarrator, OBSERVED, SIMULATED } from './narrate.ts';
@@ -263,6 +263,13 @@ async function scenario(opts: DemoOptions): Promise<DemoResult> {
   };
   say.line(OBSERVED, `actions the controller ever asked an owner to approve: ${offered.join(', ')}; status offers merge or deploy: ${humanOnly.mentionsOfferedMergeOrDeploy}`);
 
+  say.section('8. Gate path: a slice under src/auth/ needs an owner approval for the exact candidate');
+  const gate = await gatePath(dir, clock);
+  say.line(HARNESS, `gate path: the approvals below are SIMULATED: the harness acts as the stated fictional approver '${DEMO_OWNER}' (not a person; approves nothing real) and signs them with the demo's own approval key`);
+  say.line(OBSERVED, `gate path: slice S5 changed ${gate.changedPaths.join(', ')}; the run stopped at ${gate.firstStop} with gate ${gate.openGates.join(', ')} open; ready claim ${gate.readyClaimAtGate}`);
+  say.line(OBSERVED, `gate path: a signed approval by ${DEMO_OWNER} for ${gate.wrongHead.head.slice(0, 7)} (not the candidate ${gate.candidateHead.slice(0, 7)}) was refused: ${gate.wrongHead.errors.join('; ')}; after resume the run is still ${gate.wrongHead.stopReason} and the gate is ${gate.wrongHead.stillWaiting ? 'still waiting' : 'closed'}`);
+  say.line(OBSERVED, `gate path: the signed approval for exactly ${gate.candidateHead.slice(0, 7)} plus resume gave ${gate.exact.resumedLabel} on ${gate.exact.finalHead.slice(0, 7)} (ready claim ${gate.exact.readyClaim}); the maker ran ${gate.makerCalls} time(s) and the checker ${gate.checkerCalls}; not accepted, not merged, not deployed`);
+
   // Secret scan over everything the demo generated for sharing: the packet files and the walkthrough itself.
   const secretLeaks: string[] = [];
   for (const f of readdirSync(exported.directory)) {
@@ -274,7 +281,7 @@ async function scenario(opts: DemoOptions): Promise<DemoResult> {
     join(repo.root, 'docs', 'arcfactory', 'map.json'), join(repo.root, '.arcfactory', 'project.json'), join(stateDir, 'events.jsonl'),
     ...exported.files,
   ];
-  const evidence = { dir, repoDir: repo.root, transcript: say.lines, orientation: { statusText, statusBefore }, judgment, recovery, packet, teammate, realCheckCatches: realVariant, blocked, humanOnly, secretLeaks };
+  const evidence = { dir, repoDir: repo.root, transcript: say.lines, orientation: { statusText, statusBefore }, judgment, recovery, packet, teammate, realCheckCatches: realVariant, blocked, humanOnly, gatePath: gate, secretLeaks };
   const assertions = evaluateAssertions(evidence);
   say.section('Assertions');
   for (const a of assertions) say.line(CHECK, `${a.ok ? 'PASS' : 'FAIL'} ${a.id}: ${a.description} (${a.detail})`);

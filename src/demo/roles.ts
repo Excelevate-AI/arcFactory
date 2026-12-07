@@ -29,11 +29,11 @@ function base(inv: Invocation) {
   };
 }
 
-/** A scripted maker: writes `source` as the slice's file in its worktree, commits, reports the head it made. */
-export function makerWrites(source: string): Step {
+/** A scripted maker: writes `source` as the slice's file (default the tenancy file) in its worktree, commits, reports the head it made. */
+export function makerWrites(source: string, relFile: string = AUTH_FILE): Step {
   return (inv) => {
     const dir = (JSON.parse(readFileSync(inv.briefRef.path, 'utf8')) as { workspaceDir: string }).workspaceDir;
-    const file = join(dir, ...AUTH_FILE.split('/'));
+    const file = join(dir, ...relFile.split('/'));
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, source);
     const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=simulated maker', '-c', 'user.email=maker@localhost', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();

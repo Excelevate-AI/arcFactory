@@ -21,7 +21,34 @@ export interface DemoRepo { root: string; base: string }
 export interface DemoRepoOptions {
   /** Replace the configured tenant-denial test runner with an executable that does not exist (a runner fault). */
   testRunnerFault?: boolean;
+  /** Add slice S5 (session tokens under `src/auth/`) and its check: the one slice whose paths open the security_review gate. */
+  gateSlice?: boolean;
 }
+
+/** The path the gate-path slice writes. `src/auth/` is what makes the risk rules require a security review. */
+export const SESSION_FILE = 'src/auth/session.mjs';
+export const SESSION_SOURCE = [
+  '// Session token shape check for slice S5 (SYNTHETIC DEMO).',
+  'export function isSessionToken(token) {',
+  "  return typeof token === 'string' && /^sess-[a-z0-9]{8}$/.test(token);",
+  '}',
+  '',
+].join('\n');
+
+const SESSION_CHECK = [
+  "import assert from 'node:assert/strict';",
+  'try {',
+  "  const { isSessionToken } = await import('../src/auth/session.mjs');",
+  "  assert.equal(isSessionToken('sess-abcd1234'), true, 'a well-formed session token must be accepted');",
+  "  assert.equal(isSessionToken('token-red'), false, 'an identity token is not a session token');",
+  "  assert.equal(isSessionToken(undefined), false, 'a missing token must be rejected');",
+  "  console.log('session: accepted 1 well-formed token, rejected 2 others');",
+  '} catch (e) {',
+  '  console.error(`FAILED: ${e.message}`);',
+  '  process.exit(1);',
+  '}',
+  '',
+].join('\n');
 
 function authSource(opts: { searchScopedToTeam: boolean; readScopedToTeam: boolean }): string {
   return [
@@ -136,6 +163,7 @@ export function demoChecks(opts: DemoRepoOptions = {}): CheckDefinition[] {
     check('CHK-identity', 'checks/identity.mjs'),
     check('CHK-tenant-denial', 'checks/tenant-denial.mjs', opts.testRunnerFault ? { command: 'arcfactory-demo-missing-test-runner' } : {}),
     check('CHK-denial-search', 'checks/denial-search.mjs', { required: false }),
+    ...(opts.gateSlice ? [check('CHK-session', 'checks/session.mjs')] : []),
   ];
 }
 
@@ -145,8 +173,8 @@ function slice(id: string, over: Partial<Slice>): Slice {
 function acceptance(id: string, text: string, checkIds: string[]): AcceptanceItem { return { id, text, checkIds }; }
 
 /** The fictional Product map, unapproved. The demo approves it as the labelled fictional owner. */
-export function proposedMap(): ProjectMap {
-  return {
+export function proposedMap(opts: DemoRepoOptions = {}): ProjectMap {
+  const map: ProjectMap = {
     projectId: DEMO_PROJECT_ID, revision: 1, job: 'build', size: 'product',
     outcome: "A signed-in user asks a question about their team's private documents and gets an answer with a verifiable citation.",
     constraints: ['Synthetic documents only', 'No production access', 'Read-only citation endpoint'],
@@ -164,6 +192,15 @@ export function proposedMap(): ProjectMap {
       slice('S4', { title: 'Answer UI', goal: 'Screen showing the answer, its citation and the denied empty state.', dependsOn: ['S3'], acceptanceIds: ['AC-4'], allowedPaths: ['src/ui/'], checkIds: ['CHK-answer-ui'] }),
     ],
     approval: null,
+  };
+  if (!opts.gateSlice) return map;
+  return {
+    ...map,
+    acceptance: [...map.acceptance, acceptance('AC-5', 'A well-formed session token is accepted and anything else is rejected.', ['CHK-session'])],
+    slices: [...map.slices, slice('S5', {
+      title: 'Session tokens', goal: 'Accept well-formed session tokens and reject everything else.',
+      acceptanceIds: ['AC-5'], allowedPaths: ['src/auth/'], checkIds: ['CHK-session'],
+    })],
   };
 }
 
@@ -190,6 +227,7 @@ export async function createDemoRepo(root: string, opts: DemoRepoOptions = {}): 
   put(root, 'checks/identity.mjs', IDENTITY_CHECK);
   put(root, 'checks/tenant-denial.mjs', TENANT_DENIAL_CHECK);
   put(root, 'checks/denial-search.mjs', DENIAL_SEARCH_CHECK);
+  if (opts.gateSlice) put(root, 'checks/session.mjs', SESSION_CHECK);
 
   const policy = validatePolicy({
     projectId: DEMO_PROJECT_ID, arcstackVersion: PINNED_ARCSTACK, checks: demoChecks(opts),
@@ -199,7 +237,7 @@ export async function createDemoRepo(root: string, opts: DemoRepoOptions = {}): 
   if (!policy.ok) throw new Error(`demo policy is invalid: ${policy.errors.join('; ')}`);
   put(root, '.arcfactory/project.json', `${JSON.stringify(policy.value, null, 2)}\n`);
 
-  const approved = approveMap(proposedMap(), { approver: DEMO_OWNER, approvalId: 'demo-plan-approval-1', at: new Date().toISOString() });
+  const approved = approveMap(proposedMap(opts), { approver: DEMO_OWNER, approvalId: 'demo-plan-approval-1', at: new Date().toISOString() });
   if (!approved.ok) throw new Error(`demo map could not be approved: ${approved.errors.join('; ')}`);
   const written = await writeMap(root, approved.value);
   if (!written.ok) throw new Error(`demo map could not be written: ${written.errors.join('; ')}`);

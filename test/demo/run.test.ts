@@ -73,7 +73,7 @@ test('arcfactory demo runs the real scenario end to end and exits 0', { timeout:
   const dir = /Demo directory \(kept for inspection\): (.+)\n/.exec(text)?.[1];
   try {
     assert.equal(code, 0, text.slice(-1500));
-    assert.match(text, /RESULT: PASS: all 18 assertions held\./);
+    assert.match(text, /RESULT: PASS: all 19 assertions held\./);
     assert.match(text, /\[SIMULATED role output\] checker finding F-1 on candidate [0-9a-f]{7}: searchExcerpts returns an excerpt of another team's document\n/);
     assert.match(text, /\[OBSERVED by controller\] child process hard-killed \(exit 137\)/);
   } finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
@@ -88,6 +88,6 @@ test('the demo does not depend on `node` being on PATH: its checks run with the 
   const dir = /Demo directory \(kept for inspection\): (.+)\n/.exec(r.stdout)?.[1];
   try {
     assert.equal(r.status, 0, r.stdout.slice(-1500) + r.stderr);
-    assert.match(r.stdout, /RESULT: PASS: all 18 assertions held\./);
+    assert.match(r.stdout, /RESULT: PASS: all 19 assertions held\./);
   } finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
 });

@@ -33,15 +33,20 @@ arcfactory gate0 [--live --yes-risk] [--arcstack-version <pin>] [--out <dir>]
 arcfactory init --project <id> --arcstack <version>
 arcfactory start "<goal>"
 arcfactory plan validate|show|approve|revise
+arcfactory plan promote-spike <spikeId> --evidence <path>... --map <file>
 arcfactory status [--json] [--source]
 arcfactory run <sliceId> [--mode guided|autonomous] [--yes-risk]
 arcfactory resume [--inspect]
 arcfactory packet [export <dest>] [--slice <id>]
 arcfactory approve <waitingId> --as "<Name>"
+arcfactory release [--slice <id>] [--json]
+arcfactory clean [--yes]
 arcfactory demo
 ```
 
-Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. Every error prints the failed stage, whether work changed, the current candidate and one safe recovery action. `doctor`, `status`, `plan`, `packet` and `init` make no model call and no network call. `gate0` makes none either, unless you pass `--live --yes-risk`.
+Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. Every error prints the failed stage, whether work changed, the current candidate and one safe recovery action. `doctor`, `status`, `plan`, `packet`, `release`, `clean` and `init` make no model call and no network call (`arcfactory demo` is checked offline too, in an empty network namespace on Linux). `gate0` makes none either, unless you pass `--live --yes-risk`.
+
+`release` prints the release decision sheet for the accepted candidate: its exact head, the required checks with their observed times, the unchecked gaps, the recovery reference and the release authority the owner named in the recipe (`releaseAuthority`). It shows who may decide; it performs and authorizes no merge, deploy or production exposure, and a candidate that moved after its ready label is `NOT PRESENTABLE` (exit 2). `clean` removes one project's private state, maker worktrees, staged packets and approval key after listing them; it refuses while a run holds the lock and never touches the repository's own files or another project. `plan promote-spike` writes a new, unapproved feature or product map from a spike and keeps the spike evidence; it needs a fresh `plan approve`.
 
 `arcfactory run` needs a role runner configured in `.arcfactory/project.json` (`runner: { command, args }`). The runner receives a versioned JSON invocation on stdin and must return one JSON result on stdout (see [ADR-002](docs/ADR-002.md) and `src/bridge/`). `src/adapters/claude-code/` is a Claude Code adapter (`claudeCodeRunner`) that has only been run against a simulated `claude`; whether it works with the real Claude Code and arcStack is the Gate 0 run described in [`docs/GATE0.md`](docs/GATE0.md). `arcfactory gate0` (dry) makes no model call; `arcfactory gate0 --live --yes-risk` does.
 
@@ -49,7 +54,7 @@ Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. 
 
 | Path | Purpose |
 |---|---|
-| `src/domain` | Shared types, canonical digests, `Result` |
+| `src/domain` | Shared types, canonical digests, `Result`, the one commit-id validator (`isCommitId`: 40 or 64 lowercase hex, so SHA-1 and SHA-256 repositories both work) |
 | `src/store` | Private append-only run log, effect intent/confirm, single-writer lock |
 | `src/bridge` | arcStack bridge contract, validation, runner adapters, side-effect detection |
 | `src/plan` | Project map: validation, ordering, revisions, approval, spike promotion |
@@ -62,8 +67,10 @@ Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. 
 | `src/recovery` | Reconcile-before-replay resume |
 | `src/project`, `src/doctor`, `src/status` | Recipe, prerequisites, one-screen status |
 | `src/adapters/claude-code`, `src/gate0` | Claude Code role adapter and the Gate 0 checklist and evidence report (unrun against the real pair) |
+| `src/release` | The release decision sheet (`arcfactory release`): a read-only view over the status model |
+| `src/clean` | `arcfactory clean`: plan and remove one project's private footprint |
 | `src/cli`, `bin/` | The command surface |
-| `src/demo`, `demo/` | Synthetic demo that runs the real controller |
+| `src/demo`, `demo/` | Synthetic demo that runs the real controller, including a `src/auth/` slice that stops at the `security_review` gate until a simulated `demo-owner` approves the exact candidate |
 
 arcRoom (ADR-003) is a deferred companion in the PRD and is **not** built.
 

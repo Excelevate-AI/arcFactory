@@ -9,10 +9,10 @@ Node >= 22.18 running TypeScript source directly (erasable syntax only), `node:t
 One deep module per concern, each with a small interface and its own directory. Modules depend on `src/domain/`; the only other edges are the ones listed below (checked against the imports in `src/`). The controller is the single integrator of the run engine.
 
 ```
-domain  (types, digest, result)       shared vocabulary, incl. the RunEvent data contract and StopReason
+domain  (types, digest, result, commit) shared vocabulary, incl. the RunEvent data contract and StopReason; `isCommitId` is the one validator for git object ids (40 or 64 lowercase hex: SHA-1 and SHA-256 repositories)
 store   (run log, effects, lock)      ADR-001  AF-023
 bridge  (arcStack contract)           ADR-002  AF-003       also imports checks/spawn.ts (resolveSpawn)
-plan    (project map)                 AF-004,007,008,009,010
+plan    (project map)                 AF-004,007,008,009,010 (CLI: `plan promote-spike`)
 workspace (git worktree, candidate)   AF-013,015
 checks  (runner, receipts, CI, spawn) AF-016,017,019,021,022
 readiness (ready_for_owner_review)    AF-015,018,019,021
@@ -22,11 +22,13 @@ project (recipe load/validate/init)   AF-001,016              domain only
 controller (run engine)               AF-011,012,014,018-020,025,035   bridge, checks, packet, plan, policy, readiness, store, workspace
 recovery (inspect/resume/reconcile)   AF-023,024              controller, readiness, store, workspace
 status  (projection)                  AF-002,030              packet (sanitize), policy (approval ledger)
+release (decision sheet)              AF-035                  status (the readiness projection), packet (sanitize), policy (`isNonHumanApprover`), domain; read-only, never decides or performs a release
+clean   (plan/execute removal)        NFR-07                  store (approval key path, read-only log, lock status), workspace (`removeWorkspace`, `gitRun`); refuses while the writer lock is held
 doctor  (runDoctor)                   AF-001                  project, checks (resolveSpawn); the state dir resolver is injected
 adapters/claude-code (claudeCodeRunner) Gate 0     bridge (execRunner, schema), checks (resolveSpawn), domain; never run against the real CLI yet
 gate0   (dry checklist, live run)     Gate 0       adapters, bridge, doctor (probes), workspace, controller (tool lists), packet (sanitize), project
 cli     (arcfactory commands)         integrates everything above
-demo    (synthetic, real controller)  AF-036                  labels simulated parts; never claims them observed
+demo    (synthetic, real controller)  AF-036                  labels simulated parts; never claims them observed; includes a `src/auth/` gate path (open gate, a signed wrong-head approval refused, the exact simulated `demo-owner` approval, resume)
 ```
 
 Layering notes that differ from the original "domain only" rule:
@@ -48,6 +50,11 @@ Layering notes that differ from the original "domain only" rule:
 - **A staged packet is only exported if it is the one the controller generated.** `packet.generated` records `packetDigest` (the text of `proof-packet.md` and `proof-packet.json`) and `readinessDigest` (status, reasons, head, receipt and checker verdicts). `exportSlicePacket` (so also `packet export`) re-verifies the staged files against those recorded values and re-runs `verifySources` on the sources the packet rests on, and refuses a mismatch, a packet with no recorded digest, or a source that was `ok` and is now stale or missing. Re-sealing the manifest after an edit does not help, because the manifest is not what is checked. A packet that must change is regenerated from validated records, never trusted from disk.
 - **Guard coverage beyond JS.** Test files are guard paths by name for Go (`_test.go`), pytest (`test_*.py`, `*_test.py`, `conftest.py`), JUnit/Kotlin (`*Test.java`, `*Tests.kt`, ...), Ruby specs and `.gitmodules`; with a configured check, drivers such as `pytest.ini`, `tox.ini`, `setup.cfg`, `pyproject.toml`, `.coveragerc`, `Makefile`, `justfile`, `*.conf.*` and jest/vitest/karma files are too. Weakened-test detection recognises Go (`t.Skip`, `t.Errorf`, testify), pytest (`pytest.skip`, `xfail`, `pytest.raises`), `@Disabled`/`@Ignore`, Rust (`#[ignore]`, `assert!`/`assert_eq!`) and lowered `fail_under`, `--cov-fail-under` and per-metric coverage keys. Adding a new test file is flagged for review, not "weakened".
 - Private state lives in `projectStateDir`; maker worktrees live in the sibling `<stateDir>-workspaces/<runId>-<attempt>` (beside, not inside, the state dir, and both outside the repo).
+
+- **Release decision sheet (AF-035).** `release.buildReleaseSheet` is a projection of `status.projectStatus` (so a withdrawn ready claim cannot be presented) plus the recipe's optional `releaseAuthority` name. It reuses `packet.sanitize` for every untrusted string. A presentable sheet appends one `release.presented` event naming the exact candidate; that event grants nothing. The authority is a name the owner wrote into the recipe: an assertion, not authentication of a person.
+- **Interrupted `plan approve` (AF-024, NFR-04).** `plan approve` writes `map.json` (atomic temp file and rename) and then the signed `plan.approved` record. A kill between them leaves an approved map with no signed record; re-running `plan approve` as the same approver completes the record once (the approval id and time in `map.json` are reused) and a different name does not. `writeMap` clears stale `*.tmp` files first. The test seam is `Io.crashAt` / `WriteMapOptions.crashAt`, a label-addressed hard stop used only by tests.
+- **Git object ids.** Every place that used to assume 40 hex characters goes through `domain/commit.ts` (`isCommitId`, `COMMIT_ID_SOURCE`, and the `ls-tree` and `cat-file` line patterns). The suite runs in both modes: default and `GIT_DEFAULT_HASH=sha256`.
+- **CI check binding (AF-022).** A `ci` check may carry `ci: { provider, workflow, maxAgeMs }` in the recipe; the controller passes them to `validateCiResult`, so another provider or workflow is `ci_identity_mismatch` and an older result is `ci_stale`. Without the block the default 24-hour age applies.
 
 ## Known limits of this layer
 These are not fixed in V1 and the tests that probe them stay red or marked `todo`. Each assumes a process running as the same OS user as the owner. None of the layers here is containment; real containment needs the runtime sandbox (ADR-001, Gate 0), an isolated runner and storage the maker cannot reach.

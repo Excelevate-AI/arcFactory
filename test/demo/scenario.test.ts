@@ -206,10 +206,42 @@ test('7 merge and deploy are never offered: with or without an approval, in both
   assert.equal(h.mentionsOfferedMergeOrDeploy, false);
 });
 
+test('7b gate path: a slice under src/auth/ stops at gate_open; a signed approval for the wrong head is refused; the exact demo-owner approval plus resume completes it', { timeout: 240_000 }, async () => {
+  const g = (await result()).gatePath;
+  assert.equal(g.changedPaths.includes('src/auth/session.mjs'), true);
+  assert.equal(g.firstStop, 'gate_open');
+  assert.deepEqual(g.openGates, ['security_review']);
+  assert.equal(g.readyClaimAtGate, 'not_ready');
+  assert.equal(g.waitingAction, 'gate:security_review');
+  assert.equal(g.wrongHead.verdictOk, false);
+  assert.match(g.wrongHead.errors.join('; '), /candidate/);
+  assert.equal(g.wrongHead.signed, true, 'the wrong-head approval was genuinely signed, so only the head binding refused it');
+  assert.equal(g.wrongHead.resumedLabel === 'ready_for_owner_review', false);
+  assert.equal(g.wrongHead.stopReason, 'gate_open');
+  assert.equal(g.wrongHead.stillWaiting, true);
+  assert.equal(g.exact.approver, 'demo-owner');
+  assert.equal(g.exact.signed, true);
+  assert.equal(g.exact.candidateHead, g.candidateHead);
+  assert.equal(g.exact.resumedLabel, 'ready_for_owner_review');
+  assert.equal(g.exact.finalHead, g.candidateHead, 'the approved candidate is the one that became ready');
+  assert.equal(g.exact.readyClaim, 'ready_for_owner_review');
+  assert.equal(g.makerCalls, 1, 'neither resume invoked the maker again');
+  assert.equal(g.checkerCalls, 1, 'neither resume invoked the checker again');
+});
+
+test('7c gate path lines are labelled: the approver is the simulated harness, the refusal and the completion are observed', { timeout: 240_000 }, async () => {
+  const r = await result();
+  const lines = r.transcript.filter((l) => l.includes('gate path'));
+  assert.equal(lines.some((l) => l.startsWith('[SIMULATED demo harness]') && /demo-owner/.test(l) && /not a person/.test(l)), true);
+  assert.equal(lines.some((l) => l.startsWith('[OBSERVED by controller]') && /refused/.test(l)), true);
+  assert.equal(lines.some((l) => l.startsWith('[OBSERVED by controller]') && /ready_for_owner_review/.test(l)), true);
+});
+
 const ASSERTION_IDS = [
   'orientation-approved-map', 'real-checks-missed-leak', 'checker-finding-exact', 'finding-reproduces', 'repair-within-cap', 'receipts-stale-after-repair',
   'final-candidate-ready', 'killed-hard', 'one-worktree-one-candidate', 'no-duplicate-effects', 'receipt-reused-after-resume', 'export-gated',
   'packet-banner', 'secret-absent', 'teammate-readback', 'real-check-variant', 'blocked-not-green', 'merge-deploy-never-offered',
+  'gate-open-then-exact-approval',
 ];
 
 test('8 every assertion of the walkthrough held, and the demo left its artifacts behind', { timeout: 240_000 }, async () => {

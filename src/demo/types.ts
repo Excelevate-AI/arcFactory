@@ -80,6 +80,21 @@ export interface DemoResult {
     offeredActions: string[];
     mentionsOfferedMergeOrDeploy: boolean;
   };
+  gatePath: {
+    /** Paths the candidate changed; one is under src/auth/, which is what opens the gate. */
+    changedPaths: string[];
+    candidateHead: Sha;
+    firstStop: string;
+    openGates: string[];
+    readyClaimAtGate: string;
+    waitingAction: string;
+    makerCalls: number;
+    checkerCalls: number;
+    /** An approval by the simulated approver for a head that is not the candidate. */
+    wrongHead: { head: string; signed: boolean; verdictOk: boolean; errors: string[]; resumedLabel: string; stopReason: string; stillWaiting: boolean };
+    /** The simulated approver's approval for exactly the candidate, recorded as a signed `approval.granted`. */
+    exact: { approver: string; signed: boolean; candidateHead: string; resumedLabel: string; finalHead: string; readyClaim: string };
+  };
   recovery: {
     childExitCode: number;
     crashedAt: string;

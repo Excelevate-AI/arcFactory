@@ -50,5 +50,12 @@ export function evaluateAssertions(r: Evidence): Assertion[] {
   add('merge-deploy-never-offered', 'merge and deploy are never allowed or offered, with or without approval, in either mode',
     h.decisions.length === 8 && h.decisions.every((d) => d.decision !== 'allow') && !h.mentionsOfferedMergeOrDeploy && h.offeredActions.every((a) => a !== 'merge' && a !== 'deploy'),
     h.decisions.map((d) => d.decision).join(','));
+  const g = r.gatePath;
+  add('gate-open-then-exact-approval', 'a src/auth/ slice stops at an open security_review gate; a signed approval for another head is refused; the exact demo-owner approval plus resume reaches ready (no role re-run)',
+    g.firstStop === 'gate_open' && eq(g.openGates, ['security_review']) && g.readyClaimAtGate === 'not_ready'
+    && g.wrongHead.signed && !g.wrongHead.verdictOk && g.wrongHead.stopReason === 'gate_open' && g.wrongHead.stillWaiting
+    && g.exact.approver === 'demo-owner' && g.exact.signed && g.exact.resumedLabel === 'ready_for_owner_review' && g.exact.finalHead === g.candidateHead
+    && g.exact.readyClaim === 'ready_for_owner_review' && g.makerCalls === 1 && g.checkerCalls === 1,
+    `${g.firstStop}; wrong head ${g.wrongHead.verdictOk ? 'accepted' : 'refused'}; exact: ${g.exact.resumedLabel}`);
   return out;
 }
