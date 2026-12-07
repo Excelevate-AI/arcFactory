@@ -25,6 +25,10 @@ export interface MaterializeOptions {
 }
 
 /** Segments of a repo-relative path, or null when it is empty, absolute, drive-qualified, or contains `.`/`..`/`.git`. */
+/** Longest repo-relative path, and longest single name, a candidate may carry (POSIX PATH_MAX is 4096; NTFS names are 255). */
+const MAX_TREE_PATH = 4000;
+const MAX_COMPONENT = 255;
+
 function cleanSegments(p: string): string[] | null {
   if (p.includes('\0') || p.startsWith('/') || p.startsWith('\\') || /^[A-Za-z]:/.test(p)) return null;
   const segs = p.split('/');
@@ -154,6 +158,8 @@ export async function materializeHead(opts: MaterializeOptions): Promise<Result<
     if (!m) return fail(`unreadable tree entry: ${JSON.stringify(rec)}`);
     const segs = cleanSegments(m[4]!);
     if (!segs) return fail(`candidate tree has an unsafe path: ${JSON.stringify(m[4])}`);
+    // Refused before any file is written: filesystems differ in how they fail on a pathological path (Windows can spin for a very long time).
+    if (m[4]!.length > MAX_TREE_PATH || segs.some((s) => Buffer.byteLength(s) > MAX_COMPONENT)) return fail(`candidate tree has a path too long to write (${m[4]!.length} characters; limit ${MAX_TREE_PATH}, ${MAX_COMPONENT} per name): ${JSON.stringify(m[4]!.slice(0, 80))}...`);
     entries.push({ mode: m[1]!, sha: m[3]!, path: m[4]!, segs });
   }
   const links = new Set(entries.filter((e) => e.mode === '120000').map((e) => e.path));

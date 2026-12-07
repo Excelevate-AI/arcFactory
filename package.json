@@ -7,7 +7,7 @@
   "bin": { "arcfactory": "bin/arcfactory.mjs" },
   "engines": { "node": ">=22.18" },
   "scripts": {
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --test --test-timeout=300000 \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "check": "npm run typecheck && npm test"
   },

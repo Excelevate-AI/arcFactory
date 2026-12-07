@@ -77,7 +77,7 @@ test('HOLDS: a candidate whose tree cannot be written to disk (a path longer tha
   const r = await slice(customMaker((c) => {
     DONE(c);
     const blob = (() => { const { execFileSync } = require_cp(); return execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: c.dir, input: 'x\n' }).toString().trim(); })();
-    const long = `src/feature/${Array.from({ length: process.platform === 'win32' ? 200 : 30 }, () => 'd'.repeat(200)).join('/')}/f.txt`;
+    const long = `src/feature/${Array.from({ length: 30 }, () => 'd'.repeat(200)).join('/')}/f.txt`;
     // On stdin, not argv: a Windows command line is limited to about 32k characters, and this path is longer than that.
     const cp = require_cp();
     cp.execFileSync('git', ['update-index', '--add', '--index-info'], { cwd: c.dir, input: `100644 ${blob}\t${long}\n` });
