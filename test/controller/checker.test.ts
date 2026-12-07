@@ -28,7 +28,8 @@ test('after green checks a fresh read-only checker reviews the exact candidate a
     assert.deepEqual(out.readiness.reasons, []);
 
     const types = p.types('run-1').filter((t) => !t.startsWith('lock.') && t !== 'assumption.recorded');
-    assert.deepEqual(types.slice(8, 16), ['check.receipt', 'role.invoked', 'role.result', 'checker.result', 'slice.label', 'effect.intended', 'packet.generated', 'effect.confirmed']);
+    // effect.* pairs around the check/checker are the pristine export of the candidate head (D1) being made and removed.
+    assert.deepEqual(types.slice(8, 20), ['effect.intended', 'effect.confirmed', 'check.receipt', 'role.invoked', 'role.result', 'checker.result', 'effect.intended', 'effect.confirmed', 'slice.label', 'effect.intended', 'packet.generated', 'effect.confirmed']);
   } finally { p.cleanup(); }
 });
 
@@ -97,5 +98,22 @@ test('failing checks skip the checker and are never ready; a flagged guard stays
     assert.match(out.readiness.reasons.join('\n'), /Tests, CI or fixtures changed and the change has not been independently reviewed/);
     assert.match(out.readiness.reasons.join('\n'), /Required check "unit" is fail/);
     assert.equal(out.label, 'in_progress');
+  } finally { p.cleanup(); }
+});
+
+test('a checker that rewrites the base repository (tracked file, new branch) blocks the run and never records a verdict as evidence', async () => {
+  const checker = (inv: Parameters<typeof briefOf>[0]) => {
+    const root = git(briefOf(inv)['workspaceDir'], 'rev-parse', '--path-format=absolute', '--git-common-dir').replace(/[\\/]\.git$/, '');
+    writeIn(root, 'README.md', 'rewritten by the checker\n');
+    return resultFor(inv, { contextId: 'chk-1', findings: [] });
+  };
+  const r = roles({ maker: makerWrites(GOOD_FILES), checker });
+  const p = makeProject({ runner: r.runner });
+  try {
+    const out = await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-1' });
+    assert.equal(out.label, 'blocked');
+    assert.match(out.reasons.join(' '), /the checker changed the base repository/);
+    assert.equal(out.checkerResult, null);
+    assert.ok(p.types('run-1').includes('candidate.invalidated'));
   } finally { p.cleanup(); }
 });

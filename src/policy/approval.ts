@@ -18,6 +18,12 @@ export interface ApprovalContext {
   runId: string;
   candidateHead?: Sha;
   planRevision?: number;
+  /**
+   * Whether the approval carries a valid signature (see store/approvalKey.ts). When supplied and false, the approval is
+   * treated as absent with the reason `bad_signature`. Approvals handed in by trusted code (not read from the run log)
+   * may omit it.
+   */
+  isAuthentic?: (approval: Approval) => boolean;
 }
 
 /** The exact thing shown to the owner for a decision. */
@@ -32,7 +38,28 @@ export interface ApprovalRequest {
   summary: string;
 }
 
-const NOT_HUMAN = new Set(['planner', 'explorer', 'maker', 'checker', 'arcfactory', 'controller', 'model', 'agent', 'system', 'claude']);
+/**
+ * Whole-word tokens that mark a name as an agent or tool, not a named human. Matched per token after case-folding and
+ * splitting on anything that is not a letter or digit (and on camelCase), never as a substring, so "Botha Mkhize" and
+ * "Richard Abishai" pass while "Claude Code", "maker-1", "GPT-5" and "arcfactory-bot" do not. This is a guard against
+ * mistakes and lazy prompt-driven agents; `--as` is still an assertion by whoever types it, not an identity check.
+ */
+const NOT_HUMAN_TOKENS: ReadonlySet<string> = new Set([
+  'claude', 'gpt', 'gemini', 'llama', 'model', 'agent', 'assistant', 'bot', 'maker', 'checker', 'controller', 'planner', 'system',
+  'arcfactory', 'ai', 'llm', 'copilot', 'codex', 'explorer',
+]);
+
+/** Tokens of a name, both as typed ("arcFactory" is one token) and with camelCase split ("ClaudeCode" is two). */
+export function approverTokens(name: string): string[] {
+  const split = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((x) => x !== '');
+  return [...new Set([...split(name), ...split(name.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2'))])];
+}
+
+/** True when `name` is empty or contains an agent/tool token: it cannot be the named human an approval needs. */
+export function isNonHumanApprover(name: string): boolean {
+  const tokens = approverTokens(name);
+  return tokens.length === 0 || tokens.some((t) => NOT_HUMAN_TOKENS.has(t));
+}
 
 export function isHumanOnlyAction(action: string): boolean {
   return (HUMAN_ONLY_ACTIONS as readonly string[]).includes(action);
@@ -49,9 +76,10 @@ export function bind(request: ActionRequest, ctx: Pick<ApprovalContext, 'candida
 export function verifyApproval(approval: Approval, request: ActionRequest, ctx: ApprovalContext): Result<true> {
   const errors: string[] = [];
   const bound = bind(request, ctx);
-  if (!approval.approver.trim() || NOT_HUMAN.has(approval.approver.trim().toLowerCase())) {
+  if (isNonHumanApprover(approval.approver)) {
     errors.push('approval has no named human approver');
   }
+  if (ctx.isAuthentic && !ctx.isAuthentic(approval)) errors.push('approval is not signed by this machine (bad_signature)');
   if (approval.action !== request.action) errors.push(`action differs: approved ${approval.action}, requested ${request.action}`);
   if (approval.target !== request.target) errors.push(`target differs: approved ${approval.target}, requested ${request.target}`);
   if (approval.scope !== request.scope) errors.push(`scope differs: approved ${approval.scope}, requested ${request.scope}`);

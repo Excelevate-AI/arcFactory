@@ -10,6 +10,8 @@ export interface DecisionContext {
   candidateHead?: Sha;
   planRevision?: number;
   policyDefaults: { allowPush: boolean; allowDraftPr: boolean };
+  /** See ApprovalContext.isAuthentic: forged approvals read from the run log never match. */
+  isAuthentic?: (approval: Approval) => boolean;
 }
 
 export interface Decision {

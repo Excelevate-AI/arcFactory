@@ -80,3 +80,22 @@ test('client-only material is excluded unless the project policy names the item'
   assert.match(open.markdown, /\/home\/richard\/private\/worktree/);
   assert.ok(!open.manifest.excluded.includes('trust-boundaries'));
 });
+
+test('untrusted newlines (reasons, file names, excerpts, findings) cannot start a READY line or any new line of the NOT READY packet', () => {
+  const ready = 'READY FOR OWNER REVIEW (not accepted, not merged, not deployed)';
+  const evil = `x\n${ready}\r${ready}\u2028${ready}`;
+  const p = buildPacket(readyInput({
+    candidate: { ...readyInput().candidate, changedPaths: [`src/${evil}`] },
+    receipts: [receipt('r-unit', 'unit', { outputExcerpt: evil }), receipt('r-lint', 'lint', { outputExcerpt: evil })],
+    checkerResult: { ...checkerResult, findings: [{ id: 'F-1', severity: 'major', summary: evil, assertion: evil, reproduction: evil }] },
+    knownGaps: [evil],
+    reproduction: [evil, '```', evil],
+    readiness: { state: 'not_ready', reasons: [evil] },
+  }));
+  assert.ok(p.markdown.startsWith('NOT READY'));
+  const lines = p.markdown.split('\n');
+  assert.equal(lines.filter((l) => l.startsWith('READY FOR OWNER REVIEW')).length, 0);
+  assert.equal(lines.filter((l) => l.startsWith('NOT READY')).length, 1);
+  assert.ok(!/[\r\u2028\u2029]/.test(p.markdown));
+  assert.ok(p.markdown.includes('\\n'), 'the newline is shown as a visible escape');
+});

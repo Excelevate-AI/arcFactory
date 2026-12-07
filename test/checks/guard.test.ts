@@ -38,6 +38,22 @@ test('lookalike names are not flagged', () => {
   assert.equal(guardChanges(['src/latest/a.ts', 'src/contest.ts', 'mytest/a.ts'], defs).flagged, false);
 });
 
+test('D5: files a configured check names in its own args, and the manifest and config a script runner reads, are guard paths', () => {
+  const script: CheckDefinition = { id: 'v', kind: 'test', command: process.execPath, args: ['scripts/verify.cjs', '--config=conf/rules.json', '--flag', 'tests/'], timeoutMs: 1, required: true };
+  const g = guardChanges(['scripts/verify.cjs', 'conf/rules.json', 'scripts/other.cjs', 'src/app.ts'], [script]);
+  assert.deepEqual(g.paths, ['scripts/verify.cjs', 'conf/rules.json']);
+  const sub: CheckDefinition = { ...script, cwd: 'pkg', args: ['run.mjs'] };
+  assert.deepEqual(guardChanges(['pkg/run.mjs', 'run.mjs'], [sub]).paths, ['pkg/run.mjs']);
+  const npm: CheckDefinition = { id: 'n', kind: 'test', command: 'npm', args: ['test'], timeoutMs: 1, required: true };
+  assert.deepEqual(guardChanges(['package.json', 'src/package.json', 'jest.config.js', 'tsconfig.build.json', 'src/app.ts'], [npm]).paths, ['package.json', 'jest.config.js', 'tsconfig.build.json']);
+  assert.equal(guardChanges(['scripts/verify.cjs'], []).flagged, false, 'with no configured check there is nothing to derive from');
+});
+
+test('D6: the approved plan (docs/arcfactory) and the recipe (.arcfactory) are guard paths; other docs are not', () => {
+  const g = guardChanges(['docs/arcfactory/map.json', 'docs/arcfactory/proof/p.md', '.arcfactory/project.json', 'docs/readme.md'], defs);
+  assert.deepEqual(g.paths, ['docs/arcfactory/map.json', 'docs/arcfactory/proof/p.md', '.arcfactory/project.json']);
+});
+
 const diff = (body: string) => `diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n${body}\n`;
 
 test('detectWeakenedTests: removed assertions are surfaced', () => {

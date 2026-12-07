@@ -51,7 +51,12 @@ export async function readMap(repoRoot: string): Promise<Result<ProjectMap>> {
  * higher revision, nor a file it cannot read: stale or concurrent writers lose, they do not overwrite.
  * The check-then-rename is not a cross-process lock; V1 has one controlling machine per project.
  */
-export async function writeMap(repoRoot: string, map: ProjectMap): Promise<Result<string>> {
+export interface WriteMapOptions {
+  /** Called when map.json is written but its map.md projection could not be (map.json is the source of truth and is in force). */
+  onWarning?: (warning: string) => void;
+}
+
+export async function writeMap(repoRoot: string, map: ProjectMap, opts: WriteMapOptions = {}): Promise<Result<string>> {
   const valid = validateMap(map);
   if (!valid.ok) return valid;
   const path = jsonPath(repoRoot);
@@ -74,9 +79,23 @@ export async function writeMap(repoRoot: string, map: ProjectMap): Promise<Resul
     }
   }
 
-  await mkdir(mapDir(repoRoot), { recursive: true });
-  await atomicWrite(path, canonicalFile(valid.value));
-  await atomicWrite(mdPath(repoRoot), renderMapMarkdown(valid.value));
+  // Order matters for honesty: render everything first, write map.json (the record that is in force) atomically, and only
+  // then the map.md projection. A map.md failure can no longer be reported as "approval not written".
+  let jsonText: string;
+  let mdText: string;
+  try {
+    jsonText = canonicalFile(valid.value);
+    mdText = renderMapMarkdown(valid.value);
+    await mkdir(mapDir(repoRoot), { recursive: true });
+    await atomicWrite(path, jsonText);
+  } catch (e) {
+    return fail(`map.json not written: ${(e as Error).message}`);
+  }
+  try {
+    await atomicWrite(mdPath(repoRoot), mdText);
+  } catch (e) {
+    opts.onWarning?.(`map.md was not updated (${(e as Error).message}); map.json is written and is the record in force`);
+  }
   return ok(path);
 }
 

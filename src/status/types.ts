@@ -1,4 +1,4 @@
-import type { CheckState, Iso, ProjectMap, ProjectPolicy, RunEvent, SliceLabel } from '../domain/types.ts';
+import type { Approval, CheckState, Iso, ProjectMap, ProjectPolicy, RunEvent, SliceLabel } from '../domain/types.ts';
 
 /** What the caller knows about linked artifacts on disk. Keys: a repo path, `receipt:<receipt id>` or `event:<seq>`. */
 export type SourceTimes = Record<string, { available: boolean; at?: Iso }>;
@@ -10,6 +10,12 @@ export interface StatusInput {
   events: readonly RunEvent[];
   now: Iso;
   sourceTimes?: SourceTimes;
+  /**
+   * Verifies the signature of an approval read from the log (`store.openApprovalVerifier`). When supplied, an approval.granted
+   * without a valid one neither settles a waiting item nor counts, and is reported in `warnings` as bad_signature.
+   * Absent: the events are trusted as they are (library callers and tests); the CLI always supplies it.
+   */
+  signatureCheck?: (approval: Approval, mac: unknown) => boolean;
   /** Result of `evaluateReadiness` for the current slice, when the caller computed it. */
   readiness?: { state: 'ready_for_owner_review' | 'not_ready'; reasons: string[] };
 }

@@ -1,8 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { approveMap, readMap, renderMapMarkdown, reviseMap, validateMap, writeMap } from '../../plan/index.ts';
+import { sanitize } from '../../packet/index.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import { approverProblem } from '../approver.ts';
+import { signerFor } from '../approvals.ts';
 import { confirmAction } from '../confirm.ts';
 import { reportFailure } from '../errors.ts';
 import { newId } from '../ids.ts';
@@ -102,11 +104,22 @@ async function approve(args: string[], io: Io): Promise<number> {
     return refuse(`approval of revision ${map.revision} was not confirmed; nothing was recorded`,
       confirmed === 'no_terminal' ? 'Run it on a terminal and type "yes", or add --yes if you are the approver.' : 'Run the command again and type "yes" when you mean it.');
   }
-  const written = await writeMap(ctx.repoRoot, trial.value);
+  const signer = signerFor(io, ctx, 'plan');
+  if (!signer) return 1;
+  const warnings: string[] = [];
+  const written = await writeMap(ctx.repoRoot, trial.value, { onWarning: (w) => warnings.push(w) });
   if (!written.ok) return reportFailure(io, { error: `approval not written: ${written.errors.join('; ')}`, stage: 'plan', workChanged: 'unknown', next: `Check ${MAP_FILE}, then run "arcfactory plan show".` });
   const store = openStore(io, ctx, 'plan');
-  store?.append({ type: 'plan.approved', runId: `plan-r${map.revision}`, data: { revision: map.revision, approver: who, approvalId: grant.approvalId, at: now } });
+  store?.append({
+    type: 'plan.approved', runId: `plan-r${map.revision}`,
+    data: {
+      revision: map.revision, approver: who, approvalId: grant.approvalId, at: now,
+      // Signed like every other human approval. Evidence only: map.json (in the repo) is what gates a Product plan today.
+      approvalMac: signer.sign({ kind: 'plan.approval', projectId: map.projectId, revision: map.revision, approver: who, approvalId: grant.approvalId, at: now }),
+    },
+  });
   io.stdout.write(`approved: revision ${map.revision} by ${who} at ${now}\n`);
+  for (const w of warnings) io.stderr.write(`warning: ${sanitize(w)}\n`);
   return 0;
 }
 
@@ -133,7 +146,7 @@ async function revise(args: string[], io: Io): Promise<number> {
     io.stdout.write(`no material change; revision stays ${current.revision}\n`);
     return 0;
   }
-  const written = await writeMap(ctx.repoRoot, map);
+  const written = await writeMap(ctx.repoRoot, map, { onWarning: (w) => io.stderr.write(`warning: ${sanitize(w)}\n`) });
   if (!written.ok) return reportFailure(io, { error: `revision not written: ${written.errors.join('; ')}`, stage: 'plan', workChanged: 'no', next: `Check ${MAP_FILE}, then run "arcfactory plan validate".` });
   const lines = [
     `plan revised: revision ${current.revision} -> ${map.revision}`,

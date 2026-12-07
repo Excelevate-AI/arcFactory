@@ -3,17 +3,18 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { exportSlicePacket } from '../../controller/index.ts';
 import type { ControllerDeps, RunOutcome } from '../../controller/index.ts';
 import type { Approval, RunEvent } from '../../domain/types.ts';
+import { realResolvePath, sanitize } from '../../packet/index.ts';
 import type { Manifest } from '../../packet/index.ts';
 import { readMap } from '../../plan/index.ts';
-import { verifyApproval } from '../../policy/index.ts';
+import { openWaiting, verifyApproval } from '../../policy/index.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import { approverProblem } from '../approver.ts';
+import { signerFor, verifiedApprovals } from '../approvals.ts';
 import { confirmAction } from '../confirm.ts';
 import { reportFailure } from '../errors.ts';
 import { newId } from '../ids.ts';
 import type { Io } from '../io.ts';
 import { loadProject, openStore, readEvents } from '../project.ts';
-import { grantedApprovals } from '../runner.ts';
 import { parseExpiry } from './approve.ts';
 import { MAP_FILE } from './plan.ts';
 
@@ -103,6 +104,19 @@ export async function run(args: string[], io: Io): Promise<number> {
       next: ctx.policy.exportDestinations.length > 0 ? `Use one of: ${ctx.policy.exportDestinations.map((d) => shown(ctx.repoRoot, d)).join(', ')}; or add the destination to exportDestinations yourself.` : 'Add the destination to exportDestinations in .arcfactory/project.json yourself; arcFactory never edits that approval.',
     });
   }
+  // An approved root the recipe places inside the repo must still be inside the repo on disk: a maker can plant a symlink or
+  // junction at (or above) it, which would send the packet, after a repo-relative path was shown, to anywhere. (A link below
+  // the root is refused by exportPacket.)
+  const root = ctx.policy.exportDestinations.find((d) => inside(d, destAbs) && inside(ctx.repoRoot, d));
+  if (root !== undefined) {
+    let realRepo = ctx.repoRoot;
+    let realRoot = '';
+    try { realRepo = realResolvePath(ctx.repoRoot); realRoot = realResolvePath(root); } catch { /* unresolvable: refused below */ }
+    if (realRoot === '' || !inside(realRepo, realRoot)) {
+      return refuse(`approved destination ${shown(ctx.repoRoot, root)} resolves outside the repository (${realRoot || 'unresolvable'}): it or a parent is a symbolic link or junction`,
+        'Replace the link with a real directory inside the repository, or list the real directory in exportDestinations yourself; nothing was written.');
+    }
+  }
   const who = p.values.as?.trim();
   const now = io.clock.now().toISOString();
   if (who) {
@@ -116,7 +130,8 @@ export async function run(args: string[], io: Io): Promise<number> {
   const sliceScope = `slice:${staged.sliceId}`;
   const request = { action: 'export_packet', target: destAbs, scope: sliceScope, candidateHead: staged.head, planRevision: mapResult.value.revision };
   const vctx = { now, runId: staged.runId, candidateHead: staged.head, planRevision: mapResult.value.revision };
-  let approval: Approval | undefined = grantedApprovals(events).reverse().find((a) => verifyApproval(a, request, vctx).ok);
+  const ledger = verifiedApprovals(ctx, events, store);
+  let approval: Approval | undefined = [...ledger.approvals].reverse().find((a) => verifyApproval(a, request, vctx).ok);
 
   const deps: ControllerDeps = {
     repoRoot: ctx.repoRoot, stateDir: ctx.stateDir, store, policy: ctx.policy, map: mapResult.value,
@@ -126,15 +141,15 @@ export async function run(args: string[], io: Io): Promise<number> {
   const outcome = { runId: staged.runId, sliceId: staged.sliceId, candidate: { head: staged.head, base: '', sliceId: staged.sliceId, attempt: 0, changedPaths: [], capturedAt: now }, packet: { dir: staged.dir, files: manifest.files.map((f) => f.path) } } as unknown as RunOutcome;
 
   if (!approval && !who) {
-    const waitingId = events.filter((e) => e.type === 'approval.waiting' && e.data['action'] === 'export_packet' && e.data['target'] === destAbs && e.data['candidateHead'] === staged.head)
-      .map((e) => String(e.data['id'])).find((id) => !events.some((x) => (x.type === 'approval.granted' || x.type === 'approval.refused') && x.data['id'] === id));
+    const waitingId = openWaiting(events, ledger).filter((e) => e.type === 'approval.waiting' && e.data['action'] === 'export_packet' && e.data['target'] === destAbs && e.data['candidateHead'] === staged.head)
+      .map((e) => String(e.data['id']))[0];
     let id = waitingId;
     if (!id) {
       const r = await exportSlicePacket(deps, outcome, { destination: destAbs, confirmManifest: () => false });
       if (r.status === 'waiting') id = r.item.id;
       else return refuse(r.status === 'refused' ? r.reasons.join('; ') : 'export was not blocked on an approval', 'Run "arcfactory status".');
     }
-    io.stdout.write(`waiting ${id}: export_packet needs an approval for ${shown(ctx.repoRoot, destAbs)} (candidate ${head7}); nothing was written.\nApprove it with: arcfactory approve ${id} --as "<Name>"   then run this command again.\n`);
+    io.stdout.write(`waiting ${sanitize(id)}: export_packet needs an approval for ${sanitize(shown(ctx.repoRoot, destAbs))} (candidate ${head7}); nothing was written.\nApprove it with: arcfactory approve ${sanitize(id)} --as "<Name>"   then run this command again.\n`);
     return 2;
   }
 
@@ -149,9 +164,11 @@ export async function run(args: string[], io: Io): Promise<number> {
       confirmed === 'no_terminal' ? 'Run it on a terminal and type "yes", or add --yes.' : 'Run the command again and type "yes" when you mean it.');
   }
   if (!approval) {
+    const signer = signerFor(io, ctx, 'export');
+    if (!signer) return 1;
     const made: Approval = { id: newId(io, 'approval'), approver: who!, action: 'export_packet', target: destAbs, scope: sliceScope, candidateHead: staged.head, planRevision: mapResult.value.revision, runId: staged.runId, grantedAt: now, expiresAt: new Date(Date.parse(now) + ttl).toISOString() };
-    const openWaiting = events.find((e) => e.type === 'approval.waiting' && e.data['action'] === 'export_packet' && e.data['target'] === destAbs && e.data['candidateHead'] === staged.head);
-    store.append({ type: 'approval.granted', runId: staged.runId, sliceId: staged.sliceId, data: { id: String(openWaiting?.data['id'] ?? made.id), approvalId: made.id, action: made.action, target: made.target, candidateHead: staged.head, approval: made } });
+    const waitingItem = events.find((e) => e.type === 'approval.waiting' && e.data['action'] === 'export_packet' && e.data['target'] === destAbs && e.data['candidateHead'] === staged.head);
+    store.append({ type: 'approval.granted', runId: staged.runId, sliceId: staged.sliceId, data: { id: String(waitingItem?.data['id'] ?? made.id), approvalId: made.id, action: made.action, target: made.target, candidateHead: staged.head, approval: made, approvalMac: signer.sign(made) } });
     approval = made;
   }
   const r = await exportSlicePacket(deps, outcome, { destination: destAbs, approval, confirmManifest: () => true });
@@ -160,7 +177,7 @@ export async function run(args: string[], io: Io): Promise<number> {
     return 0;
   }
   if (r.status === 'waiting') {
-    io.stdout.write(`waiting ${r.item.id}: ${r.item.reason}\n`);
+    io.stdout.write(`waiting ${sanitize(r.item.id)}: ${sanitize(r.item.reason)}\n`);
     return 2;
   }
   return reportFailure(io, {

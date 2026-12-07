@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { runSlice } from '../../src/controller/index.ts';
 import { baseMap, basePolicy, baseSlice, GOOD_FILES, makeProject, makerWrites, nodeCheck, roles, UNIT_SCRIPT, checkerPasses } from './harness.ts';
 
-test('required checks run in the worktree on the exact candidate and are recorded as receipts', async () => {
+test('required checks run in a pristine export of the exact candidate head and are recorded as receipts', async () => {
   const r = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });
   const p = makeProject({ runner: r.runner });
   try {
@@ -14,7 +14,8 @@ test('required checks run in the worktree on the exact candidate and are recorde
     assert.equal(rc.state, 'pass');
     assert.equal(rc.candidateHead, out.candidate?.head);
     assert.equal(rc.exitCode, 0);
-    assert.ok(rc.environment.cwd.endsWith('run-1-1'));
+    assert.ok(rc.environment.cwd.endsWith('run-1-1-head'), rc.environment.cwd); // not the maker's worktree `run-1-1`
+    assert.equal(rc.materializedHead, out.candidate?.head);
     const events = p.store.readRun('run-1');
     assert.ok(events.ok);
     const logged = events.value.filter((e) => e.type === 'check.receipt');

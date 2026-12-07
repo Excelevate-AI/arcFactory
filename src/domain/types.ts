@@ -116,6 +116,8 @@ export interface CheckReceipt {
   checkId: string;
   definitionDigest: string;   // sha256 of canonical CheckDefinition
   candidateHead: Sha;
+  /** Commands run in a pristine export of exactly this head; a receipt whose value differs from candidateHead is never evidence. */
+  materializedHead?: Sha;
   state: 'pass' | 'fail' | 'blocked';
   cause?: ReceiptCause;
   exitCode: number | null;
@@ -142,6 +144,8 @@ export interface CheckerResult {
   verdict: 'pass' | 'fail' | 'blocked';
   findings: CheckerFinding[];
   blockedReason?: string;
+  /** The guard-review digest the checker echoed back (D7). Present only when the candidate was guard-flagged and the checker acknowledged exactly those flags. */
+  guardReviewDigest?: string;
 }
 
 /** AF-026: an approval is bound to one action, target, scope and exact candidate, and expires. */

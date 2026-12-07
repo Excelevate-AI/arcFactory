@@ -1,8 +1,9 @@
 import { readMap } from '../../plan/index.ts';
-import { HUMAN_REQUIRED_REASON, verifyApproval } from '../../policy/index.ts';
-import type { Approval, RunEvent } from '../../domain/types.ts';
+import { HUMAN_REQUIRED_REASON, openWaiting, verifyApproval } from '../../policy/index.ts';
+import type { Approval } from '../../domain/types.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import { approverProblem } from '../approver.ts';
+import { signerFor, verifiedApprovals } from '../approvals.ts';
 import { confirmAction } from '../confirm.ts';
 import { reportFailure } from '../errors.ts';
 import { newId } from '../ids.ts';
@@ -30,17 +31,6 @@ export function parseExpiry(text: string): number | null {
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
-/** Waiting items not yet answered: a granted or refused event with the same id resolves it. */
-function openWaiting(events: readonly RunEvent[]): RunEvent[] {
-  const resolved = new Set<string>();
-  for (const e of events) {
-    if (e.type === 'approval.granted' || e.type === 'approval.refused') {
-      for (const k of ['id', 'approvalId']) { const v = str(e.data[k]); if (v) resolved.add(v); }
-    }
-  }
-  return events.filter((e) => (e.type === 'approval.waiting' || e.type === 'decision.queued') && str(e.data['id']) && !resolved.has(e.data['id'] as string));
-}
-
 export async function run(args: string[], io: Io): Promise<number> {
   const p = parseOrUsage(args, { as: { type: 'string' }, expires: { type: 'string' }, yes: { type: 'boolean' } }, io, usage, true);
   if (typeof p === 'number') return p;
@@ -62,7 +52,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   if (!store) return 1;
   const log = store.read();
   if (!log.ok) return refuse(log.errors.join('; '), 'Run "arcfactory resume --inspect".');
-  const open = openWaiting(log.value);
+  const open = openWaiting(log.value, verifiedApprovals(ctx, log.value, store));
   const item = open.find((e) => e.data['id'] === waitingId);
   if (!item) {
     const everWaiting = log.value.some((e) => (e.type === 'approval.waiting' || e.type === 'decision.queued') && e.data['id'] === waitingId);
@@ -91,6 +81,8 @@ export async function run(args: string[], io: Io): Promise<number> {
   const valid = verifyApproval(approval, request, { now, runId: item.runId, ...(candidateHead ? { candidateHead } : {}), planRevision: approval.planRevision! });
   if (!valid.ok) return refuse(valid.errors.join('; '), 'Fix the problem above and run the command again.');
 
+  const signer = signerFor(io, ctx, 'approve');
+  if (!signer) return 1;
   const confirmed = await confirmAction(io, [
     `Approve ${action} on ${target}, scope ${scope}${candidateHead ? `, candidate ${candidateHead}` : ''}, plan revision ${approval.planRevision}, run ${item.runId}.`,
     `Approver: ${who}. Valid until ${approval.expiresAt}. It does not authorise anything else: not merge, not deploy.`,
@@ -101,7 +93,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   }
   store.append({
     type: 'approval.granted', runId: item.runId, ...(item.sliceId ? { sliceId: item.sliceId } : {}),
-    data: { id: waitingId, approvalId: approval.id, action, target, ...(candidateHead ? { candidateHead } : {}), approval },
+    data: { id: waitingId, approvalId: approval.id, action, target, ...(candidateHead ? { candidateHead } : {}), approval, approvalMac: signer.sign(approval) },
   });
   io.stdout.write(`approved: ${waitingId} by ${who} until ${approval.expiresAt}\n`);
   return 0;

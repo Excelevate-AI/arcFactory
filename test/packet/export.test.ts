@@ -227,3 +227,64 @@ test('a slice id that is not a plain name cannot steer the output directory', as
     assert.deepEqual(listAll(root), ['out']);
   } finally { done(); }
 });
+
+// ---- D16: an export made under an approval no longer lists that approval as pending ----
+test('exporting under an export_packet approval drops that approval (and its waiting line) from the exported packet, with a matching manifest', async () => {
+  const { root, done } = sandbox();
+  try {
+    const repo = repoWithProject(root, 'repo-a', 'proj-alpha');
+    const dest = path.join(repo, 'docs', 'proof');
+    const other = path.join(repo, 'elsewhere');
+    const head = readyInput().candidate.head;
+    const packet = buildPacket(readyInput({
+      pendingApprovals: [{ action: 'export_packet', target: dest }, { action: 'open_draft_pr', target: 'origin/x' }, { action: 'export_packet', target: other }],
+      knownGaps: [`waiting for owner: Approve export_packet on ${dest}, scope slice:S1, run run-1. Expires with this run.`, 'check lint is optional and was not run'],
+    }));
+    const approval = { id: 'ap-1', approver: 'richard', action: 'export_packet', target: dest, scope: 'slice:S1', candidateHead: head, planRevision: 3, runId: 'run-1', grantedAt: '2026-12-06T10:00:00.000Z', expiresAt: '2026-12-06T11:00:00.000Z' };
+    let shown: Manifest | undefined;
+    const res = await exportPacket(packet, { destination: dest, approvedDestinations: [dest], projectId: 'proj-alpha', approval, confirmManifest: (m) => { shown = m; return true; } });
+    assert.equal(res.ok, true);
+    const out = path.join(dest, 'S1-1234567');
+    const json = JSON.parse(readFileSync(path.join(out, 'proof-packet.json'), 'utf8')) as { pendingApprovals: Array<{ action: string; target: string }>; knownGaps: string[] };
+    assert.deepEqual(json.pendingApprovals, [{ action: 'open_draft_pr', target: 'origin/x' }, { action: 'export_packet', target: other }]);
+    assert.deepEqual(json.knownGaps, ['check lint is optional and was not run']);
+    const md = readFileSync(path.join(out, 'proof-packet.md'), 'utf8');
+    assert.ok(!md.includes(`export_packet | ${dest}`) && md.includes('open_draft_pr'));
+    const written = JSON.parse(readFileSync(path.join(out, 'manifest.json'), 'utf8')) as Manifest;
+    assert.deepEqual(written, shown);
+    for (const f of written.files) assert.equal(sha(readFileSync(path.join(out, f.path), 'utf8')), f.digest);
+  } finally { done(); }
+});
+
+test('an export into a sub-directory of the approved destination also satisfies the pending approval for the destination', async () => {
+  const { root, done } = sandbox();
+  try {
+    const repo = repoWithProject(root, 'repo-a', 'proj-alpha');
+    const dest = path.join(repo, 'docs', 'proof');
+    const sub = path.join(dest, 'team-a');
+    const packet = buildPacket(readyInput({ pendingApprovals: [{ action: 'export_packet', target: dest }] }));
+    const approval = { id: 'ap-1', approver: 'richard', action: 'export_packet', target: sub, scope: 'slice:S1', candidateHead: packet.json.candidate.head, planRevision: 3, runId: 'run-1', grantedAt: '2026-12-06T10:00:00.000Z', expiresAt: '2026-12-06T11:00:00.000Z' };
+    assert.equal((await exportPacket(packet, { destination: sub, approvedDestinations: [dest], projectId: 'proj-alpha', approval, confirmManifest: yes })).ok, true);
+    const json = JSON.parse(readFileSync(path.join(sub, 'S1-1234567', 'proof-packet.json'), 'utf8')) as { pendingApprovals: unknown[] };
+    assert.deepEqual(json.pendingApprovals, []);
+  } finally { done(); }
+});
+
+// ---- D20: an approved destination that is itself a link ----
+test('an approved destination that is a symlink to somewhere else is refused and nothing is written', { skip: process.platform === 'win32' }, async () => {
+  const { root, done } = sandbox();
+  try {
+    const repo = repoWithProject(root, 'repo-a', 'proj-alpha');
+    const outside = path.join(root, 'outside');
+    mkdirSync(outside);
+    mkdirSync(path.join(repo, 'docs'), { recursive: true });
+    const dest = path.join(repo, 'docs', 'proof');
+    symlinkSync(outside, dest);
+    const res = await exportPacket(buildPacket(readyInput()), { destination: dest, approvedDestinations: [dest], projectId: 'proj-alpha', confirmManifest: yes });
+    assert.equal(res.ok, false);
+    if (!res.ok) assert.match(res.errors.join(' '), /symbolic link or junction/);
+    assert.deepEqual(readdirSync(outside), []);
+  } finally { done(); }
+});
+
+import { sha256Hex as sha } from '../../src/domain/digest.ts';

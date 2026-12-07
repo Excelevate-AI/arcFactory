@@ -59,7 +59,8 @@ function checkStateFor(id: string, head: Sha | null, input: ReadinessInput): Che
   const mine = input.receipts.filter((r) => r.checkId === id);
   if (head === null) return mine.length > 0 ? 'stale' : 'planned';
   const digest = digestOf(def);
-  const current = mine.filter((r) => r.candidateHead === head && r.definitionDigest === digest);
+  // A receipt that says it ran on a materialization of a different head is never evidence for this one (D1).
+  const current = mine.filter((r) => r.candidateHead === head && r.definitionDigest === digest && (r.materializedHead === undefined || r.materializedHead === r.candidateHead));
   // Latest by start time; on a tie the non-pass receipt wins so a pass can never mask a failure.
   const at = (r: CheckReceipt) => { const t = Date.parse(r.startedAt); return Number.isNaN(t) ? -Infinity : t; };
   const latest = current.reduce<CheckReceipt | undefined>((best, r) => {

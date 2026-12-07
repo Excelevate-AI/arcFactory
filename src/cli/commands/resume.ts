@@ -1,4 +1,5 @@
 import type { ControllerDeps } from '../../controller/index.ts';
+import { sanitize as t } from '../../packet/index.ts';
 import { readMap } from '../../plan/index.ts';
 import type { Blocker, InspectReport, ResumeOutcome } from '../../recovery/index.ts';
 import { parseOrUsage } from '../args.ts';
@@ -22,11 +23,11 @@ export const usage = [
 function describeReport(r: InspectReport | ResumeOutcome): string {
   // The recovery report keeps state "resumable" beside a blocker; the owner must read it as blocked.
   const state = r.blockers.length > 0 ? 'blocked' : r.state;
-  const out = [`RUN: ${r.runId === '' ? 'none' : r.runId} (${state})`];
-  for (const e of r.reconciled) out.push(`reconciled: ${e.kind} ${e.target}: ${e.action} (${e.detail})`);
-  for (const b of r.blockers) out.push(`blocked: ${b.what}`, `  next: ${b.instruction}`);
+  const out = [`RUN: ${r.runId === '' ? 'none' : t(r.runId)} (${state})`];
+  for (const e of r.reconciled) out.push(`reconciled: ${t(e.kind)} ${t(e.target)}: ${t(e.action)} (${t(e.detail)})`);
+  for (const b of r.blockers) out.push(`blocked: ${t(b.what)}`, `  next: ${t(b.instruction)}`);
   if (r.candidate) out.push(`Candidate: ${r.candidate.head.slice(0, 7)} (${r.candidate.preserved ? 'preserved' : 'not preserved'}${r.candidate.invalidated ? ', invalidated' : ''})`);
-  if (r.state !== 'resumed') out.push(`Next: ${r.blockers[0]?.instruction ?? r.safeNextAction}`);
+  if (r.state !== 'resumed') out.push(`Next: ${t(r.blockers[0]?.instruction ?? r.safeNextAction)}`);
   return `${out.join('\n')}\n`;
 }
 

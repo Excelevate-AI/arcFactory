@@ -1,6 +1,7 @@
 import { digestOf } from '../domain/digest.ts';
 import type { CheckDefinition, Iso, RunEvent, Slice, SliceLabel } from '../domain/types.ts';
-import { redact } from '../packet/index.ts';
+import { sanitize } from '../packet/index.ts';
+import { openWaiting, readApprovalLedger } from '../policy/index.ts';
 import type { StatusInput, StatusModel } from './types.ts';
 
 export const MAP_FILE = 'docs/arcfactory/map.json';
@@ -11,7 +12,7 @@ export const COMMANDS = {
 
 type Data = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
-const clean = (s: string): string => redact(s).text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim();
+const clean = (s: string): string => sanitize(s).trim();
 const short = (sha: string): string => sha.slice(0, 7);
 const at = (e: RunEvent): string => `event ${e.seq}`;
 
@@ -123,18 +124,12 @@ export function projectStatus(input: StatusInput): StatusModel {
   })();
 
   // ---- 5. waiting decisions
-  const resolvedIds = new Set<string>();
-  for (const e of events) {
-    const d = e.data as Data;
-    if (e.type === 'approval.granted' || e.type === 'approval.refused') for (const k of ['id', 'approvalId']) { const v = str(d[k]); if (v) resolvedIds.add(v); }
-    const r = str(d['resolves']);
-    if (r) resolvedIds.add(r);
-  }
+  const ledger = readApprovalLedger(events, input.signatureCheck);
+  for (const f of ledger.forged) warnings.push(`event ${f.seq} approval.granted ignored: bad_signature (not signed by this machine; it settles nothing and is not an approval)`);
   const waiting: StatusModel['waiting'] = [];
-  for (const e of events) {
+  for (const e of openWaiting(events, ledger)) {
     const d = e.data as Data;
-    const id = str(d['id']);
-    if (!id || resolvedIds.has(id)) continue;
+    const id = str(d['id'])!;
     const owner = str(d['owner']) ?? currentSlice?.owner ?? approval?.approver ?? 'owner';
     if (e.type === 'decision.queued') waiting.push({ id, kind: 'decision', text: clean(str(d['question']) ?? str(d['summary']) ?? id), owner: clean(owner), source: at(e) });
     if (e.type === 'approval.waiting') waiting.push({ id, kind: 'approval', text: clean(`approve ${str(d['action']) ?? 'action'} on ${str(d['target']) ?? 'target'}`), owner: clean(owner), source: at(e) });

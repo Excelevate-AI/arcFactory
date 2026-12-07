@@ -10,6 +10,8 @@ import type { SpawnContext } from './spawn.ts';
 export interface RunOptions {
   cwd: string;
   candidateHead: Sha;
+  /** The head the working directory was materialized from. Recorded on the receipt so it cannot be read as evidence for another head. */
+  materializedHead?: Sha;
   clock: Clock;
   runId: string;
   env?: Record<string, string>;
@@ -76,6 +78,7 @@ export async function runCheck(def: CheckDefinition, o: RunOptions): Promise<Che
       outputExcerpt: redactSecrets(output).slice(-EXCERPT_LIMIT),
     };
     if (cause) receipt.cause = cause;
+    if (o.materializedHead !== undefined) receipt.materializedHead = o.materializedHead;
     return receipt;
   };
 

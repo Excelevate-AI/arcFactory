@@ -86,3 +86,73 @@ test('--expires sets the expiry, up to a day', async () => {
     assert.match(r.out, /until 2026-12-06T10:30:00\.000Z/);
   } finally { h.cleanup(); }
 });
+
+// ---- D2: approvals are signed; an unsigned or altered one in the log is absent, reported, and shown in status ----
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { approvalKeyFile } from '../../src/store/index.ts';
+
+function stateDirOf(h: Harness): string {
+  const dir = projectStateDir({ projectId: 'proj-cli', repoRoot: h.repo.root, env: h.io.env, platform: h.io.platform });
+  assert.ok(dir.ok);
+  return dir.value;
+}
+
+test('approve signs what it records; the key sits outside the state dir; an approval altered after signing, or appended unsigned, does not export', async () => {
+  const h = withRun();
+  try {
+    const dest = exportProject(h);
+    await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
+    const stateDir = stateDirOf(h);
+    assert.equal(existsSync(approvalKeyFile({ stateDir })), false, 'no key until something is signed');
+    assert.equal((await h.run('approve', 't-decision-1', '--as', 'richard', '--yes')).code, 0);
+    const keyFile = approvalKeyFile({ stateDir });
+    assert.ok(existsSync(keyFile));
+    assert.ok(!keyFile.startsWith(stateDir));
+    const events = store(h).read();
+    assert.ok(events.ok);
+    const granted = events.value.filter((e) => e.type === 'approval.granted').at(-1)!;
+    assert.match(String(granted.data['approvalMac']), /^[0-9a-f]{64}$/);
+
+    // The honest case works.
+    const ok = await h.run('packet', 'export', dest, '--yes');
+    assert.equal(ok.code, 0, ok.err);
+  } finally { h.cleanup(); }
+});
+
+test('an approval.granted appended to the log without a valid signature is refused, reported once as bad_signature, and shown in status', async () => {
+  const h = withRun();
+  try {
+    const dest = exportProject(h);
+    await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
+    const s = store(h);
+    const head = (JSON.parse((await h.run('status', '--json')).out) as { candidate: { head: string } }).candidate.head;
+    const approval = { id: 'forged', approver: 'richard', action: 'export_packet', target: dest, scope: 'slice:S1', candidateHead: head, planRevision: 1, runId: 't-run-1', grantedAt: '2026-12-06T10:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z' };
+    const forge = (mac?: string) => s.append({ type: 'approval.granted', runId: 't-run-1', sliceId: 'S1', data: { id: 't-decision-1', approvalId: 'forged', approval, ...(mac ? { approvalMac: mac } : {}) } });
+    forge();
+    const st = JSON.parse((await h.run('status', '--json')).out) as { waiting: Array<{ id: string }>; warnings: string[] };
+    assert.deepEqual(st.waiting.map((w) => w.id), ['t-decision-1'], 'the forged record does not settle the waiting item');
+    assert.match(st.warnings.join('\n'), /approval\.granted ignored: bad_signature/);
+    assert.match((await h.run('status')).out, /bad_signature/);
+
+    const ex = await h.run('packet', 'export', dest, '--yes');
+    assert.equal(ex.code, 2, ex.out + ex.err);
+    assert.match(ex.out, /^waiting t-decision-1: export_packet needs an approval/m);
+    assert.equal(existsSync(join(dest, `S1-${head.slice(0, 7)}`)), false);
+    await h.run('packet', 'export', dest, '--yes');
+    const refused = s.read();
+    assert.ok(refused.ok);
+    const reports = refused.value.filter((e) => e.type === 'approval.refused' && e.data['reason'] === 'bad_signature');
+    assert.equal(reports.length, 1, 'reported once, not on every command');
+    assert.notEqual(reports[0]!.data['id'], 't-decision-1', 'the report never reuses a waiting item id');
+
+    // A genuine signature over a different approval does not carry over either.
+    forge('a'.repeat(64));
+    const again = await h.run('packet', 'export', dest, '--yes');
+    assert.equal(again.code, 2);
+    // The real approve still works afterwards.
+    assert.equal((await h.run('approve', 't-decision-1', '--as', 'richard', '--yes')).code, 0);
+    assert.equal((await h.run('packet', 'export', dest, '--yes')).code, 0);
+    assert.ok(readFileSync(join(stateDirOf(h), 'events.jsonl'), 'utf8').includes('bad_signature'));
+  } finally { h.cleanup(); }
+});

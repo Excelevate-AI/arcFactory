@@ -5,6 +5,10 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { type Result, ok, fail } from '../domain/result.ts';
 import { digestOf, sha256Hex } from '../domain/digest.ts';
 import type { Candidate, Clock, Sha } from '../domain/types.ts';
+import { symlinkEscapes } from './materialize.ts';
+
+export { materializeHead, removeMaterialized, symlinkEscapes, treeDigest, verifyMaterialized } from './materialize.ts';
+export type { Materialized, MaterializeOptions } from './materialize.ts';
 
 export interface Workspace {
   repoRoot: string;
@@ -56,7 +60,7 @@ function realResolve(p: string): string {
 }
 
 /** True when `inner` equals or is below `outer`. */
-function isInside(outer: string, inner: string): boolean {
+export function isInside(outer: string, inner: string): boolean {
   const rel = relative(realResolve(outer), realResolve(inner));
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
@@ -93,7 +97,7 @@ export async function createWorkspace(opts: CreateWorkspaceOptions): Promise<Res
  * refs in the shared repository). This is defense in depth, not a sandbox: a maker that rewrites its own
  * git config can undo it; real containment is the role permission layer.
  */
-async function restrictWorktree(ws: Workspace): Promise<Result<true>> {
+export async function restrictWorktree(ws: Workspace): Promise<Result<true>> {
   const ext = await gitRun(ws.repoRoot, ['config', 'extensions.worktreeConfig', 'true']);
   if (ext.code !== 0) return fail(`could not enable per-worktree config: ${ext.stderr.trim()}`);
   const gd = await gitRun(ws.dir, ['rev-parse', '--absolute-git-dir']);
@@ -206,7 +210,30 @@ export async function captureCandidate(ws: Workspace, opts: CaptureOptions): Pro
   if (diff.code !== 0) return fail(`git diff failed: ${diff.stderr.trim()}`);
   const changedPaths = diff.stdout.split('\0').filter(Boolean).map((p) => p.replaceAll('\\', '/')).sort();
   if (changedPaths.length === 0) return fail('no_changes');
+  const links = await escapingSymlinks(ws.dir, ws.base, head);
+  if (links.length > 0) return fail(`symlink(s) point outside the repository: ${links.join(', ')}`);
   return ok({ sliceId: opts.sliceId, attempt: opts.attempt, base: ws.base, head, changedPaths, capturedAt: at });
+}
+
+/**
+ * Changed entries of git mode 120000 whose target is absolute or climbs out of the repository (D18). Scope checking is on path
+ * names; a link inside an allowed directory could otherwise let a check or a reviewer read, or a later export write, elsewhere.
+ * Relative links that stay inside the repository are fine. Returns `path -> target` descriptions.
+ */
+async function escapingSymlinks(dir: string, base: Sha, head: Sha): Promise<string[]> {
+  const raw = await gitRun(dir, ['diff', '--raw', '-z', '--no-renames', '--no-abbrev', base, head]);
+  if (raw.code !== 0) return [`diff could not be read: ${raw.stderr.trim()}`];
+  const parts = raw.stdout.split('\0');
+  const out: string[] = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const m = /^:(\d{6}) (\d{6}) [0-9a-f]{40} ([0-9a-f]{40}) (\w)/.exec(parts[i]!);
+    const path = parts[i + 1]!;
+    if (!m || m[2] !== '120000') continue;
+    const blob = await gitRun(dir, ['cat-file', 'blob', m[3]!]);
+    const target = blob.stdout;
+    if (blob.code !== 0 || symlinkEscapes(path, target)) out.push(`${path.replaceAll('\\', '/')} -> ${blob.code === 0 ? target : 'unreadable'}`);
+  }
+  return out;
 }
 
 /** True only while the worktree is still exactly this candidate: same HEAD and nothing uncommitted. */

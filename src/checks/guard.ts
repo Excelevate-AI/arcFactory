@@ -1,4 +1,5 @@
 import type { CheckDefinition } from '../domain/types.ts';
+import { digestOf } from '../domain/digest.ts';
 
 export interface GuardResult {
   flagged: boolean;
@@ -38,8 +39,52 @@ function matchesGuardPath(path: string, pattern: string): boolean {
   return path === pat || path.startsWith(dir);
 }
 
+/** Package-manager style launchers: the scripts they run live in package.json. */
+const SCRIPT_RUNNERS = new Set(['npm', 'npx', 'pnpm', 'yarn', 'bun', 'make', 'just', 'cargo', 'gradle', 'mvn', 'dotnet', 'go', 'tox', 'nox']);
+
+function commandName(command: string): string {
+  const base = normalise(command).split('/').pop() ?? command;
+  return base.replace(/\.(?:cmd|bat|exe)$/i, '').toLowerCase();
+}
+
+/**
+ * D5: repo paths a configured check itself names. An argument (or the value of `--flag=value`) that is a relative path is
+ * a guard path whether it is a file (`scripts/check.mjs`) or a directory (`--test test/`); an argument that is not a path
+ * can never equal a changed path, so no filesystem probe is needed. The check's own `cwd` prefixes them.
+ */
+function commandPaths(def: CheckDefinition): string[] {
+  const cwd = def.cwd ? normalise(def.cwd).replace(/\/+$/, '') : '';
+  const out: string[] = [];
+  for (const arg of def.args) {
+    for (const v of [arg, arg.startsWith('-') && arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : '']) {
+      if (v === '' || v.startsWith('-') || v.includes('\0') || v.startsWith('/') || /^[A-Za-z]:/.test(v) || /^[a-z][a-z0-9+.-]*:\/\//i.test(v)) continue;
+      const n = normalise(v).replace(/\/+$/, '');
+      if (n === '' || n === '.' || n.split('/').includes('..')) continue;
+      out.push(cwd ? `${cwd}/${n}` : n);
+    }
+  }
+  return out;
+}
+
+/** The files a check's command reads its verdict from, derived from the configured definition (never from the maker). */
+export function derivedGuardPaths(def: CheckDefinition): { exact: string[]; manifest: string | null } {
+  const cwd = def.cwd ? normalise(def.cwd).replace(/\/+$/, '') : '';
+  return {
+    exact: commandPaths(def),
+    manifest: SCRIPT_RUNNERS.has(commandName(def.command)) ? (cwd ? `${cwd}/package.json` : 'package.json') : null,
+  };
+}
+
+/** Runner and tool configuration a check reads: `*.config.*`, tsconfig*.json, eslintrc and the like. */
+function isConfigFile(path: string): boolean {
+  const name = path.split('/').pop() ?? '';
+  return /\.config\.[^/]+$/.test(name) || /^tsconfig(?:\.[^/]+)?\.json$/.test(name) || /^\.(?:eslintrc|prettierrc|babelrc|mocharc|nycrc)(?:\.[^/]+)?$/.test(name);
+}
+
 function isBuiltinGuard(path: string): boolean {
   if (path.startsWith('.github/workflows/')) return true;
+  // The approved plan (map, proof) and the factory's own recipe are records the owner approved; a slice must not rewrite them (D6).
+  if (path.startsWith('docs/arcfactory/') || path.startsWith('.arcfactory/')) return true;
   const segs = path.split('/');
   if (segs.slice(0, -1).some((s) => GUARD_DIRS.has(s))) return true;
   return /\.(test|spec)\.[^/]+$/.test(segs[segs.length - 1] ?? '');
@@ -48,9 +93,13 @@ function isBuiltinGuard(path: string): boolean {
 /** AF-017: which changed paths touch tests, CI, guard files or the factory's own policy. */
 export function guardChanges(changedPaths: readonly string[], defs: readonly CheckDefinition[]): GuardResult {
   const guards = defs.flatMap((d) => d.guardPaths ?? []);
+  const derived = defs.map(derivedGuardPaths);
+  const exact = derived.flatMap((d) => d.exact);
+  const manifests = derived.map((d) => d.manifest).filter((m): m is string => m !== null);
   const paths = changedPaths.filter((raw) => {
     const p = normalise(raw);
-    return isBuiltinGuard(p) || guards.some((g) => matchesGuardPath(p, g));
+    return isBuiltinGuard(p) || guards.some((g) => matchesGuardPath(p, g))
+      || exact.some((e) => p === e || p.startsWith(`${e}/`)) || manifests.includes(p) || (defs.length > 0 && isConfigFile(p));
   });
   return { flagged: paths.length > 0, paths, requiresIndependentReview: true };
 }
@@ -99,4 +148,13 @@ export function detectWeakenedTests(diffText: string): string[] {
     if (before !== undefined && a.value < before) findings.push(`lowered threshold ${a.key}: ${before} -> ${a.value}`);
   }
   return findings;
+}
+
+/**
+ * D7: what a checker must acknowledge for a flagged candidate. The controller puts the flagged paths and weakened-test findings
+ * in the checker's brief with this digest; the checker echoes it as an artifact of kind `guard-review`. A checker that merely ran
+ * has not reviewed the flag.
+ */
+export function guardReviewDigest(guard: { paths: readonly string[]; weakened: readonly string[] }): string {
+  return digestOf({ paths: [...guard.paths].map(normalise).sort(), weakened: [...guard.weakened].sort() });
 }

@@ -124,3 +124,16 @@ test('plan commands make no model or network call', async () => {
     assert.deepEqual(h.calls, { runnerFactory: 0, runnerRun: 0, fetch: 0 });
   } finally { h.cleanup(); }
 });
+
+test('plan approve succeeds and warns when only map.md cannot be updated: the approval is in map.json', async () => {
+  const h = makeHarness();
+  try {
+    project(h, mapObject({ size: 'product', trustBoundaries: ['not_applicable: synthetic'] }));
+    h.write('docs/arcfactory/map.md/keep', 'x');
+    const r = await h.run('plan', 'approve', '--as', 'richard', '--yes');
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /\napproved: revision 1 by richard/);
+    assert.match(r.err, /^warning: map\.md was not updated/m);
+    assert.equal(mapOnDisk(h).approval?.approver, 'richard');
+  } finally { h.cleanup(); }
+});

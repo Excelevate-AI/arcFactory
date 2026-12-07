@@ -4,7 +4,7 @@ import { sha256Hex } from '../domain/digest.ts';
 import { fail, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { Approval } from '../domain/types.ts';
-import { renderJson } from './render.ts';
+import { renderJson, renderMarkdown } from './render.ts';
 import type { Manifest, Packet } from './types.ts';
 
 export interface ExportOptions {
@@ -36,6 +36,21 @@ function realResolve(p: string): string {
   return path.join(realpathSync(current), ...tail);
 }
 
+/** Exposed so a caller can check, before asking anyone, that a repo-relative destination still resolves inside the repo. */
+export const realResolvePath = realResolve;
+
+const sameLocation = (a: string, b: string): boolean => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+/**
+ * True when the approved destination is itself reached through a symlink or junction: its real path differs from the real
+ * path of its parent plus its own name. Such a destination can silently move "inside the repo" to anywhere on disk, and the
+ * comparison "real destination inside real approved root" cannot see it (both sides move together). It is refused outright.
+ */
+function isLinkedRoot(approved: string): boolean {
+  const abs = path.resolve(approved);
+  return !sameLocation(realResolve(abs), path.join(realResolve(path.dirname(abs)), path.basename(abs)));
+}
+
 function isInside(base: string, target: string): boolean {
   const rel = path.relative(base, target);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
@@ -64,8 +79,36 @@ function existingAncestor(p: string): string {
   return current;
 }
 
-export async function exportPacket(packet: Packet, opts: ExportOptions): Promise<Result<ExportResult>> {
-  const { json, manifest } = packet;
+/**
+ * The packet is built at the end of the run, while the export approval is still outstanding, so it lists that approval as
+ * pending. Exporting under a verified approval satisfies it: drop the pending entry (and its known-gap line) for exactly the
+ * destination being exported to, re-render both files and re-digest the manifest. Anything else still pending stays.
+ */
+function settleExportApproval(packet: Packet, destinations: string[]): Packet {
+  const covers = (target: string) => destinations.some((d) => d === path.resolve(target) || isInside(path.resolve(target), d) || (() => {
+    try { const t = realResolve(target); return d === t || isInside(t, d); } catch { return false; }
+  })());
+  const json = {
+    ...packet.json,
+    pendingApprovals: packet.json.pendingApprovals.filter((a) => !(a.action === 'export_packet' && covers(a.target))),
+    knownGaps: packet.json.knownGaps.filter((g) => {
+      const m = /^waiting for owner: Approve export_packet on (.+?), scope /.exec(g);
+      return !(m && covers(m[1]!));
+    }),
+  };
+  if (json.pendingApprovals.length === packet.json.pendingApprovals.length && json.knownGaps.length === packet.json.knownGaps.length) return packet;
+  const markdown = renderMarkdown(json);
+  const redactions = json.redactions.reduce((n, r) => n + r.count, 0);
+  const file = (name: string, text: string) => ({ path: name, digest: sha256Hex(text), bytes: Buffer.byteLength(text, 'utf8'), redactions });
+  const manifest: Manifest = {
+    ...packet.manifest,
+    files: [file('proof-packet.md', markdown), file('proof-packet.json', renderJson(json))],
+  };
+  return { markdown, json, manifest };
+}
+
+export async function exportPacket(staged: Packet, opts: ExportOptions): Promise<Result<ExportResult>> {
+  const { json, manifest } = staged;
   if (json.projectId !== opts.projectId) {
     return fail(`packet is for project ${json.projectId}, export was requested for project ${opts.projectId}`);
   }
@@ -73,11 +116,12 @@ export async function exportPacket(packet: Packet, opts: ExportOptions): Promise
   const head7 = json.candidate.head.slice(0, 7);
   if (!/^[0-9a-f]{7}$/i.test(head7)) return fail('candidate head is not a git revision; nothing written');
 
-  const bodies: Record<string, string> = {
-    'proof-packet.md': packet.markdown,
-    'proof-packet.json': renderJson(json),
-    'manifest.json': JSON.stringify(manifest, null, 2) + '\n',
-  };
+  const bodiesOf = (p: Packet): Record<string, string> => ({
+    'proof-packet.md': p.markdown,
+    'proof-packet.json': renderJson(p.json),
+    'manifest.json': JSON.stringify(p.manifest, null, 2) + '\n',
+  });
+  let bodies = bodiesOf(staged);
   for (const f of manifest.files) {
     const body = bodies[f.path];
     if (body === undefined || sha256Hex(body) !== f.digest || Buffer.byteLength(body, 'utf8') !== f.bytes) {
@@ -88,12 +132,16 @@ export async function exportPacket(packet: Packet, opts: ExportOptions): Promise
 
   let bases: string[];
   let outDir: string;
+  const linked = opts.approvedDestinations.filter((d) => { try { return isLinkedRoot(d); } catch { return false; } });
   try {
-    bases = opts.approvedDestinations.map(realResolve);
+    bases = opts.approvedDestinations.map((d) => (linked.includes(d) ? '' : realResolve(d))).filter((b) => b !== '');
     outDir = realResolve(path.join(path.resolve(opts.destination), `${json.slice.id}-${head7}`));
   } catch (e) { return fail(`cannot resolve destination: ${(e as Error).message}`); }
   const realDest = realResolve(opts.destination);
   const base = bases.find((b) => isInside(b, realDest) && isInside(b, outDir));
+  if (base === undefined && linked.some((d) => isInside(path.resolve(d), path.resolve(opts.destination)))) {
+    return fail(`the approved destination ${opts.destination} is a symbolic link or junction to somewhere else; it must be a real directory. Nothing written`);
+  }
   if (base === undefined) {
     return fail(`destination ${opts.destination} is not inside an approved export destination; nothing written`);
   }
@@ -114,7 +162,10 @@ export async function exportPacket(packet: Packet, opts: ExportOptions): Promise
     if (target !== realDest && target !== outDir) return fail(`approval ${a.id} is for a different destination`);
   }
 
-  if (!(await opts.confirmManifest(manifest, outDir))) return fail('manifest not confirmed; nothing written');
+  // The approval in hand satisfies the export approval the staged packet still lists as pending.
+  const packet = opts.approval ? settleExportApproval(staged, [path.resolve(opts.destination), realDest]) : staged;
+  bodies = bodiesOf(packet);
+  if (!(await opts.confirmManifest(packet.manifest, outDir))) return fail('manifest not confirmed; nothing written');
 
   try {
     mkdirSync(outDir, { recursive: true });

@@ -6,6 +6,7 @@ import type { SourceTimes } from '../../status/index.ts';
 import { POLICY_FILE } from '../../project/index.ts';
 import { parseOrUsage } from '../args.ts';
 import type { Io } from '../io.ts';
+import { signatureCheck } from '../approvals.ts';
 import { EVENT_LOG, hasRunState, loadProject, readEvents } from '../project.ts';
 
 export const usage = 'usage: arcfactory status [--json] [--source]\n\nOne screen: approved outcome, current slice, candidate, checks, waiting decisions, next owner and action, source time.\nReads the project map and the private run log. Makes no model or network call.\n--source also prints where the private run state lives.';
@@ -32,7 +33,7 @@ export async function run(args: string[], io: Io): Promise<number> {
     ...(mapExists ? { [MAP_FILE]: mtime(mapFile) } : {}),
   };
   const model = projectStatus({
-    map: mapResult.ok ? mapResult.value : null, policy: ctx.policy, events, now: io.clock.now().toISOString(), sourceTimes,
+    map: mapResult.ok ? mapResult.value : null, policy: ctx.policy, events, now: io.clock.now().toISOString(), sourceTimes, signatureCheck: signatureCheck(ctx),
   });
   if (p.values.json) { io.stdout.write(statusAsJson(model)); return 0; }
 

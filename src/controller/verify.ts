@@ -3,6 +3,7 @@ import { digestOf } from '../domain/digest.ts';
 import { gitRun } from '../workspace/index.ts';
 import type { Candidate, CheckDefinition, CheckReceipt } from '../domain/types.ts';
 import type { Workspace } from '../workspace/index.ts';
+import type { PristineView } from './pristine.ts';
 import { raceAbort, throwIfAborted } from './cancel.ts';
 import { boundary, emit } from './state.ts';
 import type { RunState } from './state.ts';
@@ -29,8 +30,11 @@ async function ciReceipt(st: RunState, def: CheckDefinition, candidate: Candidat
   return { ...validated.value, definitionDigest: digestOf(def) };
 }
 
-/** Run every required check the slice depends on against the candidate, in the worktree. Never throws. */
-export async function runChecks(st: RunState, attempt: number, ws: Workspace, candidate: Candidate): Promise<CheckReceipt[]> {
+/**
+ * Run every required check the slice depends on against the committed bytes of the candidate head, in a pristine
+ * materialization of it (never the maker's worktree). Returns null when that materialization failed; the run is then blocked.
+ */
+export async function runChecks(st: RunState, attempt: number, view: PristineView, candidate: Candidate): Promise<CheckReceipt[] | null> {
   const receipts: CheckReceipt[] = [];
   for (const def of st.frozen!.checks) {
     if (!def.required) continue;
@@ -39,7 +43,13 @@ export async function runChecks(st: RunState, attempt: number, ws: Workspace, ca
       ? st.receipts.find((r) => r.checkId === def.id && r.candidateHead === candidate.head && r.definitionDigest === digestOf(def))
       : undefined;
     if (recorded) { receipts.push(recorded); continue; } // observed before the crash on this exact head and definition
-    const work = def.kind === 'ci' ? ciReceipt(st, def, candidate) : runCheck(def, { cwd: ws.dir, candidateHead: candidate.head, clock: st.deps.clock, runId: st.runId });
+    let work: Promise<CheckReceipt>;
+    if (def.kind === 'ci') work = ciReceipt(st, def, candidate);
+    else {
+      const cwd = await view.ensure();
+      if (cwd === null) return null;
+      work = runCheck(def, { cwd, candidateHead: candidate.head, materializedHead: view.head, clock: st.deps.clock, runId: st.runId });
+    }
     const receipt = await raceAbort(st, work, `check ${def.id} was running`, `check ${def.id} (its process stops at its ${def.timeoutMs}ms timeout at the latest)`);
     receipts.push(receipt);
     st.receipts.push(receipt);

@@ -55,5 +55,14 @@ export function projectItems(
         });
     } else items.push({ id: `check:${c.id}`, stage: 'project', status: 'ok', message: `${label}: ${found}` });
   }
+  // D1: checks run in a clean export of the committed candidate head, so installed dependencies are not there.
+  const needsDeps = policy.value.checks.filter((c) => c.required && (/^(?:npm|npx|pnpm|yarn|bun)(?:\.cmd|\.exe)?$/i.test(c.command.replaceAll('\\', '/').split('/').pop() ?? '') || c.args.some((a) => a.replaceAll('\\', '/').includes('node_modules'))));
+  if (needsDeps.length > 0) {
+    items.push({
+      id: 'checks-self-contained', stage: 'project', status: 'warn',
+      message: `Required check(s) ${needsDeps.map((c) => `"${c.id}"`).join(', ')} look like they rely on installed dependencies. Checks run in a clean export of the committed candidate head: untracked or git-ignored files (node_modules, build output, .env) are not there.`,
+      repair: 'Make each required check self-contained: install what it needs as the first step of the check (for example a script that runs "npm ci" and then the tests), or commit what it reads.',
+    });
+  }
   return items;
 }

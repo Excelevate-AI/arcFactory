@@ -1,0 +1,42 @@
+import type { Approval, RunEvent } from '../domain/types.ts';
+import { readApprovalLedger } from '../policy/index.ts';
+import type { ApprovalLedger } from '../policy/index.ts';
+import { openApprovalSigner, openApprovalVerifier } from '../store/index.ts';
+import type { ApprovalSigner, RunStore } from '../store/index.ts';
+import { reportFailure } from './errors.ts';
+import type { Io } from './io.ts';
+import type { ProjectCtx } from './project.ts';
+
+/** The signer for this project's approvals; creates the key on first use. Prints the failure and returns null otherwise. */
+export function signerFor(io: Io, ctx: ProjectCtx, stage: string): ApprovalSigner | null {
+  const s = openApprovalSigner({ stateDir: ctx.stateDir });
+  if (s.ok) return s.value;
+  reportFailure(io, { error: s.errors.join('; '), stage, workChanged: 'no', next: 'Fix or move aside the approval key named above, then run the command again; nothing was recorded.' });
+  return null;
+}
+
+/** Signature check for reading approvals back: never creates a key. A key that cannot be read verifies nothing (fail closed). */
+export function signatureCheck(ctx: ProjectCtx): (approval: Approval, mac: unknown) => boolean {
+  const v = openApprovalVerifier({ stateDir: ctx.stateDir });
+  return v.ok ? (a, mac) => v.value.verify(a, mac) : () => false;
+}
+
+/**
+ * The approvals a consumer may act on: only those with a valid signature. Unsigned, mis-signed or malformed ones are treated as
+ * absent and reported once each as an `approval.refused` event with reason `bad_signature` (its id is `forged-<seq>`, never
+ * the id of a waiting item, so a forger cannot use the report to settle anything). `store` may be null for a read-only caller.
+ */
+export function verifiedApprovals(ctx: ProjectCtx, events: readonly RunEvent[], store: RunStore | null): ApprovalLedger {
+  const ledger = readApprovalLedger(events, signatureCheck(ctx));
+  if (store) {
+    const reported = new Set(events.filter((e) => e.type === 'approval.refused' && e.data['reason'] === 'bad_signature').map((e) => e.data['forgedSeq']));
+    for (const f of ledger.forged) {
+      if (reported.has(f.seq)) continue;
+      store.append({
+        type: 'approval.refused', runId: f.runId, ...(f.sliceId ? { sliceId: f.sliceId } : {}),
+        data: { id: `forged-${f.seq}`, reason: 'bad_signature', forgedSeq: f.seq, claims: f.claims, note: 'an approval.granted event without a valid signature was ignored' },
+      });
+    }
+  }
+  return ledger;
+}

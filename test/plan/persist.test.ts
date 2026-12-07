@@ -160,3 +160,17 @@ test('pipes and newlines in cell text cannot break a table row', () => {
   const md = renderMapMarkdown(map);
   assert.ok(md.includes('| AC-1 | a \\| b c | CHK-identity |'));
 });
+
+test('writeMap keeps map.json as the record in force when map.md cannot be written, and says so', async () => {
+  const root = await repo();
+  try {
+    await mkdir(join(root, 'docs', 'arcfactory', 'map.md'), { recursive: true }); // a directory where the file should go
+    const map = privateDocAssistantMap();
+    const warnings: string[] = [];
+    const w = await writeMap(root, map, { onWarning: (x) => warnings.push(x) });
+    assert.equal(w.ok, true);
+    assert.deepEqual(await readMap(root), { ok: true, value: map });
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, /map\.md was not updated/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

@@ -55,11 +55,13 @@ test('a run that is not ready still stages a packet that says why', async () => 
 test('a plan file that changed during the run makes the packet say STALE instead of ready (verifySources)', async () => {
   const map = baseMap();
   const mapFile = join('docs', 'arcfactory', 'map.json');
-  const r = roles({ maker: makerWrites(GOOD_FILES), checker: (inv) => { writeFileSync(join(p.repo.root, mapFile), '{"tampered":true}\n'); return checkerPasses()(inv); } });
+  const r = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });
   const p = makeProject({ runner: r.runner, map });
   try {
     assert.ok((await writeMap(p.repo.root, map)).ok);
-    const out = await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-1' });
+    // Someone else edits the plan after the checker finished. (A checker doing it would now block the run: D11.)
+    const hooks = { boundary: (name: string) => { if (name === 'checker.result') writeFileSync(join(p.repo.root, mapFile), '{"tampered":true}\n'); } };
+    const out = await runSlice(p.deps({ hooks }), { sliceId: 'S1', runId: 'run-1' });
     assert.equal(out.label, 'ready_for_owner_review');
     const json = JSON.parse(readFileSync(join(out.packet!.dir, 'proof-packet.json'), 'utf8'));
     assert.equal(json.status, 'not_ready');

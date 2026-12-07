@@ -90,3 +90,16 @@ test('a non-executable file on PATH does not count, and an optional check never 
   assert.match(item(r, 'check:slow').message, /^Optional check "slow"/);
   assert.equal(r.canAdmitMaker, true);
 });
+
+test('D1: a required check that runs a package manager or reads node_modules gets a self-contained warning that never withholds admission', async (t) => {
+  const sb = sandbox(); t.after(sb.cleanup);
+  sb.write('.arcfactory/project.json', recipeText({ checks: [chk('unit', process.execPath, { args: ['node_modules/vitest/vitest.mjs'] })] }));
+  const r = await run(sb);
+  const w = item(r, 'checks-self-contained');
+  assert.equal(w.status, 'warn');
+  assert.match(w.message, /clean export of the committed candidate head/);
+  assert.equal(w.blocksMaker, undefined);
+  const plain = sandbox(); t.after(plain.cleanup);
+  plain.write('.arcfactory/project.json', recipeText({ checks: [chk('unit', process.execPath, { args: ['scripts/check.mjs'] })] }));
+  assert.equal((await run(plain)).items.some((i) => i.id === 'checks-self-contained'), false);
+});

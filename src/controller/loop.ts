@@ -12,6 +12,7 @@ import type { RunState } from './state.ts';
 import { gateActions, openGatesFor, requestGateApprovals } from './gates.ts';
 import { REASONS } from '../readiness/index.ts';
 import { guardCandidate, runChecks } from './verify.ts';
+import { pristineView } from './pristine.ts';
 
 /** AF-011: the approved inputs frozen at admission must still be what the live inputs say; otherwise the slice is blocked. */
 function scopeIntact(st: RunState): boolean {
@@ -68,9 +69,15 @@ export async function attemptLoop(st: RunState): Promise<void> {
       return;
     }
     await guardCandidate(st, made.ws, made.candidate);
-    const receipts = await runChecks(st, attempt, made.ws, made.candidate);
-    const checkerRecorded = st.input.resume?.attempt === attempt && st.checkerResult?.candidateHead === made.candidate.head;
-    if (receipts.every((r) => r.state === 'pass') && !checkerRecorded && !(await checkerAttempt(st, attempt, made.ws, made.candidate)).ok) return;
+    const view = pristineView(st, attempt, made.candidate);
+    let receipts: CheckReceipt[];
+    try {
+      const ran = await runChecks(st, attempt, view, made.candidate);
+      if (ran === null) return;
+      receipts = ran;
+      const checkerRecorded = st.input.resume?.attempt === attempt && st.checkerResult?.candidateHead === made.candidate.head;
+      if (receipts.every((r) => r.state === 'pass') && !checkerRecorded && !(await checkerAttempt(st, attempt, made.ws, view, made.candidate)).ok) return;
+    } finally { await view.release(); }
     await judge(st, attempt, made.ws, made.candidate);
     if (st.label === 'ready_for_owner_review') { st.stopReason = 'ready'; st.findings = st.checkerResult?.findings ?? []; return; }
     // Everything else holds and only policy gates are open: more repair cannot help; the owner has to approve them.

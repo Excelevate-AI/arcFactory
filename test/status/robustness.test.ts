@@ -22,7 +22,8 @@ test('terminal control sequences in event text never reach the screen', () => {
   l.push('decision.queued', { id: 'd', question: '\u001b[31mDrop the table?\u001b[0m\r\nreally\u0007', owner: 'ri\u001bchard' });
   const text = renderStatus(projectStatus({ map, policy, events: l.events, now: NOW }));
   assert.equal(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(text), false);
-  assert.ok(text.includes('[31mDrop the table? [0m really'), text);
+  // Control characters become visible escapes (one shared sanitizer), not spaces: a line break cannot forge a status line.
+  assert.ok(text.includes('\\x1b[31mDrop the table?\\x1b[0m\\r\\nreally\\x07'), text);
 });
 
 test('credentials in event text are redacted from the screen and the JSON', () => {
@@ -95,4 +96,32 @@ test('very long unbroken text is hard-wrapped to the width', () => {
 test('an empty project still renders all seven headings', () => {
   const text = renderStatus(projectStatus({ map: null, policy, events: [], now: NOW }));
   for (let n = 1; n <= 7; n++) assert.match(text, new RegExp(`^${n}\\. `, 'm'));
+});
+
+// ---- D2 / D15 ----
+const grantedApproval = { id: 'ap-f', approver: 'richard', action: 'export_packet', target: '/repo/out', scope: 'slice:S1', candidateHead: HEAD_A, planRevision: 2, runId: 'run-1', grantedAt: NOW, expiresAt: NOW };
+
+test('an approval.granted that fails the signature check settles nothing, is not counted, and is shown as bad_signature', () => {
+  const l = log();
+  l.push('slice.admitted', {}, { sliceId: 'S2' });
+  l.push('approval.waiting', { id: 'w1', action: 'export_packet', target: '/repo/out', candidateHead: HEAD_A }, { sliceId: 'S2' });
+  l.push('approval.granted', { id: 'w1', approvalId: 'ap-f', approval: grantedApproval, approvalMac: 'f'.repeat(64) }, { sliceId: 'S2' });
+  const trusting = projectStatus({ map, policy, events: l.events, now: NOW });
+  assert.deepEqual(trusting.waiting, [], 'without a verifier the log is trusted as before');
+  const strict = projectStatus({ map, policy, events: l.events, now: NOW, signatureCheck: () => false });
+  assert.deepEqual(strict.waiting.map((w) => w.id), ['w1']);
+  assert.match(strict.warnings.join('\n'), /event 3 approval\.granted ignored: bad_signature/);
+  assert.match(renderStatus(strict), /bad_signature/);
+  const signed = projectStatus({ map, policy, events: l.events, now: NOW, signatureCheck: () => true });
+  assert.deepEqual(signed.waiting, []);
+  assert.equal(signed.warnings.length, 0);
+});
+
+test('an export_packet waiting item is no longer listed once the packet was exported under it, including into a sub-directory', () => {
+  const l = log();
+  l.push('slice.admitted', {}, { sliceId: 'S2' });
+  l.push('approval.waiting', { id: 'w1', action: 'export_packet', target: '/repo/out', candidateHead: HEAD_A }, { sliceId: 'S2' });
+  assert.deepEqual(projectStatus({ map, policy, events: l.events, now: NOW }).waiting.map((w) => w.id), ['w1']);
+  l.push('packet.exported', { directory: '/repo/out/team-a/S2-abcdef1', head: HEAD_A, files: 3 }, { sliceId: 'S2' });
+  assert.deepEqual(projectStatus({ map, policy, events: l.events, now: NOW }).waiting, []);
 });

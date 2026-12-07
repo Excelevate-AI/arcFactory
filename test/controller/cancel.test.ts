@@ -47,11 +47,12 @@ test('cancelling during a check returns promptly and says the check process may 
   const policy = basePolicy({ checks: [nodeCheck('unit', 'setTimeout(() => {}, 1500)', { timeoutMs: 5000 })] });
   const r = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });
   const p = makeProject({ runner: r.runner, policy });
-  setTimeout(() => ac.abort(), 300);
+  // Abort 300ms after the candidate's pristine export exists (the check starts right after), so machine load before that cannot reorder the test.
+  let abortedAt = 0;
+  const hooks = { boundary: (name: string) => { if (name === 'snapshot.created') setTimeout(() => { abortedAt = Date.now(); ac.abort(); }, 300); } };
   try {
-    const started = Date.now();
-    const out = await runSlice(p.deps({ signal: ac.signal }), { sliceId: 'S1', runId: 'run-1' });
-    assert.ok(Date.now() - started < 1400);
+    const out = await runSlice(p.deps({ signal: ac.signal, hooks }), { sliceId: 'S1', runId: 'run-1' });
+    assert.ok(Date.now() - abortedAt < 1100, 'returns long before the 1500ms check ends');
     assert.equal(out.stopReason, 'cancelled');
     assert.deepEqual(out.cancellation?.mightStillBeRunning, ['check unit (its process stops at its 5000ms timeout at the latest)']);
     assert.notEqual(out.candidate, null);

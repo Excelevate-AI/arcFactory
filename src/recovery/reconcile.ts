@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { sha256Hex } from '../domain/digest.ts';
 import { removeWorkspace } from '../workspace/index.ts';
@@ -55,6 +55,20 @@ export async function reconcileEffect(ctx: ReconcileContext, effect: PendingEffe
       apply: async () => {
         if (!done) await removeWorkspace({ repoRoot: ctx.repoRoot, dir: effect.target, base: ctx.base ?? '', branch: null });
         ctx.confirm(key, { reconciled: true, dir: effect.target, observed: 'worktree absent' });
+      },
+    };
+  }
+  if (effect.kind === 'snapshot.create' || effect.kind === 'snapshot.remove') {
+    // A throwaway export of a candidate head that checks ran in. Never reused: whatever is left is deleted, and the run re-exports the head if it still needs it.
+    const left = existsSync(effect.target);
+    return {
+      entry: entry(left ? 'recreate' : 'retry_safe', left
+        ? `${effect.target} is a leftover export of a candidate head; it is deleted and exported again if still needed`
+        : `no export exists at ${effect.target}; nothing to undo`),
+      apply: async () => {
+        await removeWorkspace({ repoRoot: ctx.repoRoot, dir: effect.target, base: '', branch: null });
+        if (existsSync(effect.target)) ctx.markUnknown(key, { reconciled: false, reason: `could not delete ${effect.target}` });
+        else ctx.confirm(key, { reconciled: true, dir: effect.target, observed: 'discarded' });
       },
     };
   }

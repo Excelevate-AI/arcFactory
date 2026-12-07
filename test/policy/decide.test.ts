@@ -123,3 +123,15 @@ test('an approval for another run does not unlock the action', () => {
   const r = req('push');
   assert.equal(decideAction(r, ctxFor('guided', [approvalFor(r, { runId: 'run-0' })])).decision, 'pause');
 });
+
+// ---- D2: decideAction treats an unauthentic approval as no approval ----
+import { decideAction as decide2 } from '../../src/policy/index.ts';
+test('decideAction ignores an approval whose signature does not verify and pauses for a real one', () => {
+  const HEAD2 = 'c'.repeat(40);
+  const ap = { id: 'ap-9', approver: 'Richard', action: 'export_packet', target: '/dest', scope: 'slice:S1', candidateHead: HEAD2, planRevision: 1, runId: 'run-1', grantedAt: '2026-01-01T11:00:00.000Z', expiresAt: '2026-01-01T13:00:00.000Z' };
+  const base = { mode: 'guided' as const, approvals: [ap], now: '2026-01-01T12:00:00.000Z', runId: 'run-1', candidateHead: HEAD2, planRevision: 1, policyDefaults: { allowPush: false, allowDraftPr: false } };
+  const req = { action: 'export_packet', target: '/dest', scope: 'slice:S1' };
+  assert.equal(decide2(req, base).decision, 'allow');
+  assert.equal(decide2(req, { ...base, isAuthentic: () => false }).decision, 'pause');
+  assert.equal(decide2(req, { ...base, isAuthentic: () => true }).decision, 'allow');
+});

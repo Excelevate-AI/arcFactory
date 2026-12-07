@@ -3,9 +3,10 @@ import { buildModel } from './model.ts';
 import { renderJson, renderMarkdown } from './render.ts';
 import type { BuildPacketInput, Manifest, Packet } from './types.ts';
 
-export { redact } from './redact.ts';
-export type { RedactOptions, RedactResult } from './redact.ts';
-export { exportPacket } from './export.ts';
+export { redact, redactInto, REDACTION_RULES } from './redact.ts';
+export type { RedactOptions, RedactResult, RedactionRule, RedactTally } from './redact.ts';
+export { sanitize, escapeControl } from './sanitize.ts';
+export { exportPacket, realResolvePath } from './export.ts';
 export type { ExportOptions, ExportResult } from './export.ts';
 export { fiveLineReport } from './report.ts';
 export type { FiveLineInput } from './report.ts';

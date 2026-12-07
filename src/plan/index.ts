@@ -9,3 +9,4 @@ export type { ApprovalGrant } from './approve.ts';
 export { promoteSpike } from './spike.ts';
 export type { SpikeRecord } from './spike.ts';
 export { readMap, writeMap, renderMapMarkdown } from './persist.ts';
+export type { WriteMapOptions } from './persist.ts';

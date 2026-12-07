@@ -1,14 +1,17 @@
+import { escapeControl } from './sanitize.ts';
 import type { PacketJson } from './types.ts';
 
+// Every value here can carry runner- or maker-chosen text (file names, reasons, excerpts). Control characters become visible
+// escapes, so no value can start a new line of the packet (and forge a READY line); `|` cannot leave its cell.
 const cell = (s: string | number | null) =>
-  String(s ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  escapeControl(String(s ?? '').replace(/\\/g, '\\\\')).replace(/\|/g, '\\|');
 const table = (head: string[], rows: (string | number | null)[][]) => [
   `| ${head.join(' | ')} |`,
   `| ${head.map(() => '---').join(' | ')} |`,
   ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`),
   '',
 ];
-const bullets = (items: string[], none: string) => (items.length ? items.map((i) => `- ${i}`) : [none]).concat('');
+const bullets = (items: string[], none: string) => (items.length ? items.map((i) => `- ${escapeControl(i)}`) : [none]).concat('');
 
 /** Canonical on-disk form of the JSON file; the manifest digest is taken over exactly this text. */
 export const renderJson = (j: PacketJson): string => JSON.stringify(j, null, 2) + '\n';
@@ -19,7 +22,7 @@ export function renderMarkdown(j: PacketJson): string {
   if (j.simulated) {
     L.push('SIMULATED DEMO DATA: every record in this packet comes from a labelled synthetic fixture, not from a real project run.', '');
   }
-  L.push(`# Proof packet: ${j.slice.id} at ${head7}`, '');
+  L.push(`# Proof packet: ${escapeControl(j.slice.id)} at ${head7}`, '');
 
   L.push('## Status', '');
   L.push(...bullets(j.reasons, 'All gates reported by the controller hold. This is not acceptance, a merge or a deployment.'));
@@ -79,7 +82,7 @@ export function renderMarkdown(j: PacketJson): string {
     : ['None.', '']));
 
   L.push('## Reproduction commands', '');
-  L.push('```', ...j.reproduction, '```', '');
+  L.push('```', ...j.reproduction.map((l) => escapeControl(l).replace(/^```/, ' ```')), '```', '');
 
   L.push('## Sources', '');
   L.push(...table(['Kind', 'Reference', 'Digest', 'Checked at', 'State'],

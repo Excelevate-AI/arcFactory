@@ -83,3 +83,30 @@ test('makeApprovalRequest shows the owner the exact action, target, scope, candi
 test('makeApprovalRequest marks human-only actions', () => {
   assert.equal(makeApprovalRequest({ ...request, action: 'merge' }, ctx).humanOnly, true);
 });
+
+// ---- D12: agent-like names are refused; human names are not (token match, not substring) ----
+import { isNonHumanApprover } from '../../src/policy/index.ts';
+
+for (const name of ['Claude Code', 'claude-code', 'maker-1', 'the checker', 'GPT-5', 'assistant', 'arcfactory-bot', 'ClaudeCode', 'Gemini_2', 'copilot', 'Codex CLI', 'my.llm', 'Planner', '  ', '---']) {
+  test(`approver "${name}" is not a named human`, () => {
+    assert.equal(isNonHumanApprover(name), true);
+    const r = verifyApproval({ ...approval, approver: name }, request, ctx);
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.match(r.errors.join(' '), /no named human approver/);
+  });
+}
+
+for (const name of ['Richard Abishai', 'Botha Mkhize', 'Richard', 'Amy Modell', 'Sam Aiello', 'Agnes Makerere', 'Lara Systemer', 'Priya N.']) {
+  test(`approver "${name}" is a plausible human and passes`, () => {
+    assert.equal(isNonHumanApprover(name), false);
+    assert.equal(verifyApproval({ ...approval, approver: name }, request, ctx).ok, true);
+  });
+}
+
+// ---- D2: signature hook ----
+test('an approval whose signature does not check is treated as absent with reason bad_signature', () => {
+  const bad = verifyApproval(approval, request, { ...ctx, isAuthentic: () => false });
+  assert.equal(bad.ok, false);
+  if (!bad.ok) assert.match(bad.errors.join(' '), /bad_signature/);
+  assert.equal(verifyApproval(approval, request, { ...ctx, isAuthentic: (a) => a.id === 'ap-1' }).ok, true);
+});
