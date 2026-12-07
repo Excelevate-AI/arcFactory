@@ -70,3 +70,24 @@ test('source times of available artifacts are reported', () => {
   assert.deepEqual(m.sourceTime.sources, [{ source: MAP_PATH, available: true, at: '2026-12-05T08:00:00.000Z' }]);
   assert.match(renderStatus(m), /docs\/arcfactory\/map\.json: available, modified 2026-12-05T08:00:00\.000Z/);
 });
+
+test('an unknown-outcome effect needs the owner: the action is the exact reconcile instruction, not "run resume" again', () => {
+  const l = passing();
+  const instruction = 'Verify on the provider whether a pull request for origin/feat-x exists. If it does, run "arcfactory resume" again with a provider probe that can read it back; if it does not, nothing was opened.';
+  l.push('effect.intended', { kind: 'pr.open', target: 'origin/feat-x' }, { sliceId: 'S2', idempotencyKey: 'k-9' });
+  l.push('effect.unknown', { reconciled: false, reason: 'no provider readback available', instruction }, { sliceId: 'S2', idempotencyKey: 'k-9' });
+  const m = projectStatus({ map, policy, events: l.events, now: NOW, readiness: ready });
+  assert.equal(m.next.owner, 'richard');
+  assert.equal(m.next.action, `Reconcile pr.open on origin/feat-x by hand (effect key k-9): ${instruction}`);
+  assert.doesNotMatch(m.next.action, /^Run "arcfactory resume" to reconcile/);
+  assert.match(renderStatus(m), /Action: Reconcile pr\.open on origin\/feat-x by hand/);
+});
+
+test('an unknown-outcome effect with no recorded instruction still names a manual verification and the key', () => {
+  const l = passing();
+  l.push('effect.intended', { kind: 'open_pr', target: 'origin/main' }, { sliceId: 'S2', idempotencyKey: 'k-2' });
+  l.push('effect.unknown', { reason: 'process killed' }, { sliceId: 'S2', idempotencyKey: 'k-2' });
+  const m = projectStatus({ map, policy, events: l.events, now: NOW, readiness: ready });
+  assert.equal(m.next.owner, 'richard');
+  assert.equal(m.next.action, 'Reconcile open_pr on origin/main by hand (effect key k-2): verify whether it happened; arcFactory cannot read this effect back and never repeats it. Then run "arcfactory resume".');
+});

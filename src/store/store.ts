@@ -97,3 +97,24 @@ export function openRunStore(dir: string, clock: Clock = systemClock): Result<Ru
     },
   });
 }
+
+/** What a read-only look at a project's private state offers. Opening it never creates, repairs or locks anything. */
+export interface RunLogReader {
+  readonly dir: string;
+  /** All events; a torn tail is ignored (never truncated); a corrupt line is an error. A missing log reads as []. */
+  read(): Result<RunEvent[]>;
+  inspectWriterLock(): LockStatus;
+}
+
+export function openRunLogReadOnly(dir: string, clock: Clock = systemClock): RunLogReader {
+  const log = new EventLog(path.join(dir, 'events.jsonl'), clock);
+  const lock = new WriterLockFile(dir, log);
+  return {
+    dir,
+    read() {
+      const l = log.load();
+      return l.ok ? ok(l.value.events) : l;
+    },
+    inspectWriterLock: () => lock.inspect(),
+  };
+}

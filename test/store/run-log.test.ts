@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openRunStore } from '../../src/store/index.ts';
+import { openRunLogReadOnly, openRunStore } from '../../src/store/index.ts';
 import type { Clock } from '../../src/domain/types.ts';
 
 function tmp(): string {
@@ -122,4 +122,38 @@ test('a seq gap or duplicate is reported as corruption', () => {
   const r = openRunStore(dir);
   assert.equal(r.ok, false);
   assert.match(!r.ok ? r.errors.join() : '', /seq/);
+});
+
+test('openRunLogReadOnly reads events and the lock state without creating, repairing, or locking anything', () => {
+  const dir = path.join(tmp(), 'state');
+  const absent = openRunLogReadOnly(dir);
+  const none = absent.read();
+  assert.ok(none.ok);
+  assert.deepEqual(none.value, []);
+  assert.deepEqual(absent.inspectWriterLock(), { state: 'free' });
+  assert.equal(fs.existsSync(dir), false, 'a read-only open must not create the state directory');
+
+  const store = open(dir);
+  store.append({ type: 'run.started', runId: 'r1', data: {} });
+  store.append({ type: 'note', runId: 'r1', data: { text: 'hi' } });
+  const lock = store.acquireWriterLock({ runId: 'r1', owner: 'richard' });
+  assert.ok(lock.ok);
+  const file = path.join(dir, 'events.jsonl');
+  fs.appendFileSync(file, '{"seq":4,"ty'); // torn tail
+  const before = fs.readFileSync(file);
+
+  const ro = openRunLogReadOnly(dir);
+  const read = ro.read();
+  assert.ok(read.ok);
+  assert.deepEqual(read.value.map((e) => e.type), ['run.started', 'note', 'lock.acquired']);
+  const st = ro.inspectWriterLock();
+  assert.equal(st.state, 'held');
+  assert.deepEqual(fs.readFileSync(file), before, 'the torn tail is ignored, never cut');
+  lock.value.release();
+});
+
+test('openRunLogReadOnly refuses a corrupt log instead of skipping lines', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'events.jsonl'), 'not json\n');
+  assert.equal(openRunLogReadOnly(dir).read().ok, false);
 });

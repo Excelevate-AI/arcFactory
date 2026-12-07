@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fail, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
@@ -10,6 +11,12 @@ export interface StateDirInput {
   userDataDir?: string;
   env?: Record<string, string | undefined>;
   platform?: string;
+  /**
+   * Resolves symlinks/junctions of one existing path; throws when it does not exist. Called on the deepest existing
+   * ancestor of the repo and of the state dir. Defaults to `fs.realpathSync` when `platform` is the host platform,
+   * otherwise nothing is resolved (the directories are only compared as strings).
+   */
+  realpath?: (p: string) => string;
 }
 
 function slugOf(projectId: string): string {
@@ -53,5 +60,38 @@ export function projectStateDir(input: StateDirInput): Result<string> {
   if (rel === '' || (rel !== '..' && !rel.startsWith('..' + p.sep) && !p.isAbsolute(rel))) {
     return fail(`state directory ${dir} is inside the repo ${repoRoot}; private run state must live outside the maker's editable tree`);
   }
+
+  // A symlink or junction can still lead the string-outside directory into the repo (or the repo into it).
+  const realpath = input.realpath ?? ((input.platform ?? process.platform) === process.platform ? realpathSync : undefined);
+  if (realpath) {
+    const realRepo = realResolve(p, repoRoot, realpath);
+    const realDir = realResolve(p, dir, realpath);
+    if (isInside(p, realRepo, realDir, win)) {
+      return fail(`state directory ${dir} resolves inside the repo (${realDir} is under ${realRepo}); private run state must live outside the maker's editable tree`);
+    }
+  }
   return ok(dir);
+}
+
+type PathApi = typeof path.posix;
+
+function isInside(p: PathApi, outer: string, inner: string, win: boolean): boolean {
+  const rel = p.relative(win ? outer.toLowerCase() : outer, win ? inner.toLowerCase() : inner);
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + p.sep) && !p.isAbsolute(rel));
+}
+
+/** realpath of the deepest existing ancestor, plus the not-yet-existing rest. */
+function realResolve(p: PathApi, target: string, realpath: (x: string) => string): string {
+  const tail: string[] = [];
+  let cur = target;
+  for (;;) {
+    try {
+      return p.join(realpath(cur), ...tail);
+    } catch {
+      const parent = p.dirname(cur);
+      if (parent === cur) return target;
+      tail.unshift(p.basename(cur));
+      cur = parent;
+    }
+  }
 }

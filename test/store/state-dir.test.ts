@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { projectStateDir } from '../../src/store/index.ts';
 
 test('posix: uses XDG_STATE_HOME when set', () => {
@@ -68,4 +71,49 @@ test('refuses empty project id, relative repo root, and unresolvable base', () =
   assert.equal(projectStateDir({ projectId: 'p', repoRoot: 'rel/repo', platform: 'linux', env: { HOME: '/h' } }).ok, false);
   assert.equal(projectStateDir({ projectId: 'p', repoRoot: '/r', platform: 'linux', env: {} }).ok, false);
   assert.equal(projectStateDir({ projectId: 'p', repoRoot: 'C:\\r', platform: 'win32', env: {} }).ok, false);
+});
+
+test('an injected realpath that maps the state root into the repo is refused (symlink/junction)', () => {
+  const real = (p: string): string => {
+    if (p === '/data/af') return '/work/repo/hidden-state';
+    throw new Error('ENOENT');
+  };
+  const r = projectStateDir({ projectId: 'p', repoRoot: '/work/repo', platform: 'linux', env: {}, userDataDir: '/data/af', realpath: real });
+  assert.equal(r.ok, false);
+  assert.match(!r.ok ? r.errors.join() : '', /resolves inside the repo/);
+});
+
+test('an injected realpath that moves the repo under the state root is refused too', () => {
+  const real = (p: string): string => {
+    if (p === '/work/repo') return '/data/af/projects/linked';
+    if (p === '/data/af') return '/data/af';
+    throw new Error('ENOENT');
+  };
+  const r = projectStateDir({ projectId: 'p', repoRoot: '/work/repo', platform: 'linux', env: {}, userDataDir: '/data/af', realpath: real });
+  // the repo's real home is /data/af/projects/linked; the state dir /data/af/projects/p-<hash> is a sibling, so allowed
+  assert.equal(r.ok, true);
+});
+
+test('an injected realpath that resolves outside the repo leaves the directory unchanged', () => {
+  const r = projectStateDir({ projectId: 'p', repoRoot: '/work/repo', platform: 'linux', env: {}, userDataDir: '/data/af', realpath: () => { throw new Error('ENOENT'); } });
+  assert.ok(r.ok);
+  assert.match(r.value, /^\/data\/af\/projects\/p-[0-9a-f]{8}$/);
+});
+
+test('the default realpath sees a real symlink that points the state root into the repo', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'arcf-sd-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = join(root, 'repo');
+  mkdirSync(join(repo, 'inner'), { recursive: true });
+  const link = join(root, 'link');
+  try { symlinkSync(join(repo, 'inner'), link, 'junction'); } catch { t.skip('cannot create a symlink here'); return; }
+  const r = projectStateDir({ projectId: 'p', repoRoot: repo, userDataDir: link });
+  assert.equal(r.ok, false);
+  assert.match(!r.ok ? r.errors.join() : '', /resolves inside the repo/);
+  // a link that points elsewhere is fine
+  const other = join(root, 'elsewhere');
+  mkdirSync(other);
+  const ok2 = join(root, 'link2');
+  symlinkSync(other, ok2, 'junction');
+  assert.equal(projectStateDir({ projectId: 'p', repoRoot: repo, userDataDir: ok2 }).ok, true);
 });

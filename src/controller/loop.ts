@@ -9,7 +9,8 @@ import { judge } from './judge.ts';
 import { makerAttempt, workspaceDirFor } from './maker.ts';
 import { boundary, emit, stop } from './state.ts';
 import type { RunState } from './state.ts';
-import { gateActions } from './gates.ts';
+import { gateActions, openGatesFor, requestGateApprovals } from './gates.ts';
+import { REASONS } from '../readiness/index.ts';
 import { guardCandidate, runChecks } from './verify.ts';
 
 /** AF-011: the approved inputs frozen at admission must still be what the live inputs say; otherwise the slice is blocked. */
@@ -72,6 +73,15 @@ export async function attemptLoop(st: RunState): Promise<void> {
     if (receipts.every((r) => r.state === 'pass') && !checkerRecorded && !(await checkerAttempt(st, attempt, made.ws, made.candidate)).ok) return;
     await judge(st, attempt, made.ws, made.candidate);
     if (st.label === 'ready_for_owner_review') { st.stopReason = 'ready'; st.findings = st.checkerResult?.findings ?? []; return; }
+    // Everything else holds and only policy gates are open: more repair cannot help; the owner has to approve them.
+    const gates = openGatesFor(st, made.candidate);
+    if (gates.length > 0 && st.readiness!.reasons.every((r) => gates.some((g) => r === REASONS.gateOpen(g)))) {
+      requestGateApprovals(st, gates, made.candidate);
+      st.stopReason = 'gate_open';
+      st.findings = [];
+      st.reasons.push(`waiting for the owner to approve ${gates.map((g) => `gate ${g}`).join(', ')} for candidate ${made.candidate.head.slice(0, 7)}`);
+      return;
+    }
 
     const verdict = st.checkerResult?.candidateHead === made.candidate.head ? st.checkerResult : null;
     const findings = verdict ? verdict.findings : receipts.filter((r) => r.state === 'fail').map((r) => findingFromReceipt(st, r));

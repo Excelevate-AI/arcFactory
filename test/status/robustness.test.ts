@@ -55,7 +55,22 @@ test('the run state follows run.started, run.finished and run.cancelled', () => 
   const m = projectStatus({ map, policy, events: l.events, now: NOW });
   assert.equal(m.slices.current?.run, 'cancelled');
   assert.match(renderStatus(m), /Current: S2 Citation endpoint \(in_progress, run cancelled\)/);
+  l.push('run.finished', { stopReason: 'cancelled' });
+  const after = projectStatus({ map, policy, events: l.events, now: NOW });
+  assert.equal(after.slices.current?.run, 'cancelled', 'the run.finished the controller writes after a cancellation must not hide it');
+  assert.match(renderStatus(after), /run cancelled\)/);
+});
+
+test('a bare run.finished after run.cancelled still reads as cancelled; a resumed run that then finishes reads as finished', () => {
+  const l = log();
+  l.push('run.started');
+  l.push('slice.admitted', {}, { sliceId: 'S2' });
+  l.push('run.cancelled');
   l.push('run.finished');
+  assert.equal(projectStatus({ map, policy, events: l.events, now: NOW }).slices.current?.run, 'cancelled');
+  l.push('note', { kind: 'run.resumed' });
+  assert.equal(projectStatus({ map, policy, events: l.events, now: NOW }).slices.current?.run, 'running');
+  l.push('run.finished', { stopReason: 'ready' });
   assert.equal(projectStatus({ map, policy, events: l.events, now: NOW }).slices.current?.run, 'finished');
 });
 

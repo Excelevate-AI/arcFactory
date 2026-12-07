@@ -1,12 +1,8 @@
-import path from 'node:path';
 import { runSlice, workspaceDirFor } from '../controller/index.ts';
 import type { ControllerDeps } from '../controller/index.ts';
 import type { RunEvent } from '../domain/types.ts';
-import { fail, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
-import { EventLog } from '../store/log.ts';
-import { WriterLockFile } from '../store/lock.ts';
-import { openRunStore } from '../store/index.ts';
+import { openRunLogReadOnly, openRunStore } from '../store/index.ts';
 import type { LockHolder, LockStatus, RunStore } from '../store/index.ts';
 import { deriveProgress, pendingEffectsOf } from './progress.ts';
 import { stateDirBlocker } from './preflight.ts';
@@ -27,7 +23,7 @@ function describeHolder(h: LockHolder): string {
 
 /** Lock state without opening (and so possibly repairing) the store: a store opened only to look would write. */
 function inspectLock(deps: ControllerDeps): LockStatus {
-  return new WriterLockFile(deps.stateDir, new EventLog(path.join(deps.stateDir, 'events.jsonl'), deps.clock)).inspect();
+  return openRunLogReadOnly(deps.stateDir, deps.clock).inspectWriterLock();
 }
 
 /** Default readback: nothing is available, so every external effect stays unknown and blocked (NFR-04). */
@@ -39,8 +35,7 @@ const finishedText = (runId: string): string => `Run ${runId} already finished. 
 /** Read the log without writing: a torn tail is ignored, never truncated (the inspector must not change state). */
 function readEvents(deps: ControllerDeps): Result<RunEvent[]> {
   if (deps.store) return deps.store.read();
-  const loaded = new EventLog(path.join(deps.stateDir, 'events.jsonl'), deps.clock).load();
-  return loaded.ok ? ok(loaded.value.events) : fail(...loaded.errors);
+  return openRunLogReadOnly(deps.stateDir, deps.clock).read();
 }
 
 function empty(runId: string, state: InspectReport['state'], safeNextAction: string): InspectReport {

@@ -71,8 +71,17 @@ export function projectStatus(input: StatusInput): StatusModel {
   const sliceId = currentSlice?.id;
   const runState = (() => {
     if (!admitted) return 'not_started' as const;
-    const e = lastOf(events, (x) => x.runId === admitted.runId && (x.type === 'run.started' || x.type === 'run.finished' || x.type === 'run.cancelled'));
-    return e?.type === 'run.finished' ? 'finished' as const : e?.type === 'run.cancelled' ? 'cancelled' as const : 'running' as const;
+    const isLifecycle = (x: RunEvent): boolean => x.runId === admitted.runId
+      && (x.type === 'run.started' || x.type === 'run.finished' || x.type === 'run.cancelled' || (x.type === 'note' && (x.data as Data)['kind'] === 'run.resumed'));
+    const life = events.filter(isLifecycle);
+    const last = life.at(-1);
+    if (last?.type === 'run.cancelled') return 'cancelled' as const;
+    if (last?.type === 'run.finished') {
+      // The controller writes run.cancelled and then run.finished(stopReason: cancelled); finishing is not un-cancelling.
+      const cancelled = (last.data as Data)['stopReason'] === 'cancelled' || life.at(-2)?.type === 'run.cancelled';
+      return cancelled ? 'cancelled' as const : 'finished' as const;
+    }
+    return 'running' as const;
   })();
 
   // ---- 3. candidate
@@ -132,19 +141,22 @@ export function projectStatus(input: StatusInput): StatusModel {
   }
 
   // ---- pending external effects (intent without confirmation)
-  const effectState = new Map<string, { intent: RunEvent; confirmed: boolean; unknown: boolean }>();
+  const effectState = new Map<string, { intent: RunEvent; confirmed: boolean; unknown: boolean; instruction: string | null }>();
   for (const e of events) {
     const key = e.idempotencyKey;
     if (!key) continue;
-    if (e.type === 'effect.intended' && !effectState.has(key)) effectState.set(key, { intent: e, confirmed: false, unknown: false });
+    if (e.type === 'effect.intended' && !effectState.has(key)) effectState.set(key, { intent: e, confirmed: false, unknown: false, instruction: null });
     else if (e.type === 'effect.confirmed' && effectState.has(key)) effectState.get(key)!.confirmed = true;
-    else if (e.type === 'effect.unknown' && effectState.has(key)) effectState.get(key)!.unknown = true;
+    else if (e.type === 'effect.unknown' && effectState.has(key)) { const st = effectState.get(key)!; st.unknown = true; st.instruction = str((e.data as Data)['instruction']) ?? st.instruction; }
   }
   const blocked: StatusModel['blocked'] = [];
+  /** Per blocked key: set when only the owner can resolve it (the outcome is unknown and resume cannot read it back). */
+  const ownerFix = new Map<string, { kind: string; target: string; instruction: string | null }>();
   for (const [key, st] of effectState) {
     if (st.confirmed) continue;
     const d = st.intent.data as Data;
     const what = `${clean(str(d['kind']) ?? 'effect')} on ${clean(str(d['target']) ?? 'unknown target')}`;
+    if (st.unknown) ownerFix.set(clean(key), { kind: clean(str(d['kind']) ?? 'effect'), target: clean(str(d['target']) ?? 'unknown target'), instruction: st.instruction === null ? null : clean(st.instruction) });
     blocked.push({ kind: 'effect', what, text: `${what} ${st.unknown ? 'has an unknown outcome' : 'was intended but never confirmed'}`, key: clean(key), source: at(st.intent) });
   }
 
@@ -206,7 +218,16 @@ export function projectStatus(input: StatusInput): StatusModel {
   const here = currentSlice ? at(admitted!) : MAP_FILE;
   let nextAction: StatusModel['next'];
   if (!map) nextAction = { owner: 'owner', action: `Create the project map at ${MAP_FILE} (run "arcfactory start").`, source: MAP_FILE };
-  else if (blocked[0]) nextAction = { owner: 'controller', action: `${resume} to reconcile ${blocked[0].what} (key ${blocked[0].key}) before anything else.`, source: blocked[0].source };
+  else if (blocked[0]) {
+    // Resume reconciles what it can read back. An effect it already marked unknown needs a human to look: say exactly what.
+    const fix = ownerFix.get(blocked[0].key);
+    nextAction = fix
+      ? {
+        owner: ownerOf, source: blocked[0].source,
+        action: `Reconcile ${fix.kind} on ${fix.target} by hand (effect key ${blocked[0].key}): ${fix.instruction ?? `verify whether it happened; arcFactory cannot read this effect back and never repeats it. Then run "${COMMANDS.resume}".`}`,
+      }
+      : { owner: 'controller', action: `${resume} to reconcile ${blocked[0].what} (key ${blocked[0].key}) before anything else.`, source: blocked[0].source };
+  }
   else if (outcome.unavailable) nextAction = { owner: 'owner', action: `Restore ${MAP_FILE} (it is the source of the outcome and plan), then run "arcfactory status" again.`, source: MAP_FILE };
   else if (waiting[0]) nextAction = { owner: waiting[0].owner, action: `Answer "${waiting[0].text}"`, source: waiting[0].source };
   else if (map.size === 'product' && !approved) {

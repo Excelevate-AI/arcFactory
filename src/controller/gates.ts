@@ -1,4 +1,4 @@
-import { decideAction, verifyApproval } from '../policy/index.ts';
+import { classifyRisk, decideAction, makeApprovalRequest, verifyApproval } from '../policy/index.ts';
 import type { ActionRequest, DecisionContext } from '../policy/index.ts';
 import type { Candidate, Sha } from '../domain/types.ts';
 import { emit, queueDecision } from './state.ts';
@@ -61,4 +61,41 @@ export function gateActions(st: RunState, attempt: number, candidate: Candidate)
     }
   }
   return paused && st.deps.mode === 'guided';
+}
+
+/** Gates that are about the plan or a job's evidence, not an approval of the candidate: other modules own them. */
+const NOT_APPROVABLE_HERE = new Set(['product_plan_approval']);
+
+export const gateAction = (gate: string): string => `gate:${gate}`;
+const gateRequest = (st: RunState, gate: string, candidate: Candidate): ActionRequest => ({
+  action: gateAction(gate), target: scopeOf(candidate.sliceId), scope: scopeOf(candidate.sliceId),
+  candidateHead: candidate.head, planRevision: st.deps.map.revision,
+});
+
+/**
+ * Policy gates the risk rules require for this slice and candidate (the slice's text and allowed paths, plus the paths
+ * the candidate actually changed), minus those a human has approved for exactly this candidate. A gate stays open until
+ * an `Approval` with action `gate:<name>` bound to this candidate, slice, run and plan revision exists and is valid.
+ */
+export function openGatesFor(st: RunState, candidate: Candidate): string[] {
+  const slice = st.frozen?.slice ?? st.deps.map.slices.find((x) => x.id === candidate.sliceId);
+  if (!slice) return [];
+  const risk = classifyRisk({
+    text: [slice.title, slice.goal].join('\n'), changedPaths: [...slice.allowedPaths, ...candidate.changedPaths], requestedSize: st.deps.map.size,
+  });
+  const ctx = decisionContext(st, candidate.head);
+  return risk.requiredGates.filter((g) => !NOT_APPROVABLE_HERE.has(g))
+    .filter((g) => !ctx.approvals.some((a) => verifyApproval(a, gateRequest(st, g, candidate), ctx).ok));
+}
+
+/** Ask the owner for each open gate: one waiting approval per gate, bound to this exact candidate. */
+export function requestGateApprovals(st: RunState, gates: readonly string[], candidate: Candidate): void {
+  st.waiting = st.waiting.filter((w) => !(w.kind === 'approval' && w.action.startsWith('gate:')));
+  for (const gate of gates) {
+    const ask = makeApprovalRequest(gateRequest(st, gate, candidate), { runId: st.runId, candidateHead: candidate.head, planRevision: st.deps.map.revision });
+    queueDecision(st, {
+      kind: 'approval', action: ask.action, target: ask.target, scope: ask.scope, humanOnly: ask.humanOnly, summary: ask.summary,
+      reason: `policy gate ${gate} is open for this candidate`, candidateHead: candidate.head, planRevision: st.deps.map.revision,
+    });
+  }
 }

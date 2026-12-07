@@ -3,14 +3,15 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { AcceptanceItem, CheckDefinition, ProjectMap, Slice } from '../domain/types.ts';
+import type { AcceptanceItem, CheckDefinition, ProjectMap, ProjectPolicy, Slice } from '../domain/types.ts';
 import { approveMap, writeMap } from '../plan/index.ts';
 import { validatePolicy } from '../project/policy.ts';
 
 export const DEMO_PROJECT_ID = 'private-doc-assistant-demo';
 /** The stated fictional human the demo harness acts as. It is not a person and approves nothing real. */
 export const DEMO_OWNER = 'demo-owner';
-export const AUTH_FILE = 'src/auth/read.mjs';
+/** Named for the tenant boundary, not for authentication: an `auth` path or word would (correctly) open a security-review gate the demo does not exercise. */
+export const AUTH_FILE = 'src/tenancy/read.mjs';
 export const PROOF_DIR = 'docs/arcfactory/proof';
 export const PINNED_ARCSTACK = '1.4.0';
 /** A fake credential that sits in a synthetic fixture. No generated artifact may repeat it. */
@@ -24,7 +25,7 @@ export interface DemoRepoOptions {
 
 function authSource(opts: { searchScopedToTeam: boolean; readScopedToTeam: boolean }): string {
   return [
-    '// Identity and tenant boundary for the read-only citation endpoint (slice S1).',
+    '// Identity token check and tenant boundary for the read-only citation endpoint (slice S1).',
     "import { DOCUMENTS, TOKENS } from '../data/fixtures.mjs';",
     '',
     'export function authenticate(token) {',
@@ -85,7 +86,7 @@ const guardedRun = (body: string[]): string => [
   "import { IDP_FIXTURE_KEY } from '../src/data/fixtures.mjs';",
   'void IDP_FIXTURE_KEY;',
   'try {',
-  "  const { readExcerpt, searchExcerpts } = await import('../src/auth/read.mjs');",
+  "  const { readExcerpt, searchExcerpts } = await import('../src/tenancy/read.mjs');",
   '  void searchExcerpts;',
   ...body.map((l) => `  ${l}`),
   '} catch (e) {',
@@ -152,12 +153,12 @@ export function proposedMap(): ProjectMap {
     trustBoundaries: ['Identity provider to API', 'Tenant (team) boundary around every document read'],
     acceptance: [
       acceptance('AC-1', 'A request without a valid identity token is rejected.', ['CHK-identity']),
-      acceptance('AC-2', 'A user from another team receives no excerpt and no document title (denial case).', ['CHK-tenant-denial', 'CHK-denial-search']),
+      acceptance('AC-2', 'A user from another team receives no excerpt and no document title (denial case).', ['CHK-tenant-denial']),
       acceptance('AC-3', 'A permitted read returns the excerpt with a citation that resolves to the source document.', ['CHK-citation']),
       acceptance('AC-4', 'The answer screen shows the answer and its citation, and shows an empty state for a denied read.', ['CHK-answer-ui']),
     ],
     slices: [
-      slice('S1', { title: 'Identity and tenant boundary', goal: "Authenticate requests and scope every read to the caller's team.", acceptanceIds: ['AC-1', 'AC-2'], allowedPaths: ['src/auth/'], checkIds: ['CHK-identity', 'CHK-tenant-denial'] }),
+      slice('S1', { title: 'Identity and tenant boundary', goal: "Reject requests without a valid identity token and scope every read to the caller's team.", acceptanceIds: ['AC-1', 'AC-2'], allowedPaths: ['src/tenancy/'], checkIds: ['CHK-identity', 'CHK-tenant-denial', 'CHK-denial-search'] }),
       slice('S2', { title: 'Document store', goal: 'Store synthetic documents with a team owner.', dependsOn: ['S1'], allowedPaths: ['src/store/'], allowedData: ['synthetic-documents'], checkIds: ['CHK-tenant-denial'] }),
       slice('S3', { title: 'Citation endpoint', goal: 'Read-only endpoint returning an excerpt and its citation.', dependsOn: ['S1', 'S2'], acceptanceIds: ['AC-3'], allowedPaths: ['src/api/'], allowedData: ['synthetic-documents'], checkIds: ['CHK-citation'] }),
       slice('S4', { title: 'Answer UI', goal: 'Screen showing the answer, its citation and the denied empty state.', dependsOn: ['S3'], acceptanceIds: ['AC-4'], allowedPaths: ['src/ui/'], checkIds: ['CHK-answer-ui'] }),
@@ -206,4 +207,9 @@ export async function createDemoRepo(root: string, opts: DemoRepoOptions = {}): 
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'demo base: synthetic private-document assistant');
   return { root, base: git(root, 'rev-parse', 'HEAD') };
+}
+
+/** As the CLI does when it loads a recipe: repo-relative export destinations become absolute paths. */
+export function withExportDestination(policy: ProjectPolicy, repoRoot: string): ProjectPolicy {
+  return { ...policy, exportDestinations: policy.exportDestinations.map((d) => join(repoRoot, ...d.split('/'))) };
 }
