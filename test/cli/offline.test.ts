@@ -20,6 +20,10 @@ test('doctor, init, start, plan, status, packet and approve touch neither the ro
     await h.run('packet');
     await h.run('approve', 'nope', '--as', 'richard', '--yes');
     await h.run('resume', '--inspect');
+    const release = await h.run('release');
+    assert.equal(release.code, 2, 'release reads the records and says NOT PRESENTABLE: no slice has run');
+    assert.match(release.out, /NOT PRESENTABLE/);
+    await h.run('release', '--json');
     assert.deepEqual(h.calls, { runnerFactory: 0, runnerRun: 0, fetch: 0 });
   } finally { h.cleanup(); }
 });

@@ -108,7 +108,7 @@ test('verifyMaterialized notices an edited file, a moved HEAD, and removeMateria
   assert.ok(r.ok);
   if (!r.ok) return;
   assert.equal(await verifyMaterialized(r.value), true);
-  assert.match(git(dir, 'rev-parse', 'HEAD'), /^[0-9a-f]{40}$/);
+  assert.match(git(dir, 'rev-parse', 'HEAD'), /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
   write(dir, 'a.txt', 'changed\n');
   assert.equal(await verifyMaterialized(r.value), false);
   write(dir, 'a.txt', 'x\n');

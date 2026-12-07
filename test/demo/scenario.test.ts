@@ -30,7 +30,7 @@ test('2 visible judgment: the real checks pass the seeded search leak, the simul
   assert.match(r.finding.assertion, /^team-blue user received an excerpt of doc-red-1 through search: /);
   assert.equal(r.repairRequests, 1);
   assert.notEqual(r.firstHead, r.finalHead);
-  assert.match(r.finalHead, /^[0-9a-f]{40}$/);
+  assert.match(r.finalHead, /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
   assert.equal(r.staleReceipts, 2, 'both receipts observed on the first candidate no longer count');
   assert.deepEqual(r.finalReceipts, [['CHK-identity', 'pass'], ['CHK-tenant-denial', 'pass']]);
   assert.equal(r.finalChecker, 'pass');

@@ -1,5 +1,6 @@
 import type { Job, Size, Role, Stage, CheckerFinding } from '../domain/types.ts';
 import type { Result } from '../domain/result.ts';
+import { COMMIT_ID_SOURCE, isCommitId } from '../domain/commit.ts';
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -44,7 +45,6 @@ export const ROLES = ['planner', 'explorer', 'maker', 'checker'];
 export const STAGES = ['discover', 'align', 'define', 'design', 'build', 'verify', 'review', 'ship', 'learn'];
 export const STATUSES = ['ok', 'fail', 'blocked'];
 export const SEVERITIES = ['blocker', 'major', 'minor'];
-const SHA = /^[0-9a-f]{40}$/;
 
 type Obj = Record<string, unknown>;
 
@@ -187,7 +187,7 @@ export function validateBridgeResult(x: unknown): Result<BridgeResult> {
   const head = o['candidateHead'];
   if (role === 'maker') {
     if (head === undefined) { if (status !== 'blocked') c.errors.push('candidateHead: required for a maker result'); }
-    else if (typeof head !== 'string' || !SHA.test(head)) c.errors.push('candidateHead: must be a 40-hex git sha');
+    else if (typeof head !== 'string' || !isCommitId(head)) c.errors.push('candidateHead: must be a full git commit id (40 or 64 lowercase hex)');
   } else if (head !== undefined) c.errors.push('candidateHead: only a maker result may carry one');
 
   const route = o['route'];
@@ -249,7 +249,7 @@ export function bridgeResultJsonSchema(role: Role): Record<string, unknown> {
   };
   const required = ['schemaVersion', 'invocationId', 'arcstackVersion', 'role', 'stage', 'inputRevision', 'status', 'artifacts', 'contextId'];
   if (role === 'maker') {
-    properties['candidateHead'] = { type: 'string', pattern: SHA.source };
+    properties['candidateHead'] = { type: 'string', pattern: `^${COMMIT_ID_SOURCE}$` };
   }
   if (role === 'planner') {
     properties['route'] = {

@@ -82,3 +82,18 @@ test('an absolute path with an apostrophe is a path, but a shell operator in it 
     assert.equal(loadPolicy(repo.dir).ok, false);
   } finally { repo.cleanup(); }
 });
+
+test('AF-035: releaseAuthority is a string; a non-string is refused and an empty or blank one means nobody is named', () => {
+  assert.deepEqual(errorsFor({ ...base, releaseAuthority: 42 }), ['releaseAuthority: must be a string naming the person who may authorize release']);
+  const repo = tempRepo();
+  try {
+    repo.write('.arcfactory/project.json', JSON.stringify({ ...base, releaseAuthority: '  Dana Owner ' }));
+    const named = loadPolicy(repo.dir);
+    assert.ok(named.ok);
+    assert.equal(named.value.releaseAuthority, 'Dana Owner');
+    repo.write('.arcfactory/project.json', JSON.stringify({ ...base, releaseAuthority: '   ' }));
+    const blank = loadPolicy(repo.dir);
+    assert.ok(blank.ok);
+    assert.equal(blank.value.releaseAuthority, undefined);
+  } finally { repo.cleanup(); }
+});

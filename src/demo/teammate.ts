@@ -44,7 +44,7 @@ export interface TeammateReadback {
   rerun: TeammateRerun | null;
 }
 
-const REPRO_LINE = /^(.+?)\s{3}\(check (\S+), run in a checkout of ([0-9a-f]{7,40})\)$/;
+const REPRO_LINE = /^(.+?)\s{3}\(check (\S+), run in a checkout of ([0-9a-f]{7,64})\)$/;
 
 function empty(problems: string[]): TeammateReadback {
   return {

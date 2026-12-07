@@ -16,7 +16,7 @@ import { openApprovalSigner, openApprovalVerifier, approvalKeyFile, openRunStore
 import { readApprovalLedger, verifyApproval } from '../../src/policy/index.ts';
 import type { Approval, RunEvent } from '../../src/domain/types.ts';
 import { checkerPasses, makeProject, makerWrites, roles, resultFor, basePolicy, baseMap, baseSlice, GOOD_FILES } from '../controller/harness.ts';
-import { makeRepo } from '../workspace/helpers.ts';
+import { fakeObjectId, makeRepo } from '../workspace/helpers.ts';
 import type { Harness } from './support.ts';
 import { cliProject, customMaker, DONE, gateMap, git, tmp, rm, T0, writeIn } from './support.ts';
 
@@ -45,7 +45,7 @@ test('HOLDS: materializeHead writes committed bytes raw: modes, symlinks inside 
     writeFileSync(join(repo.root, '.gitmodules'), '[submodule "v"]\n\tpath = vendor\n\turl = ../v\n');
     symlinkSync('plain.txt', join(repo.root, 'alias'));
     git(repo.root, 'add', '-A');
-    git(repo.root, 'update-index', '--add', '--cacheinfo', `160000,${'b'.repeat(40)},vendor`);
+    git(repo.root, 'update-index', '--add', '--cacheinfo', `160000,${fakeObjectId(repo.root, 'b')},vendor`);
     git(repo.root, 'commit', '-q', '-m', 'c');
     const head = git(repo.root, 'rev-parse', 'HEAD');
     const m = await materializeHead({ repoRoot: repo.root, head, dir: join(out, 'view') });

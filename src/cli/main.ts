@@ -7,6 +7,7 @@ import * as gate0 from './commands/gate0.ts';
 import * as init from './commands/init.ts';
 import * as packet from './commands/packet.ts';
 import * as plan from './commands/plan.ts';
+import * as release from './commands/release.ts';
 import * as resume from './commands/resume.ts';
 import * as run from './commands/run.ts';
 import * as start from './commands/start.ts';
@@ -24,6 +25,7 @@ export const USAGE = [
   '  status [--json] [--source]',
   '  run <sliceId> [--mode guided|autonomous] [--yes-risk]',
   '  resume [--inspect]',
+  '  release [--slice <id>] [--json]',
   '  packet [export <dest>] [--slice <id>]',
   '  approve <waitingId> --as "<Name>"',
   '  demo',
@@ -32,7 +34,7 @@ export const USAGE = [
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, demo, doctor, gate0, init, packet, plan, resume, run, start, status };
+const COMMANDS: Record<string, Command> = { approve, demo, doctor, gate0, init, packet, plan, release, resume, run, start, status };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;

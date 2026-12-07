@@ -2,7 +2,7 @@
 // Rule: only erasable TypeScript syntax (no enums, no parameter properties) so Node runs it directly.
 
 export type Iso = string; // ISO-8601 UTC timestamp
-export type Sha = string; // full git commit SHA (40 hex)
+export type Sha = string; // full git commit id: 40 hex (SHA-1 repository) or 64 hex (SHA-256 repository); see commit.ts
 
 /** PRD s5: these six states stay distinct. `not_applicable` needs an approved reason. */
 export type CheckState = 'planned' | 'pass' | 'fail' | 'blocked' | 'stale' | 'not_applicable';
@@ -94,6 +94,8 @@ export interface ProjectPolicy {
   includeInPacket: string[];         // explicit extra items the project policy lets packets include
   /** The owner-configured process that serves arcStack role invocations over the bridge (command + args, never a shell string). */
   runner?: { command: string; args: string[]; timeoutMs?: number };
+  /** The named person who may authorize release (AF-035). Absent or blank: nobody is named, and no sheet claims otherwise. */
+  releaseAuthority?: string;
 }
 
 /** Exact code identity for a slice attempt. */
@@ -181,7 +183,7 @@ export type EventType =
   | 'check.receipt' | 'checker.result' | 'repair.requested'
   | 'approval.granted' | 'approval.refused' | 'approval.waiting'
   | 'decision.queued' | 'assumption.recorded'
-  | 'packet.generated' | 'packet.exported'
+  | 'packet.generated' | 'packet.exported' | 'release.presented'
   | 'lock.acquired' | 'lock.released' | 'note';
 
 /** One line of the private, append-only run log (ADR-001). */

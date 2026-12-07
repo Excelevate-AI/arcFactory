@@ -47,6 +47,8 @@ export interface HarnessOptions {
   noRunner?: boolean;
   answers?: string[];
   platform?: string;
+  /** Pin the repository's object format; default is git's own (and GIT_DEFAULT_HASH). */
+  objectFormat?: 'sha1' | 'sha256';
 }
 
 /** Runner that fails the test if anything invokes it (NFR-02: local commands make no model call). */
@@ -55,7 +57,7 @@ export function sentinelRunner(): RoleRunner {
 }
 
 export function makeHarness(o: HarnessOptions = {}): Harness {
-  const repo = makeRepo({ 'README.md': 'hello\n', ...(o.files ?? {}) });
+  const repo = makeRepo({ 'README.md': 'hello\n', ...(o.files ?? {}) }, o.objectFormat ? { objectFormat: o.objectFormat } : {});
   const stateRoot = realpathSync(mkdtempSync(join(tmpdir(), 'arcf-cli-state-')));
   const out: string[] = [];
   const err: string[] = [];
@@ -144,8 +146,8 @@ export function exportProject(h: Harness): string {
   return dest;
 }
 
-export function withRun() {
+export function withRun(o: Pick<HarnessOptions, 'objectFormat'> = {}) {
   const r = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });
-  return makeHarness({ runner: r.runner });
+  return makeHarness({ runner: r.runner, ...o });
 }
 

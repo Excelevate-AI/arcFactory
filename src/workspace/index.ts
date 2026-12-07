@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { type Result, ok, fail } from '../domain/result.ts';
+import { isCommitId, TREE_ENTRY } from '../domain/commit.ts';
 import { digestOf, sha256Hex } from '../domain/digest.ts';
 import type { Candidate, Clock, Sha } from '../domain/types.ts';
 import { unsafeSymlinks } from './materialize.ts';
@@ -77,7 +78,7 @@ export async function createWorkspace(opts: CreateWorkspaceOptions): Promise<Res
 
   const resolved = await gitRun(repoRoot, ['rev-parse', '--verify', '--quiet', `${opts.base}^{commit}`]);
   const base = resolved.stdout.trim();
-  if (resolved.code !== 0 || !/^[0-9a-f]{40}$/.test(base)) return fail(`base is not a known commit: ${opts.base}`);
+  if (resolved.code !== 0 || !isCommitId(base)) return fail(`base is not a known commit: ${opts.base}`);
 
   const args = branch
     ? ['worktree', 'add', '-b', branch, dir, base]
@@ -258,7 +259,7 @@ async function escapingSymlinks(dir: string, _base: Sha, head: Sha): Promise<str
   if (tree.code !== 0) return [`tree could not be read: ${tree.stderr.trim()}`];
   const links = new Map<string, string>();
   for (const rec of tree.stdout.split('\0').filter(Boolean)) {
-    const m = /^(\d{6}) (\w+) ([0-9a-f]{40})\t([\s\S]+)$/.exec(rec);
+    const m = TREE_ENTRY.exec(rec);
     if (!m || m[1] !== '120000') continue;
     const blob = await gitRun(dir, ['cat-file', 'blob', m[3]!]);
     if (blob.code !== 0) return [`${m[4]!.replaceAll('\\', '/')} -> unreadable`];

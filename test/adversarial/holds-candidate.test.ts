@@ -22,7 +22,7 @@ test('HOLDS: a maker that reports the base revision as its candidate head is blo
   try {
     const out = await run(p);
     notReady(out);
-    assert.match(out.reasons.join(' '), /maker reported head [0-9a-f]{40} but the worktree is at [0-9a-f]{40}/);
+    assert.match(out.reasons.join(' '), /maker reported head [0-9a-f]{40,64} but the worktree is at [0-9a-f]{40,64}/);
     assert.equal(r.calls.checker.length, 0, 'no checker is started for a candidate the maker misreported');
   } finally { p.cleanup(); }
 });

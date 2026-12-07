@@ -3,6 +3,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
 import { dirname, join } from 'node:path';
 import { type Result, ok, fail } from '../domain/result.ts';
 import type { Sha } from '../domain/types.ts';
+import { BLOB_HEADER, isCommitId, TREE_ENTRY } from '../domain/commit.ts';
 import { digestOf, sha256Hex } from '../domain/digest.ts';
 import { gitRun, isInside, removeWorkspace, restrictWorktree } from './index.ts';
 
@@ -139,7 +140,7 @@ function pristineGitEnv(): Record<string, string> {
  */
 export async function materializeHead(opts: MaterializeOptions): Promise<Result<Materialized>> {
   const { repoRoot, head, dir } = opts;
-  if (!/^[0-9a-f]{40}$/.test(head)) return fail(`not a commit id: ${head}`);
+  if (!isCommitId(head)) return fail(`not a commit id: ${head}`);
   if (isInside(repoRoot, dir)) return fail(`materialized dir must be outside the repository: ${dir}`);
   if (opts.stateDir && isInside(opts.stateDir, dir)) return fail(`materialized dir must be outside the private state dir: ${dir}`);
   if (existsSync(dir) && readdirSync(dir).length > 0) return fail(`materialized dir exists and is not empty: ${dir}`);
@@ -149,7 +150,7 @@ export async function materializeHead(opts: MaterializeOptions): Promise<Result<
   if (tree.code !== 0) return fail(`git ls-tree failed: ${tree.stderr.trim()}`);
   const entries: Array<{ mode: string; sha: string; path: string; segs: string[] }> = [];
   for (const rec of tree.stdout.split('\0').filter(Boolean)) {
-    const m = /^(\d{6}) (\w+) ([0-9a-f]{40})\t([\s\S]+)$/.exec(rec);
+    const m = TREE_ENTRY.exec(rec);
     if (!m) return fail(`unreadable tree entry: ${JSON.stringify(rec)}`);
     const segs = cleanSegments(m[4]!);
     if (!segs) return fail(`candidate tree has an unsafe path: ${JSON.stringify(m[4])}`);
@@ -177,7 +178,7 @@ export async function materializeHead(opts: MaterializeOptions): Promise<Result<
       if (e.mode === '160000') { mkdirSync(dest, { recursive: true }); continue; }
       child.stdin.write(`${e.sha}\n`);
       const hdr = await reader.line();
-      const hm = hdr === null ? null : /^([0-9a-f]{40}) blob (\d+)$/.exec(hdr);
+      const hm = hdr === null ? null : BLOB_HEADER.exec(hdr);
       if (!hm) { await undo(); return fail(`could not read blob ${e.sha} for ${e.path}: ${hdr ?? 'git closed'}`); }
       const body = await reader.bytes(Number(hm[2]));
       if (!body) { await undo(); return fail(`short read for ${e.path}`); }

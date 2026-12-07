@@ -36,7 +36,7 @@ function readStrings(raw: Obj, key: string, errors: string[]): string[] {
 
 const TOP_KEYS = [
   'projectId', 'arcstackVersion', 'checks', 'maxAttempts', 'maxRepeatedFindings', 'sliceWallClockMs',
-  'allowPush', 'allowDraftPr', 'exportDestinations', 'includeInPacket', 'runner',
+  'allowPush', 'allowDraftPr', 'exportDestinations', 'includeInPacket', 'runner', 'releaseAuthority',
 ];
 const RUNNER_KEYS = ['command', 'args', 'timeoutMs'];
 const CHECK_KEYS = ['id', 'kind', 'command', 'args', 'cwd', 'timeoutMs', 'required', 'guardPaths'];
@@ -144,6 +144,11 @@ export function validatePolicy(raw: unknown): Result<ProjectPolicy> {
   };
   const runner = readRunner(raw['runner'], errors);
   if (runner) policy.runner = runner;
+  const authority = raw['releaseAuthority'];
+  if (authority !== undefined) {
+    if (typeof authority !== 'string') errors.push('releaseAuthority: must be a string naming the person who may authorize release');
+    else if (authority.trim() !== '') policy.releaseAuthority = authority.trim();
+  }
   return errors.length > 0 ? fail(...errors) : ok(policy);
 }
 

@@ -57,3 +57,29 @@ test('nested briefRef and policy shapes are checked, including extra keys', () =
   assert.ok(errs.some((e) => e.includes('policy.allowPush')));
   assert.ok(errs.some((e) => e.includes('policy.allowTunnel')));
 });
+
+// Git repositories use SHA-1 (40 hex) or SHA-256 (64 hex) object ids. The bridge accepts both and nothing else.
+import { validateBridgeResult } from '../../src/bridge/index.ts';
+import { resultFor } from './fixtures.ts';
+import type { Invocation } from '../../src/bridge/index.ts';
+
+test('SHA-256: a 64-hex inputRevision is echoed and a 64-hex candidateHead is accepted; 40-hex still is', () => {
+  const rev = 'c'.repeat(64);
+  const inv = validateInvocation(invocation({ inputRevision: rev }));
+  assert.ok(inv.ok);
+  assert.equal(inv.value.inputRevision, rev);
+  for (const head of ['d'.repeat(64), 'd'.repeat(40)]) {
+    const r = validateBridgeResult(resultFor(inv.value as Invocation, { candidateHead: head }));
+    assert.equal(r.ok, true, r.ok ? '' : r.errors.join(';'));
+  }
+});
+
+test('a candidateHead of 41, 63 or 65 hex characters is refused', () => {
+  const inv = validateInvocation(invocation());
+  assert.ok(inv.ok);
+  for (const n of [41, 63, 65]) {
+    const r = validateBridgeResult(resultFor(inv.value as Invocation, { candidateHead: 'd'.repeat(n) }));
+    assert.equal(r.ok, false, `${n} hex`);
+    assert.match(r.ok ? '' : r.errors.join(';'), /candidateHead: must be a full git commit id/);
+  }
+});

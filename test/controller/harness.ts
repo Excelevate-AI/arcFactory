@@ -66,8 +66,8 @@ export interface Project {
   cleanup(): void;
 }
 
-export function makeProject(over: { map?: ProjectMap; policy?: ProjectPolicy; runner?: RoleRunner; mode?: ControllerDeps['mode']; files?: Record<string, string> } = {}): Project {
-  const repo = makeRepo({ 'README.md': 'hello\n', 'src/a.ts': 'export const a = 1;\n', ...over.files });
+export function makeProject(over: { map?: ProjectMap; policy?: ProjectPolicy; runner?: RoleRunner; mode?: ControllerDeps['mode']; files?: Record<string, string>; objectFormat?: 'sha1' | 'sha256' } = {}): Project {
+  const repo = makeRepo({ 'README.md': 'hello\n', 'src/a.ts': 'export const a = 1;\n', ...over.files }, over.objectFormat ? { objectFormat: over.objectFormat } : {});
   const stateDir = join(realpathSync(mkdtempSync(join(tmpdir(), 'arcf-state-'))), 'state');
   const clock = testClock();
   const opened = openRunStore(stateDir, clock);

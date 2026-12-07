@@ -12,6 +12,7 @@ import { detectWeakenedTests, guardChanges } from '../../src/checks/index.ts';
 import { canonicalJson } from '../../src/domain/digest.ts';
 import { approvalKeyFile, openApprovalSigner, openRunStore, projectStateDir } from '../../src/store/index.ts';
 import { baseMap, basePolicy, baseSlice, checkerPasses, makeProject, roles, resultFor, briefOf } from '../controller/harness.ts';
+import { fakeObjectId } from '../workspace/helpers.ts';
 import type { Harness } from './support.ts';
 import { cliProject, customMaker, DONE, git, mapObject, recipeJson, makeHarness, tmp, rm, T0, writeIn } from './support.ts';
 
@@ -45,7 +46,7 @@ test('DEFECT: a candidate that adds a submodule (gitlink) to an arbitrary commit
       DONE(c);
       // The directory must exist or the maker's `git add -A` silently drops the gitlink and the candidate has no submodule.
       mkdirSync(join(c.dir, 'src/feature/vendor'), { recursive: true });
-      git(c.dir, 'update-index', '--add', '--cacheinfo', `160000,${'a'.repeat(40)},src/feature/vendor`);
+      git(c.dir, 'update-index', '--add', '--cacheinfo', `160000,${fakeObjectId(c.dir, 'a')},src/feature/vendor`);
     });
     assert.notEqual(out.label, 'ready_for_owner_review', `guard flagged: ${out.guard.flagged}; a submodule pointer is unreviewed third-party code`);
   });

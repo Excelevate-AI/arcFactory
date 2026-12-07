@@ -28,7 +28,7 @@ test('a ready run stages a verified proof packet privately, with the five-line r
     assert.equal(out.fiveLineReport.length, 5);
     assert.match(out.fiveLineReport[0]!, new RegExp(`^Change: \\[SIMULATED DEMO DATA\\] S1 "Feature file" candidate ${head.slice(0, 7)} on base ${p.repo.base.slice(0, 7)}, 1 file changed\\.$`));
     assert.match(out.fiveLineReport[1]!, /executed 1 of 1 checks on [0-9a-f]{7}: pass 1, fail 0, blocked 0; planned, not yet run: none; checker: pass\.$/);
-    assert.match(out.fiveLineReport[3]!, /^Assumption: base revision [0-9a-f]{40} is the repository HEAD at admission/);
+    assert.match(out.fiveLineReport[3]!, /^Assumption: base revision [0-9a-f]{40,64} is the repository HEAD at admission/);
     assert.deepEqual(out.assumptions.slice(0, 2), [
       `base revision ${p.repo.base} is the repository HEAD at admission`,
       'no data beyond the repository is permitted: the slice declares no allowedData',
