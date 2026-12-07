@@ -250,6 +250,6 @@ export async function verifyMaterialized(m: Materialized): Promise<boolean> {
 }
 
 /** Remove a materialized worktree and its registration. Idempotent. */
-export async function removeMaterialized(repoRoot: string, dir: string): Promise<Result<true>> {
-  return removeWorkspace({ repoRoot, dir, base: '', branch: null });
+export async function removeMaterialized(repoRoot: string, dir: string, opts: { attempts?: number } = {}): Promise<Result<true>> {
+  return removeWorkspace({ repoRoot, dir, base: '', branch: null }, opts);
 }

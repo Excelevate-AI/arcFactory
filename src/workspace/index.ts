@@ -147,15 +147,16 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
  * On Windows a process that just exited (git, a check) can still hold files for a moment, so removal is retried
  * before it is reported; the failure carries git's own reason.
  */
-export async function removeWorkspace(ws: Workspace): Promise<Result<true>> {
+export async function removeWorkspace(ws: Workspace, opts: { attempts?: number } = {}): Promise<Result<true>> {
+  const attempts = Math.max(1, opts.attempts ?? 8);
   let lastGit = '';
   let lastFs = '';
-  for (let attempt = 0; attempt < 8 && existsSync(ws.dir); attempt++) {
+  for (let attempt = 0; attempt < attempts && existsSync(ws.dir); attempt++) {
     if (attempt > 0) await sleep(150 * attempt);
     const removed = await gitRun(ws.repoRoot, ['worktree', 'remove', '--force', '--force', ws.dir]);
     lastGit = removed.stderr.trim();
     if (!existsSync(ws.dir)) break;
-    try { rmSync(ws.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { lastFs = (e as Error).message; }
+    try { rmSync(ws.dir, { recursive: true, force: true, ...(attempts > 1 ? { maxRetries: 5, retryDelay: 100 } : {}) }); } catch (e) { lastFs = (e as Error).message; }
   }
   if (existsSync(ws.dir)) return fail(`could not delete ${ws.dir}: ${lastFs || lastGit || 'unknown reason'}`);
   const pruned = await gitRun(ws.repoRoot, ['worktree', 'prune']);

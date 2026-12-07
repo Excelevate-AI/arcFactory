@@ -58,7 +58,9 @@ export function pristineView(st: RunState, attempt: number, candidate: Candidate
       const intent = st.store.intend({ runId: st.runId, sliceId: st.input.sliceId, kind: 'snapshot.remove', target: dir, idempotencyKey: rkey });
       if (!intent.ok) return;
       await boundary(st, 'snapshot.removing', { key: rkey, dir });
-      const removed = await removeMaterialized(st.deps.repoRoot, dir);
+      // A cancelled run does not wait for a check it abandoned: on Windows that process can still hold the directory.
+      // One attempt, then it is a leftover that resume or `clean` discards.
+      const removed = await removeMaterialized(st.deps.repoRoot, dir, st.deps.signal?.aborted ? { attempts: 1 } : {});
       made = null;
       if (removed.ok) st.store.confirm(rkey, { dir });
       else st.store.markUnknown(rkey, { error: removed.errors.join('; ') });
