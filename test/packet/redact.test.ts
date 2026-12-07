@@ -88,3 +88,46 @@ test('the redaction rules are exported so other modules can reuse the same list'
   assert.ok(Array.isArray(mod.REDACTION_RULES) && mod.REDACTION_RULES.length >= 10);
   for (const r of mod.REDACTION_RULES) assert.ok(r.pattern instanceof RegExp && typeof r.kind === 'string');
 });
+
+// ---- N14-N17: second-pass bypasses ----
+test('N14: a password inside JSON that is itself inside a JSON string is masked, and the surrounding structure survives', () => {
+  const inner = JSON.stringify({ user: 'a', password: 'hunter2-secret-value', ok: 1 });
+  const out = redact(JSON.stringify({ log: inner })).text;
+  assert.ok(!out.includes('hunter2'), out);
+  assert.match(out, /\\"user\\":\\"a\\"/);
+  assert.match(out, /\\"ok\\":1/);
+});
+
+test('N15: a quoted passphrase with spaces is masked to its closing quote; text after it is kept; single quotes, passphrase and empty values behave', () => {
+  assert.equal(redact('db password="correct horse battery staple" retry').text, 'db password="[REDACTED:credential]" retry');
+  assert.equal(redact("passphrase: 'two words' next").text, "passphrase: '[REDACTED:credential]' next");
+  assert.equal(redact('password="" user="bob"').text, 'password="" user="bob"');
+  const once = redact('password="correct horse"').text;
+  assert.equal(redact(once).text, once, 'idempotent');
+});
+
+test('N16: a token soft-wrapped across two lines is masked wherever it was cut; a following ordinary word is not swallowed', () => {
+  const gh = 'ghp_' + 'Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2';
+  for (const cut of [8, 14, 25]) {
+    const out = redact(`seen: ${gh.slice(0, cut)}\n  ${gh.slice(cut)}\nnext`).text;
+    assert.ok(!out.includes(gh.slice(cut)) && !out.includes(gh.slice(0, cut)), `cut ${cut}: ${out}`);
+    assert.match(out, /\nnext$/);
+  }
+  const sk = 'sk-proj-Zx9Qw8Er7Ty6Ui5Op4As3Df2';
+  assert.equal(redact(`${sk}\nAuthorization header follows`).text, '[REDACTED:api-key]\nAuthorization header follows');
+  assert.equal(redact('a line ending with ghp_\nand more words').text, 'a line ending with ghp_\nand more words');
+});
+
+test('N17: DB_PASS, PASS=, Authorization: Token and Cookie headers are masked; counters and prose that merely say pass are not', () => {
+  for (const [line, secret] of [['DB_PASS=s3cr3t-value-123', 's3cr3t'], ['PASS=s3cr3t-value-123', 's3cr3t'], ['db.pass: s3cr3t-value-123', 's3cr3t'], ['Authorization: Token s3cr3t-value-123456', 's3cr3t'],
+    ['Authorization: ApiKey s3cr3t-value-123456', 's3cr3t'], ['Cookie: session=s3cr3t-value-123456; theme=dark', 's3cr3t'], ['Set-Cookie: sid=s3cr3t-value-123456; HttpOnly', 's3cr3t'], ['AUTH_COOKIE=s3cr3t-value-123', 's3cr3t']] as const) {
+    assert.ok(!redact(line).text.includes(secret), `${line} -> ${redact(line).text}`);
+  }
+  assert.equal(redact('Authorization: Token s3cr3t-value-123456').text, 'Authorization: [REDACTED:auth-header]');
+  assert.equal(redact('Cookie: a=1; b=2').text, 'Cookie: [REDACTED:cookie]');
+  for (const benign of ['tests_pass: 12', 'pass: true', 'PASS=1', 'bypass=cache', 'compass: north', 'passed=12 failed=0', 'pass_count: 3', 'Authorization header is required', 'the cookie banner appears', 'sh -c pass']) {
+    assert.equal(redact(benign).text, benign, benign);
+  }
+  const idem = redact('Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123').text;
+  assert.equal(redact(idem).text, idem);
+});

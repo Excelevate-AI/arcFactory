@@ -5,9 +5,9 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { type Result, ok, fail } from '../domain/result.ts';
 import { digestOf, sha256Hex } from '../domain/digest.ts';
 import type { Candidate, Clock, Sha } from '../domain/types.ts';
-import { symlinkEscapes } from './materialize.ts';
+import { unsafeSymlinks } from './materialize.ts';
 
-export { materializeHead, removeMaterialized, symlinkEscapes, treeDigest, verifyMaterialized } from './materialize.ts';
+export { materializeHead, removeMaterialized, symlinkEscapes, treeDigest, unsafeSymlinks, verifyMaterialized } from './materialize.ts';
 export type { Materialized, MaterializeOptions } from './materialize.ts';
 
 export interface Workspace {
@@ -201,6 +201,9 @@ export async function captureCandidate(ws: Workspace, opts: CaptureOptions): Pro
   const anc = await gitRun(ws.dir, ['merge-base', '--is-ancestor', ws.base, 'HEAD']);
   if (anc.code !== 0) return fail(`worktree HEAD does not descend from base ${ws.base}`);
 
+  // A gitlink the maker staged or committed is judged before `add -A`, which would silently drop one whose directory is absent.
+  const staged0 = await changedGitlinks(ws.dir, ws.base, null);
+  if (staged0.length > 0) return fail(`submodule (gitlink) changed, which checks and the checker cannot observe: ${staged0.join(', ')}`);
   const add = await gitRun(ws.dir, ['add', '-A']);
   if (add.code !== 0) return fail(`git add failed: ${add.stderr.trim()}`);
   const staged = await gitRun(ws.dir, ['diff', '--cached', '--quiet']);
@@ -219,30 +222,49 @@ export async function captureCandidate(ws: Workspace, opts: CaptureOptions): Pro
   if (diff.code !== 0) return fail(`git diff failed: ${diff.stderr.trim()}`);
   const changedPaths = diff.stdout.split('\0').filter(Boolean).map((p) => p.replaceAll('\\', '/')).sort();
   if (changedPaths.length === 0) return fail('no_changes');
+  const gitlinks = await changedGitlinks(ws.dir, ws.base, head);
+  if (gitlinks.length > 0) return fail(`submodule (gitlink) changed, which checks and the checker cannot observe: ${gitlinks.join(', ')}`);
   const links = await escapingSymlinks(ws.dir, ws.base, head);
   if (links.length > 0) return fail(`symlink(s) point outside the repository: ${links.join(', ')}`);
   return ok({ sliceId: opts.sliceId, attempt: opts.attempt, base: ws.base, head, changedPaths, capturedAt: at });
 }
 
 /**
- * Changed entries of git mode 120000 whose target is absolute or climbs out of the repository (D18). Scope checking is on path
- * names; a link inside an allowed directory could otherwise let a check or a reviewer read, or a later export write, elsewhere.
- * Relative links that stay inside the repository are fine. Returns `path -> target` descriptions.
+ * Changed paths whose old or new git mode is 160000 (a submodule pointer, N2). The pointer names a commit of another repository;
+ * materialization writes an empty directory there, so no check ever ran against it and no checker saw it. Any change is refused
+ * (a candidate cannot be "ready" on code that was never present), and the path is listed.
  */
-async function escapingSymlinks(dir: string, base: Sha, head: Sha): Promise<string[]> {
-  const raw = await gitRun(dir, ['diff', '--raw', '-z', '--no-renames', '--no-abbrev', base, head]);
+async function changedGitlinks(dir: string, base: Sha, head: Sha | null): Promise<string[]> {
+  // `head === null` compares the index (which holds HEAD plus anything staged) with base.
+  const raw = await gitRun(dir, head === null ? ['diff-index', '--cached', '--raw', '-z', '--no-renames', '--no-abbrev', base] : ['diff', '--raw', '-z', '--no-renames', '--no-abbrev', base, head]);
   if (raw.code !== 0) return [`diff could not be read: ${raw.stderr.trim()}`];
   const parts = raw.stdout.split('\0');
   const out: string[] = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
-    const m = /^:(\d{6}) (\d{6}) [0-9a-f]{40} ([0-9a-f]{40}) (\w)/.exec(parts[i]!);
-    const path = parts[i + 1]!;
-    if (!m || m[2] !== '120000') continue;
-    const blob = await gitRun(dir, ['cat-file', 'blob', m[3]!]);
-    const target = blob.stdout;
-    if (blob.code !== 0 || symlinkEscapes(path, target)) out.push(`${path.replaceAll('\\', '/')} -> ${blob.code === 0 ? target : 'unreadable'}`);
+    const m = /^:(\d{6}) (\d{6}) /.exec(parts[i]!);
+    if (m && (m[1] === '160000' || m[2] === '160000')) out.push(parts[i + 1]!.replaceAll('\\', '/'));
   }
   return out;
+}
+
+/**
+ * Symlinks of the candidate tree (git mode 120000) that are unsafe once the other links of the same tree are followed: absolute,
+ * leaving the repository, or looping (N1; D18). Scope checking is on path names; a link inside an allowed directory could otherwise let
+ * a check or a reviewer read, or a later export write, elsewhere. The whole head tree is resolved, not only the changed links,
+ * because changing `d` can redirect an unchanged `e` that passes through it. Returns `path -> target` descriptions.
+ */
+async function escapingSymlinks(dir: string, _base: Sha, head: Sha): Promise<string[]> {
+  const tree = await gitRun(dir, ['ls-tree', '-r', '-z', '--full-tree', head]);
+  if (tree.code !== 0) return [`tree could not be read: ${tree.stderr.trim()}`];
+  const links = new Map<string, string>();
+  for (const rec of tree.stdout.split('\0').filter(Boolean)) {
+    const m = /^(\d{6}) (\w+) ([0-9a-f]{40})\t([\s\S]+)$/.exec(rec);
+    if (!m || m[1] !== '120000') continue;
+    const blob = await gitRun(dir, ['cat-file', 'blob', m[3]!]);
+    if (blob.code !== 0) return [`${m[4]!.replaceAll('\\', '/')} -> unreadable`];
+    links.set(m[4]!.replaceAll('\\', '/'), blob.stdout);
+  }
+  return unsafeSymlinks(links).map((b) => `${b.path} -> ${b.target}${b.reason === 'loop' ? ' (loop)' : ''}`);
 }
 
 /** True only while the worktree is still exactly this candidate: same HEAD and nothing uncommitted. */

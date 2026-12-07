@@ -20,3 +20,11 @@ test('sanitize masks secrets (including multi-line PEM bodies) before escaping, 
   assert.ok(!t.includes('\n'));
   assert.match(t, /\\nREADY$/);
 });
+
+test('N18: zero-width, word-joiner, bidi marks and tag characters become visible escapes; ordinary non-ASCII text is untouched', () => {
+  const out = sanitize('rea​dy ⁠for\u{E0041}‏؜﻿ end');
+  assert.doesNotMatch(out, /[​-‏⁠-⁤؜﻿\u{e0000}-\u{e007f}]/u);
+  assert.equal(out, 'rea\\u200bdy \\u2060for\\u{e0041}\\u200f\\u061c\\ufeff end');
+  assert.equal(sanitize('naïve café 日本語 ✓ émoji 👍'), 'naïve café 日本語 ✓ émoji 👍');
+  assert.equal(sanitize('a‍️b'.replace('‍', '')), 'a️b', 'variation selectors are not format controls here');
+});

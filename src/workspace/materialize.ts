@@ -47,6 +47,50 @@ export function symlinkEscapes(linkPath: string, target: string): boolean {
   return false;
 }
 
+/** Most links one resolution may follow before it is called a loop (POSIX `SYMLOOP_MAX` is 40 on Linux). */
+const MAX_LINK_HOPS = 40;
+
+/**
+ * Resolve every symlink of a tree for real, against the other links of that same tree, and return the ones that are unsafe.
+ * `symlinkEscapes` looks at one link's text; that misses a chain (`d -> ..`, then `e -> d/../../../..`: lexically the second
+ * stays inside, but once `d` is followed it climbs above the root). This walks each link's target segment by segment, replacing
+ * any segment that is itself a link by that link's target (bounded hops, so a loop is refused), and flags a link when the final
+ * resolution leaves the root, is absolute, or loops. A target that merely does not exist is allowed (a dangling link in the
+ * repository is the repository's own business; it cannot read anything). `links` maps repo-relative path -> link text.
+ */
+export function unsafeSymlinks(links: ReadonlyMap<string, string>): Array<{ path: string; target: string; reason: 'escapes' | 'loop' }> {
+  const table = new Map<string, string>();
+  for (const [p, t] of links) table.set(p.replaceAll('\\', '/'), t);
+  const bad: Array<{ path: string; target: string; reason: 'escapes' | 'loop' }> = [];
+  for (const [path, target] of table) {
+    const verdict = resolveLink(table, path, target);
+    if (verdict !== 'inside') bad.push({ path, target, reason: verdict });
+  }
+  return bad;
+}
+
+function resolveLink(table: ReadonlyMap<string, string>, linkPath: string, target: string): 'inside' | 'escapes' | 'loop' {
+  const first = target.replaceAll('\\', '/');
+  if (first === '' || first.startsWith('/') || /^[A-Za-z]:/.test(first) || first.includes('\0')) return 'escapes';
+  const cur = linkPath.split('/').slice(0, -1);
+  const pending = first.split('/').reverse(); // next segment last, so pop() takes it
+  let hops = 1;
+  while (pending.length > 0) {
+    const seg = pending.pop()!;
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') { if (cur.length === 0) return 'escapes'; cur.pop(); continue; }
+    cur.push(seg);
+    const t = table.get(cur.join('/'));
+    if (t === undefined) continue;
+    if (++hops > MAX_LINK_HOPS) return 'loop';
+    const tt = t.replaceAll('\\', '/');
+    if (tt === '' || tt.startsWith('/') || /^[A-Za-z]:/.test(tt) || tt.includes('\0')) return 'escapes';
+    cur.pop(); // relative targets resolve from the link's directory
+    for (const s of tt.split('/').reverse()) pending.push(s);
+  }
+  return 'inside';
+}
+
 /** Minimal incremental reader over a `git cat-file --batch` stdout stream. */
 class BatchReader {
   private buf = Buffer.alloc(0);
@@ -149,6 +193,8 @@ export async function materializeHead(opts: MaterializeOptions): Promise<Result<
       files++;
     }
     cleanup();
+    const chained = unsafeSymlinks(new Map(deferred.map((l) => [l.path, l.target])));
+    if (chained.length > 0) { await undo(); return fail(`symlink ${chained[0]!.path} ${chained[0]!.reason === 'loop' ? 'loops' : 'resolves outside the repository'} once the links it passes through are followed: ${chained.map((c) => `${c.path} -> ${c.target}`).join(', ')}`); }
     for (const l of deferred) {
       const dest = join(dir, ...l.path.split('/'));
       mkdirSync(dirname(dest), { recursive: true });

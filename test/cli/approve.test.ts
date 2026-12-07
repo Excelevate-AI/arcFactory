@@ -112,7 +112,7 @@ test('approve signs what it records; the key sits outside the state dir; an appr
     const events = store(h).read();
     assert.ok(events.ok);
     const granted = events.value.filter((e) => e.type === 'approval.granted').at(-1)!;
-    assert.match(String(granted.data['approvalMac']), /^[0-9a-f]{64}$/);
+    assert.match(String(granted.data['approvalMac']), /^v2:[0-9a-f]{64}$/);
 
     // The honest case works.
     const ok = await h.run('packet', 'export', dest, '--yes');

@@ -15,7 +15,7 @@ export interface StatusInput {
    * without a valid one neither settles a waiting item nor counts, and is reported in `warnings` as bad_signature.
    * Absent: the events are trusted as they are (library callers and tests); the CLI always supplies it.
    */
-  signatureCheck?: (approval: Approval, mac: unknown) => boolean;
+  signatureCheck?: (approval: Approval, mac: unknown, signed?: unknown) => boolean;
   /** Result of `evaluateReadiness` for the current slice, when the caller computed it. */
   readiness?: { state: 'ready_for_owner_review' | 'not_ready'; reasons: string[] };
 }

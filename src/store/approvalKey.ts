@@ -9,7 +9,7 @@ import type { Result } from '../domain/result.ts';
  * Tamper-evident approvals.
  *
  * `arcfactory approve`, `plan approve` and `packet export --as` sign what they record with HMAC-SHA256 over the canonical JSON
- * of the approval, using a random per-project key kept OUTSIDE the state directory and the maker workspaces
+ * of the whole recorded payload (the event data, including the waiting id it settles; MAC format `v2:<hex>`), using a random per-project key kept OUTSIDE the state directory and the maker workspaces
  * (`<arcfactory data root>/keys/<state dir name>.key`, mode 0600 where the platform supports it). Every consumer that reads an
  * approval back out of the run log verifies the MAC and treats an unsigned or invalid one as absent.
  *
@@ -19,7 +19,9 @@ import type { Result } from '../domain/result.ts';
  * needs the runtime sandbox (docs/DESIGN.md, ADR-001).
  */
 
-const DOMAIN = 'arcfactory.approval.mac/1\n';
+/** Versioned: format 2 covers the whole event payload (N11). The old bare-hex format (domain `/1`, approval object only) is never accepted. */
+const DOMAIN = 'arcfactory.approval.mac/2\n';
+const MAC_FORMAT = /^v2:[0-9a-f]{64}$/;
 const KEY_PATTERN = /^[0-9a-f]{64}$/;
 
 export interface ApprovalKeyOptions {
@@ -46,14 +48,14 @@ export function approvalKeyFile(opts: Pick<ApprovalKeyOptions, 'stateDir' | 'key
 }
 
 function macOf(key: Buffer, value: unknown): string {
-  return createHmac('sha256', key).update(DOMAIN).update(canonicalJson(value)).digest('hex');
+  return `v2:${createHmac('sha256', key).update(DOMAIN).update(canonicalJson(value)).digest('hex')}`;
 }
 
 function verifierFor(key: Buffer | null): ApprovalVerifier {
   return {
     verify(value, mac) {
-      if (key === null || typeof mac !== 'string' || !/^[0-9a-f]{64}$/.test(mac)) return false;
-      try { return timingSafeEqual(Buffer.from(macOf(key, value), 'hex'), Buffer.from(mac, 'hex')); } catch { return false; }
+      if (key === null || typeof mac !== 'string' || !MAC_FORMAT.test(mac)) return false;
+      try { return timingSafeEqual(Buffer.from(macOf(key, value).slice(3), 'hex'), Buffer.from(mac.slice(3), 'hex')); } catch { return false; }
     },
   };
 }

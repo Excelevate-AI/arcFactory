@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openWaiting, readApprovalLedger } from '../../src/policy/index.ts';
+import { approvalSignedPayload, openWaiting, readApprovalLedger } from '../../src/policy/index.ts';
 import type { Approval, RunEvent } from '../../src/domain/types.ts';
 
 const HEAD = 'a'.repeat(40);
@@ -74,4 +74,20 @@ test('openWaiting: a later packet.exported for the same run, slice and candidate
   assert.equal(open(exportedAt('/repo/out/S1-aaaaaaa', { sliceId: 'S2' })), 1, 'a different slice');
   assert.equal(open(exportedAt('/repo/out/S1-aaaaaaa', { runId: 'run-2' })), 1, 'a different run');
   assert.ok(none);
+});
+
+test('N11: the signature covers the whole event payload, so a signed approval cannot be moved onto another waiting id or have a field changed', () => {
+  const sign = (signed: unknown) => `sig:${JSON.stringify(signed)}`;
+  const strict = (_a: Approval, mac: unknown, signed?: unknown) => signed !== undefined && mac === sign(signed);
+  const data = { id: 'w1', approvalId: 'good', action: 'export_packet', target: '/repo/out', candidateHead: HEAD, approval: approval('good') };
+  const signedEvent = (d: Record<string, unknown>) => ev('approval.granted', { ...d, approvalMac: sign(approvalSignedPayload(d)) });
+  const good = signedEvent(data);
+  assert.equal(readApprovalLedger([good], strict).approvals.length, 1, 'positive control');
+  const moved = ev('approval.granted', { ...good.data, id: 'w-other' });
+  const retargeted = ev('approval.granted', { ...good.data, target: '/elsewhere' });
+  const extra = ev('approval.granted', { ...good.data, resolves: 'w-other' });
+  const ledger = readApprovalLedger([moved, retargeted, extra], strict);
+  assert.equal(ledger.approvals.length, 0);
+  assert.equal(ledger.forged.length, 3);
+  assert.equal(ledger.settles(moved), false);
 });

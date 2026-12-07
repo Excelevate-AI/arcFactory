@@ -94,3 +94,29 @@ test('replacing an assertion with an equivalent one is still reported once (revi
   const f = detectWeakenedTests(diff('-  assert.equal(a, 1);\n+  assert.equal(a, 2);'));
   assert.equal(f.length, 1);
 });
+
+test('N3/N6: Go, pytest, JUnit/Kotlin test files and the python/make/gradle drivers are guard paths; a new, ordinary source file is not', () => {
+  const py: CheckDefinition = { id: 'p', kind: 'test', command: 'python', args: ['-m', 'pytest'], timeoutMs: 1, required: true };
+  const tests = ['pkg/auth_test.go', 'app/test_models.py', 'app/models_test.py', 'conftest.py', 'src/AuthTest.java', 'src/AuthTests.kt', 'src/AuthIT.java', 'spec/a_spec.rb', '.gitmodules', 'sub/.gitmodules'];
+  assert.deepEqual(guardChanges(tests, []).paths, tests, 'name-based: no configured check is needed');
+  const drivers = ['pytest.ini', 'tox.ini', 'setup.cfg', 'pyproject.toml', '.coveragerc', 'Makefile', 'justfile', 'karma.conf.js', 'vitest.config.ts', 'build.gradle.kts', 'Cargo.toml'];
+  assert.deepEqual(guardChanges(drivers, [py]).paths, drivers);
+  assert.equal(guardChanges(drivers, []).flagged, false, 'drivers are config: derived from a configured check, as before');
+  assert.equal(guardChanges(['pkg/auth.go', 'app/models.py', 'src/Auth.java', 'src/latest.py', 'src/testing_utils.go', 'src/Testimonial.java'], [py]).flagged, false);
+});
+
+test('N3/N4: skips and removed assertions are recognised in Go, pytest, JUnit and Rust; adding an ordinary test is not weakening', () => {
+  const added = ['\tt.Skip("later")', '\tt.Skipf("x %d", 1)', '    pytest.skip("later")', '    @pytest.mark.xfail', '    self.skipTest("x")', '    @Disabled', '    @Ignore("x")', '#[ignore]', '  fit("a", f)'];
+  for (const l of added) assert.equal(detectWeakenedTests(diff(`+${l}`)).length, 1, l);
+  const removed = ['\tassert_eq!(add(1, 2), 3);', '\tassert!(ok);', '\trequire.Equal(t, 3, Add(1, 2))', '\tassert.NoError(t, err)', '\tif got != want { t.Errorf("bad %v", got) }', '    with pytest.raises(ValueError):', '    assertThat(x).isEqualTo(3);'];
+  for (const l of removed) assert.equal(detectWeakenedTests(diff(`-${l}`)).length, 1, l);
+  const benign = ['+func TestNew(t *testing.T) {', '+\trequire.Equal(t, 3, Add(1, 2))', '+    def test_new(self):', '+    @Test', '+    assert_eq!(add(1, 2), 3);', '-\tlet x = 1;', '-const require = createRequire(import.meta.url)', '-  const r = require("x")', '-  x.assertive = true'];
+  for (const l of benign) assert.deepEqual(detectWeakenedTests(diff(l)), [], l);
+});
+
+test('N5: a lowered coverage gate is reported under branches, fail_under, --cov-fail-under; raising it or an unrelated number is not', () => {
+  for (const d of ['-    "branches": 80,\n+    "branches": 10,', '-fail_under = 90\n+fail_under = 10', '-addopts = --cov-fail-under=90\n+addopts = --cov-fail-under=10', '-  lines: 90\n+  lines: 50']) {
+    assert.ok(detectWeakenedTests(diff(d)).some((s) => /lowered threshold/.test(s)), d);
+  }
+  for (const d of ['-fail_under = 80\n+fail_under = 90', '-retries = 5\n+retries = 1', '-timeout = 90\n+timeout = 10']) assert.deepEqual(detectWeakenedTests(diff(d)), [], d);
+});

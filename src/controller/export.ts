@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { exportPacket } from '../packet/index.ts';
+import { exportPacket, verifyStagedPacket } from '../packet/index.ts';
 import type { Manifest, Packet } from '../packet/index.ts';
 import { decideAction, verifyApproval } from '../policy/index.ts';
 import type { ActionRequest } from '../policy/index.ts';
@@ -21,13 +21,15 @@ export type ExportOutcome =
   | { status: 'waiting'; item: DecisionItem }
   | { status: 'refused'; reasons: string[] };
 
-function loadStaged(outcome: RunOutcome): Packet | string {
+function loadStaged(outcome: RunOutcome): (Packet & { jsonText: string }) | string {
   if (!outcome.packet || !outcome.candidate) return 'this run has no staged packet to export';
   try {
     const dir = outcome.packet.dir;
+    const jsonText = readFileSync(join(dir, 'proof-packet.json'), 'utf8');
     return {
       markdown: readFileSync(join(dir, 'proof-packet.md'), 'utf8'),
-      json: JSON.parse(readFileSync(join(dir, 'proof-packet.json'), 'utf8')),
+      json: JSON.parse(jsonText),
+      jsonText,
       manifest: JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')),
     };
   } catch (e) {
@@ -53,6 +55,14 @@ export async function exportSlicePacket(deps: ControllerDeps, outcome: RunOutcom
   const lock = store.acquireWriterLock({ runId: outcome.runId, owner: 'controller-export' });
   if (!lock.ok) return { status: 'refused', reasons: lock.errors };
   const ids = deps.ids ?? randomIdSource;
+  // N13: the staged files are only as good as the record of what the controller generated. Re-verify against the digest the run log
+  // holds (and the sources the packet rests on) before asking anyone for anything; an edited packet is refused, never exported.
+  const log = store.readRun(outcome.runId);
+  const generated = log.ok ? [...log.value].reverse().find((e) => e.type === 'packet.generated' && e.data['dir'] === outcome.packet!.dir && e.data['head'] === candidate.head) : undefined;
+  const sealed = verifyStagedPacket(
+    { markdownText: packet.markdown, jsonText: packet.jsonText, json: packet.json }, generated ? generated.data : null, { repoRoot: deps.repoRoot, now: deps.clock.now() },
+  );
+  if (!sealed.ok) { lock.value.release(); return { status: 'refused', reasons: sealed.errors }; }
   const emit = (type: 'approval.waiting' | 'approval.granted' | 'approval.refused' | 'packet.exported', data: Record<string, unknown>) =>
     store!.append({ type, runId: outcome.runId, sliceId: outcome.sliceId, data });
 

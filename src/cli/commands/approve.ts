@@ -3,7 +3,7 @@ import { HUMAN_REQUIRED_REASON, openWaiting, verifyApproval } from '../../policy
 import type { Approval } from '../../domain/types.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import { approverProblem } from '../approver.ts';
-import { signerFor, verifiedApprovals } from '../approvals.ts';
+import { signedGrant, signerFor, verifiedApprovals } from '../approvals.ts';
 import { confirmAction } from '../confirm.ts';
 import { reportFailure } from '../errors.ts';
 import { newId } from '../ids.ts';
@@ -93,7 +93,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   }
   store.append({
     type: 'approval.granted', runId: item.runId, ...(item.sliceId ? { sliceId: item.sliceId } : {}),
-    data: { id: waitingId, approvalId: approval.id, action, target, ...(candidateHead ? { candidateHead } : {}), approval, approvalMac: signer.sign(approval) },
+    data: signedGrant(signer, { id: waitingId, approvalId: approval.id, action, target, ...(candidateHead ? { candidateHead } : {}), approval }),
   });
   io.stdout.write(`approved: ${waitingId} by ${who} until ${approval.expiresAt}\n`);
   return 0;

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildPacket, exportPacket, fiveLineReport, verifySources } from '../packet/index.ts';
+import { buildPacket, exportPacket, fiveLineReport, renderJson, sealOf, verifySources } from '../packet/index.ts';
 import type { SourceRef } from '../packet/index.ts';
 import { isSimulated } from '../bridge/index.ts';
 import { sha256Hex } from '../domain/digest.ts';
@@ -70,9 +70,10 @@ export async function stagePacket(st: RunState): Promise<void> {
   const key = `${st.runId}:packet.write:${head7}`;
   const intent = st.store.intend({ runId: st.runId, sliceId: frozen.slice.id, kind: 'packet.write', target, idempotencyKey: key, data: { head: candidate.head } });
   if (!intent.ok) { st.reasons.push(`proof packet could not be recorded: ${intent.errors.join('; ')}`); return; }
-  const generated = (dir: string, files: string[]) => {
+  // `seal` digests the text of the files at `dir`, so export can tell a staged packet from an edited one (N13; see packet/seal.ts).
+  const generated = (dir: string, files: string[], seal: { packetDigest: string; readinessDigest: string }) => {
     st.packet = { dir, files };
-    emit(st, 'packet.generated', { dir, status: packet.json.status, head: candidate.head, files: packet.manifest.files }, { attempt: candidate.attempt });
+    emit(st, 'packet.generated', { dir, status: packet.json.status, head: candidate.head, files: packet.manifest.files, ...seal }, { attempt: candidate.attempt });
   };
   if (intent.value.alreadyConfirmed) {
     // A previous process finished (and recovery confirmed) this exact packet: reuse it instead of writing it twice.
@@ -80,7 +81,14 @@ export async function stagePacket(st: RunState): Promise<void> {
     const recorded = st.store.readRun(st.runId);
     const announced = recorded.ok && recorded.value.some((e) => e.type === 'packet.generated' && e.data['head'] === candidate.head);
     if (announced) st.packet = { dir: target, files: names.map((n) => join(target, n)) };
-    else generated(target, names.map((n) => join(target, n)));
+    else {
+      // Crash between writing and announcing: the controller itself wrote these files moments ago, so seal what is on disk now.
+      try {
+        const mdText = readFileSync(join(target, 'proof-packet.md'), 'utf8');
+        const jsText = readFileSync(join(target, 'proof-packet.json'), 'utf8');
+        generated(target, names.map((n) => join(target, n)), sealOf(mdText, jsText, JSON.parse(jsText)));
+      } catch (e) { st.reasons.push(`proof packet could not be re-read to record it: ${(e as Error).message}`); }
+    }
     return;
   }
   const staged = await exportPacket(packet, {
@@ -93,6 +101,6 @@ export async function stagePacket(st: RunState): Promise<void> {
     return;
   }
   await boundary(st, 'packet.written', { dir: staged.value.directory });
-  generated(staged.value.directory, staged.value.files);
+  generated(staged.value.directory, staged.value.files, sealOf(packet.markdown, renderJson(packet.json), packet.json));
   st.store.confirm(key, { directory: staged.value.directory, files: staged.value.files.length });
 }

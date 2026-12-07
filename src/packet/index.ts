@@ -11,6 +11,8 @@ export type { ExportOptions, ExportResult } from './export.ts';
 export { fiveLineReport } from './report.ts';
 export type { FiveLineInput } from './report.ts';
 export { verifySources } from './sources.ts';
+export { packetTextDigest, readinessInputsDigest, sealOf, verifyStagedPacket } from './seal.ts';
+export type { PacketSeal } from './seal.ts';
 export type { VerifySourcesOptions } from './sources.ts';
 export { renderJson } from './render.ts';
 export type * from './types.ts';

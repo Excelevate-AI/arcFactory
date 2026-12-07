@@ -9,7 +9,7 @@ import { readMap } from '../../plan/index.ts';
 import { openWaiting, verifyApproval } from '../../policy/index.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import { approverProblem } from '../approver.ts';
-import { signerFor, verifiedApprovals } from '../approvals.ts';
+import { signedGrant, signerFor, verifiedApprovals } from '../approvals.ts';
 import { confirmAction } from '../confirm.ts';
 import { reportFailure } from '../errors.ts';
 import { newId } from '../ids.ts';
@@ -168,7 +168,7 @@ export async function run(args: string[], io: Io): Promise<number> {
     if (!signer) return 1;
     const made: Approval = { id: newId(io, 'approval'), approver: who!, action: 'export_packet', target: destAbs, scope: sliceScope, candidateHead: staged.head, planRevision: mapResult.value.revision, runId: staged.runId, grantedAt: now, expiresAt: new Date(Date.parse(now) + ttl).toISOString() };
     const waitingItem = events.find((e) => e.type === 'approval.waiting' && e.data['action'] === 'export_packet' && e.data['target'] === destAbs && e.data['candidateHead'] === staged.head);
-    store.append({ type: 'approval.granted', runId: staged.runId, sliceId: staged.sliceId, data: { id: String(waitingItem?.data['id'] ?? made.id), approvalId: made.id, action: made.action, target: made.target, candidateHead: staged.head, approval: made, approvalMac: signer.sign(made) } });
+    store.append({ type: 'approval.granted', runId: staged.runId, sliceId: staged.sliceId, data: signedGrant(signer, { id: String(waitingItem?.data['id'] ?? made.id), approvalId: made.id, action: made.action, target: made.target, candidateHead: staged.head, approval: made }) });
     approval = made;
   }
   const r = await exportSlicePacket(deps, outcome, { destination: destAbs, approval, confirmManifest: () => true });

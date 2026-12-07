@@ -1,5 +1,5 @@
 import type { Approval, RunEvent } from '../domain/types.ts';
-import { readApprovalLedger } from '../policy/index.ts';
+import { approvalSignedPayload, readApprovalLedger } from '../policy/index.ts';
 import type { ApprovalLedger } from '../policy/index.ts';
 import { openApprovalSigner, openApprovalVerifier } from '../store/index.ts';
 import type { ApprovalSigner, RunStore } from '../store/index.ts';
@@ -16,9 +16,10 @@ export function signerFor(io: Io, ctx: ProjectCtx, stage: string): ApprovalSigne
 }
 
 /** Signature check for reading approvals back: never creates a key. A key that cannot be read verifies nothing (fail closed). */
-export function signatureCheck(ctx: ProjectCtx): (approval: Approval, mac: unknown) => boolean {
+export function signatureCheck(ctx: ProjectCtx): (approval: Approval, mac: unknown, signed?: unknown) => boolean {
   const v = openApprovalVerifier({ stateDir: ctx.stateDir });
-  return v.ok ? (a, mac) => v.value.verify(a, mac) : () => false;
+  // With no `signed` payload the check fails closed: an approval alone is no longer what the MAC covers (N11).
+  return v.ok ? (_a, mac, signed) => signed !== undefined && v.value.verify(signed, mac) : () => false;
 }
 
 /**
@@ -39,4 +40,9 @@ export function verifiedApprovals(ctx: ProjectCtx, events: readonly RunEvent[], 
     }
   }
   return ledger;
+}
+
+/** The event data of an `approval.granted` with its MAC over the whole payload (id, approvalId, action, target, candidateHead and the approval). */
+export function signedGrant(signer: ApprovalSigner, data: Record<string, unknown>): Record<string, unknown> {
+  return { ...data, approvalMac: signer.sign(approvalSignedPayload(data)) };
 }

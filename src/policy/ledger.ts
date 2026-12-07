@@ -2,8 +2,23 @@ import path from 'node:path';
 import type { Approval, RunEvent } from '../domain/types.ts';
 import { canonicalJson } from '../domain/digest.ts';
 
-/** Checks one approval against its recorded signature. Supplied by whoever owns the key (the store); policy never sees it. */
-export type SignatureCheck = (approval: Approval, mac: unknown) => boolean;
+/**
+ * Checks one approval event against its recorded signature. Supplied by whoever owns the key (the store); policy never sees it.
+ * `signed` is what the MAC must cover: the WHOLE event payload (`approvalSignedPayload`), not just the approval object, so the
+ * waiting id the event settles (`data.id`), `approvalId`, action, target and candidateHead cannot be edited or copied onto another item.
+ */
+export type SignatureCheck = (approval: Approval, mac: unknown, signed?: unknown) => boolean;
+
+/**
+ * The value an `approval.granted` event's MAC covers (N11): every field of `data` except the MAC itself, under a format tag.
+ * Signers call it on the data they are about to append; the ledger calls it on the data it reads back. A field added to or
+ * changed in the event after signing therefore invalidates it. Old-format MACs (over the approval object alone) are not
+ * accepted: the key store only accepts the versioned format.
+ */
+export function approvalSignedPayload(data: Record<string, unknown>): unknown {
+  const { approvalMac: _mac, ...rest } = data;
+  return { format: 'arcfactory.approval.event/2', data: rest };
+}
 
 export interface ForgedApproval {
   seq: number;
@@ -54,7 +69,7 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
     const a = e.data['approval'] as Partial<Approval> | undefined;
     if (a === undefined || a === null) continue;
     if (!wellFormed(a)) { verdict.set(e.seq, false); note(e, String(e.data['id'] ?? 'unknown')); continue; }
-    if (check && !check(a, e.data['approvalMac'])) { verdict.set(e.seq, false); note(e, a.id); continue; }
+    if (check && !check(a, e.data['approvalMac'], approvalSignedPayload(e.data))) { verdict.set(e.seq, false); note(e, a.id); continue; }
     verdict.set(e.seq, true);
     approvals.push(a);
     authenticIds.add(a.id);

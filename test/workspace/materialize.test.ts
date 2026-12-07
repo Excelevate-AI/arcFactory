@@ -2,7 +2,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync, readFileSync, existsSync, readlinkSync, lstatSync, symlinkSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { materializeHead, removeMaterialized, symlinkEscapes, verifyMaterialized } from '../../src/workspace/index.ts';
+import { materializeHead, removeMaterialized, symlinkEscapes, unsafeSymlinks, verifyMaterialized } from '../../src/workspace/index.ts';
 import { makeRepo, tempDir, git, write } from './helpers.ts';
 
 const cleanups: Array<() => void> = [];
@@ -78,6 +78,28 @@ test('symlinkEscapes: relative targets inside the tree are allowed; absolute and
   assert.equal(symlinkEscapes('link', '/etc/passwd'), true);
   assert.equal(symlinkEscapes('link', 'C:\\x'), true);
   assert.equal(symlinkEscapes('link', ''), true);
+});
+
+test('materializeHead refuses a chain of in-tree symlinks that resolves above the root and leaves nothing behind', async (t) => {
+  if (process.platform === 'win32') return t.skip('POSIX symlinks');
+  const { repo, dir } = repoWith({ 'a/x.txt': 'x\n' });
+  symlinkSync('..', join(repo.root, 'a/d'));
+  symlinkSync('d/../../../..', join(repo.root, 'a/e'));
+  git(repo.root, 'add', '-A'); git(repo.root, 'commit', '-q', '-m', 'm');
+  const r = await materializeHead({ repoRoot: repo.root, head: git(repo.root, 'rev-parse', 'HEAD'), dir });
+  assert.equal(r.ok, false);
+  assert.match(r.ok ? '' : r.errors.join(';'), /a\/e.*outside the repository/);
+  assert.equal(existsSync(dir), false);
+});
+
+test('unsafeSymlinks follows chains with bounded hops: escapes and loops are refused, inside and dangling links are not', () => {
+  const m = (o: Record<string, string>) => new Map(Object.entries(o));
+  assert.deepEqual(unsafeSymlinks(m({ 'a/d': '..', 'a/e': 'd/../../../..' })).map((b) => b.path), ['a/e']);
+  assert.deepEqual(unsafeSymlinks(m({ 'a/d': '..', 'a/e': 'd/x', 'f': 'a/e' })), []);
+  assert.deepEqual(unsafeSymlinks(m({ x: 'y', y: 'x' })).map((b) => b.reason), ['loop', 'loop']);
+  assert.deepEqual(unsafeSymlinks(m({ x: 'missing/file' })), []);
+  assert.deepEqual(unsafeSymlinks(m({ 'a/d': '/etc', 'b': 'a/d/passwd' })).map((b) => b.path), ['a/d', 'b']);
+  assert.deepEqual(unsafeSymlinks(m({ 'a/up': '../..', 'b': 'a/up' })).map((b) => b.path).sort(), ['a/up', 'b']);
 });
 
 test('verifyMaterialized notices an edited file, a moved HEAD, and removeMaterialized unregisters the worktree', async () => {

@@ -80,3 +80,17 @@ test('a short randomBytes source is refused', () => {
     assert.equal(openApprovalSigner({ stateDir: r.stateDir, randomBytes: () => new Uint8Array(3) }).ok, false);
   } finally { r.done(); }
 });
+
+test('N11: MACs are versioned (v2:<hex>); a bare-hex MAC from the old format never verifies, even one computed over the same value with the old domain', async () => {
+  const { createHmac } = await import('node:crypto');
+  const r = root();
+  try {
+    const s = openApprovalSigner({ stateDir: r.stateDir, randomBytes: fixedBytes(3) });
+    assert.ok(s.ok);
+    const mac = s.value.sign(approval);
+    assert.match(mac, /^v2:[0-9a-f]{64}$/);
+    const old = createHmac('sha256', Buffer.alloc(32, 3)).update('arcfactory.approval.mac/1\n').update(JSON.stringify(Object.fromEntries(Object.entries(approval).sort()))).digest('hex');
+    assert.equal(s.value.verify(approval, old), false);
+    assert.equal(s.value.verify(approval, mac.slice(3)), false, 'the version tag is part of the format');
+  } finally { r.done(); }
+});

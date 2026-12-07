@@ -267,7 +267,7 @@ test('HOLDS: eight processes racing to create the approval key end with one key 
       const c = spawn(process.execPath, [join(HERE, 'key-race-child.ts')], { env: { ...process.env, ARCF_CHILD: JSON.stringify({ stateDir: state, keysDir: keys }) } });
       let o = ''; c.stdout.on('data', (d) => { o += d; }); c.on('error', reject); c.on('close', () => resolve(o));
     })));
-    assert.ok(outs.every((o) => /^[0-9a-f]{64}$/.test(o)), outs.join(' | '));
+    assert.ok(outs.every((o) => /^v2:[0-9a-f]{64}$/.test(o)), outs.join(' | '));
     assert.equal(new Set(outs).size, 1, 'every racer signed with the same key');
     assert.equal(readdirSync(keys).length, 1);
   } finally { rm(keys); rm(dirname(dirname(state))); }
