@@ -137,12 +137,24 @@ export async function restrictWorktree(ws: Workspace): Promise<Result<true>> {
   return ok(true);
 }
 
-/** Remove the worktree and prune its registration. Idempotent; tolerates a directory already deleted by a crash. */
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Remove the worktree and prune its registration. Idempotent; tolerates a directory already deleted by a crash.
+ * On Windows a process that just exited (git, a check) can still hold files for a moment, so removal is retried
+ * before it is reported; the failure carries git's own reason.
+ */
 export async function removeWorkspace(ws: Workspace): Promise<Result<true>> {
-  if (existsSync(ws.dir)) await gitRun(ws.repoRoot, ['worktree', 'remove', '--force', '--force', ws.dir]);
-  if (existsSync(ws.dir)) {
-    try { rmSync(ws.dir, { recursive: true, force: true }); } catch (e) { return fail(`could not delete ${ws.dir}: ${(e as Error).message}`); }
+  let lastGit = '';
+  let lastFs = '';
+  for (let attempt = 0; attempt < 8 && existsSync(ws.dir); attempt++) {
+    if (attempt > 0) await sleep(150 * attempt);
+    const removed = await gitRun(ws.repoRoot, ['worktree', 'remove', '--force', '--force', ws.dir]);
+    lastGit = removed.stderr.trim();
+    if (!existsSync(ws.dir)) break;
+    try { rmSync(ws.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { lastFs = (e as Error).message; }
   }
+  if (existsSync(ws.dir)) return fail(`could not delete ${ws.dir}: ${lastFs || lastGit || 'unknown reason'}`);
   const pruned = await gitRun(ws.repoRoot, ['worktree', 'prune']);
   if (pruned.code !== 0) return fail(`git worktree prune failed: ${pruned.stderr.trim()}`);
   return ok(true);

@@ -106,10 +106,15 @@ test('simulated: argv is non-interactive, fresh, tool-limited and permission-bou
   assert.equal(flagValue(argv, '--permission-mode'), 'acceptEdits');
   assert.equal(flagValue(argv, '--permission-prompts'), 'none');
   assert.ok(argv.includes('--no-session-persistence'));
-  const schema = JSON.parse(flagValue(argv, '--json-schema')!) as { properties: Record<string, { const?: string }>; required: string[] };
-  assert.equal(schema.properties['role']?.const, 'maker');
-  assert.ok(schema.properties['candidateHead']);
-  assert.ok(schema.required.includes('invocationId'));
+  if (process.platform === 'win32') {
+    // The fake claude is a .cmd shim here, and a shim cannot carry the schema's quotes: it is left out, and reported.
+    assert.ok(!argv.includes('--json-schema'));
+  } else {
+    const schema = JSON.parse(flagValue(argv, '--json-schema')!) as { properties: Record<string, { const?: string }>; required: string[] };
+    assert.equal(schema.properties['role']?.const, 'maker');
+    assert.ok(schema.properties['candidateHead']);
+    assert.ok(schema.required.includes('invocationId'));
+  }
   for (const banned of ['-c', '--continue', '-r', '--resume', '--fork-session', '--dangerously-skip-permissions', '--bypass-permissions']) {
     assert.ok(!argv.includes(banned), `${banned} must never be passed`);
   }
@@ -280,7 +285,11 @@ test('simulated: onCall reports what was observed: argv (schema abbreviated), cw
   assert.equal(c.outcome, 'exited');
   assert.equal(c.reportedSessionId, 'reported-1');
   assert.ok(c.durationMs >= 0);
-  assert.equal(c.jsonSchemaOmitted, false);
-  assert.match(c.argv[c.argv.indexOf('--json-schema') + 1] ?? '', /^<json schema, \d+ bytes>$/);
+  if (process.platform === 'win32') {
+    assert.equal(c.jsonSchemaOmitted, true);
+  } else {
+    assert.equal(c.jsonSchemaOmitted, false);
+    assert.match(c.argv[c.argv.indexOf('--json-schema') + 1] ?? '', /^<json schema, \d+ bytes>$/);
+  }
   assert.ok(c.argv.includes('--allowedTools'));
 });

@@ -83,7 +83,7 @@ export function execRunner(command: string, args: readonly string[], opts: ExecR
         // The role gets no git transport by default: a push to a path or URL leaves no local trace, so it is prevented here
         // rather than detected (GIT_ALLOW_PROTOCOL overrides config such as `-c protocol.file.allow=always`). `opts.env` may
         // loosen this on purpose. It does not contain a role that runs its own git with a cleaned environment.
-        const env = { ...(opts.inheritEnv === false ? {} : process.env), ...NO_GIT_TRANSPORT, ...opts.env };
+        const env = mergeEnv(opts.inheritEnv === false ? {} : process.env, { ...NO_GIT_TRANSPORT, ...opts.env });
         planned = resolveSpawn(command, args, { platform: process.platform, env, cwd: opts.cwd, ...(opts.spawn ?? {}) });
         if (!planned.ok) {
           observe('spawn_error');
@@ -164,4 +164,16 @@ function killTree(child: ChildProcess): void {
   }
   try { process.kill(-child.pid, 'SIGKILL'); return; } catch { /* no group (not detached) or already gone */ }
   try { child.kill('SIGKILL'); } catch { /* already gone */ }
+}
+
+/**
+ * Merge environments. Windows names are case-insensitive, so a later `PATH` must replace an inherited `Path` instead of
+ * sitting beside it (the child would see whichever it found first).
+ */
+function mergeEnv(base: NodeJS.ProcessEnv, over: Record<string, string | undefined>): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = { ...base };
+  if (process.platform === 'win32') {
+    for (const k of Object.keys(over)) for (const have of Object.keys(out)) if (have !== k && have.toUpperCase() === k.toUpperCase()) delete out[have];
+  }
+  return { ...out, ...over };
 }
