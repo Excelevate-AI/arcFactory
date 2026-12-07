@@ -39,7 +39,8 @@ const TOP_KEYS = [
   'allowPush', 'allowDraftPr', 'exportDestinations', 'includeInPacket', 'runner', 'releaseAuthority',
 ];
 const RUNNER_KEYS = ['command', 'args', 'timeoutMs'];
-const CHECK_KEYS = ['id', 'kind', 'command', 'args', 'cwd', 'timeoutMs', 'required', 'guardPaths'];
+const CHECK_KEYS = ['id', 'kind', 'command', 'args', 'cwd', 'timeoutMs', 'required', 'guardPaths', 'ci'];
+const CI_KEYS = ['provider', 'workflow', 'maxAgeMs'];
 const KINDS: readonly string[] = ['test', 'lint', 'typecheck', 'build', 'ci', 'custom'];
 const PIN = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 const SHELL_OPERATORS = /[|&;<>`$"'*?{}!\n\r]/;
@@ -60,6 +61,20 @@ function escapesRepo(cwd: string): boolean {
 
 function unknownKeys(raw: Obj, known: readonly string[], prefix: string, errors: string[]): void {
   for (const k of Object.keys(raw)) if (!known.includes(k)) errors.push(`${prefix}${k}: unknown key`);
+}
+
+function readCi(raw: unknown, at: string, kind: unknown, errors: string[]): CheckDefinition['ci'] | undefined {
+  if (kind !== 'ci') { errors.push(`${at}.ci: only a check of kind "ci" may carry a ci block`); return undefined; }
+  if (!isObj(raw)) { errors.push(`${at}.ci: must be an object`); return undefined; }
+  unknownKeys(raw, CI_KEYS, `${at}.ci.`, errors);
+  const provider = raw['provider'];
+  if (typeof provider !== 'string' || provider.trim() === '') errors.push(`${at}.ci.provider: required, a non-empty string`);
+  const out: NonNullable<CheckDefinition['ci']> = { provider: typeof provider === 'string' ? provider : '' };
+  const workflow = raw['workflow'];
+  if (workflow !== undefined) { if (typeof workflow !== 'string' || workflow.trim() === '') errors.push(`${at}.ci.workflow: must be a non-empty string`); else out.workflow = workflow; }
+  const age = raw['maxAgeMs'];
+  if (age !== undefined) { if (typeof age !== 'number' || !Number.isInteger(age) || age <= 0) errors.push(`${at}.ci.maxAgeMs: must be a positive integer (milliseconds)`); else out.maxAgeMs = age; }
+  return out;
 }
 
 function readCheck(raw: unknown, i: number, seen: Set<string>, errors: string[]): CheckDefinition | null {
@@ -90,6 +105,7 @@ function readCheck(raw: unknown, i: number, seen: Set<string>, errors: string[])
     if (typeof cwd !== 'string' || cwd === '' || escapesRepo(cwd)) errors.push(`${at}.cwd: must stay inside the repository (relative, no "..")`);
     else def.cwd = cwd;
   }
+  if (raw['ci'] !== undefined) { const ci = readCi(raw['ci'], at, kind, errors); if (ci) def.ci = ci; }
   if (raw['guardPaths'] !== undefined) {
     const ge: string[] = [];
     def.guardPaths = readStrings(raw, 'guardPaths', ge);

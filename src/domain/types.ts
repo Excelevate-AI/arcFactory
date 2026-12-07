@@ -78,6 +78,8 @@ export interface CheckDefinition {
   required: boolean;
   /** Check files/fixtures that, when changed by the maker, must be flagged (AF-017). */
   guardPaths?: string[];
+  /** Only for kind 'ci' (AF-022): the provider and workflow the result must come from, and how old a pass may be. Absent: any workflow, 24h. */
+  ci?: { provider: string; workflow?: string; maxAgeMs?: number };
 }
 
 /** Project policy from `.arcfactory/project.json` (recipe). */

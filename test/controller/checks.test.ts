@@ -99,3 +99,49 @@ test('a required CI check with no CI provider is blocked, never green', async ()
     assert.notEqual(out.readiness.state, 'ready_for_owner_review');
   } finally { p.cleanup(); }
 });
+
+// AF-022: the recipe binds the CI check to a provider, a workflow and a maximum age; the controller enforces them.
+const BOUND_CI = { ...CI_DEF, ci: { provider: 'stub-ci', workflow: 'build.yml', maxAgeMs: 10 * 60 * 1000 } };
+
+async function runWithBoundCi(raw: (head: string) => unknown, def = BOUND_CI) {
+  const r = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });
+  const p = makeProject({ runner: r.runner, policy: basePolicy({ checks: [nodeCheck('unit', UNIT_SCRIPT), def], maxAttempts: 1 }), map: ciMap() });
+  try {
+    const ci = { name: 'stub-ci', result: async (head: string) => raw(head) };
+    const out = await runSlice(p.deps({ ci }), { sliceId: 'S1', runId: 'run-1' });
+    return { receipt: out.receipts.find((x) => x.checkId === 'ci'), ready: out.readiness.state === 'ready_for_owner_review' };
+  } finally { p.cleanup(); }
+}
+
+test('AF-022: a CI result from another workflow than the one configured is blocked ci_identity_mismatch and never ready', async () => {
+  const wrong = await runWithBoundCi((h) => done(h, { workflow: 'deploy.yml' }));
+  assert.equal(wrong.receipt?.state, 'blocked');
+  assert.equal(wrong.receipt?.cause, 'ci_identity_mismatch');
+  assert.equal(wrong.ready, false);
+  const missing = await runWithBoundCi((h) => done(h));
+  assert.equal(missing.receipt?.cause, 'ci_identity_mismatch', 'a result that names no workflow cannot satisfy a configured workflow');
+  const right = await runWithBoundCi((h) => done(h, { workflow: 'build.yml' }));
+  assert.equal(right.receipt?.state, 'pass');
+  assert.equal(right.ready, true);
+});
+
+test('AF-022: a CI pass older than the configured maxAgeMs is blocked ci_stale, even though it is far younger than the 24h default', async () => {
+  const old = await runWithBoundCi((h) => done(h, { workflow: 'build.yml', completedAt: '2026-12-06T09:30:00.000Z' }));
+  assert.equal(old.receipt?.state, 'blocked');
+  assert.equal(old.receipt?.cause, 'ci_stale');
+  assert.equal(old.ready, false);
+  const fresh = await runWithBoundCi((h) => done(h, { workflow: 'build.yml', completedAt: '2026-12-06T09:55:00.000Z' }));
+  assert.equal(fresh.receipt?.state, 'pass');
+});
+
+test('AF-022: without a ci block the default 24h age still applies and any workflow is accepted', async () => {
+  const day = await runWithBoundCi((h) => done(h, { workflow: 'anything.yml', completedAt: '2026-12-05T09:00:00.000Z' }), CI_DEF as typeof BOUND_CI);
+  assert.equal(day.receipt?.cause, 'ci_stale');
+  const ok = await runWithBoundCi((h) => done(h, { workflow: 'anything.yml' }), CI_DEF as typeof BOUND_CI);
+  assert.equal(ok.receipt?.state, 'pass');
+});
+
+test('AF-022: a result from another provider than the configured one is blocked ci_identity_mismatch', async () => {
+  const r = await runWithBoundCi((h) => done(h, { workflow: 'build.yml', provider: 'rogue-ci' }));
+  assert.equal(r.receipt?.cause, 'ci_identity_mismatch');
+});

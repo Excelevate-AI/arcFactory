@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { canonicalJson } from '../domain/digest.ts';
 import type { ProjectMap } from '../domain/types.ts';
@@ -16,15 +16,24 @@ function canonicalFile(map: ProjectMap): string {
   return `${JSON.stringify(JSON.parse(canonicalJson(map)), null, 2)}\n`;
 }
 
-async function atomicWrite(path: string, text: string): Promise<void> {
+async function atomicWrite(path: string, text: string, crashAt?: (point: string) => void, label = ''): Promise<void> {
   const tmp = `${path}.${process.pid}.tmp`;
   try {
     await writeFile(tmp, text, 'utf8');
+    crashAt?.(`${label}:temp-written`);
     await rename(tmp, path);
+    crashAt?.(`${label}:renamed`);
   } catch (e) {
     await rm(tmp, { force: true });
     throw e;
   }
+}
+
+/** A killed writer leaves `map.json.<pid>.tmp` or `map.md.<pid>.tmp` behind; they are never read, so clear them before writing again. */
+async function removeStaleTemps(repoRoot: string): Promise<void> {
+  let names: string[] = [];
+  try { names = await readdir(mapDir(repoRoot)); } catch { return; }
+  for (const n of names) if (/^map\.(json|md)\.\d+\.tmp$/.test(n)) await rm(join(mapDir(repoRoot), n), { force: true });
 }
 
 /** Reads and validates docs/arcfactory/map.json. */
@@ -54,6 +63,8 @@ export async function readMap(repoRoot: string): Promise<Result<ProjectMap>> {
 export interface WriteMapOptions {
   /** Called when map.json is written but its map.md projection could not be (map.json is the source of truth and is in force). */
   onWarning?: (warning: string) => void;
+  /** Crash seam, test only: called with `map.json:temp-written`, `map.json:renamed`, `map.md:temp-written`, `map.md:renamed`. */
+  crashAt?: (point: string) => void;
 }
 
 export async function writeMap(repoRoot: string, map: ProjectMap, opts: WriteMapOptions = {}): Promise<Result<string>> {
@@ -87,12 +98,13 @@ export async function writeMap(repoRoot: string, map: ProjectMap, opts: WriteMap
     jsonText = canonicalFile(valid.value);
     mdText = renderMapMarkdown(valid.value);
     await mkdir(mapDir(repoRoot), { recursive: true });
-    await atomicWrite(path, jsonText);
+    await removeStaleTemps(repoRoot);
+    await atomicWrite(path, jsonText, opts.crashAt, 'map.json');
   } catch (e) {
     return fail(`map.json not written: ${(e as Error).message}`);
   }
   try {
-    await atomicWrite(mdPath(repoRoot), mdText);
+    await atomicWrite(mdPath(repoRoot), mdText, opts.crashAt, 'map.md');
   } catch (e) {
     opts.onWarning?.(`map.md was not updated (${(e as Error).message}); map.json is written and is the record in force`);
   }

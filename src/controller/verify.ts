@@ -9,7 +9,7 @@ import { remainingMs } from './invoke.ts';
 import { boundary, emit } from './state.ts';
 import type { RunState } from './state.ts';
 
-/** 24h: a CI pass older than this is stale and never counts. */
+/** 24h: a CI pass older than this is stale and never counts, unless the check's own `ci.maxAgeMs` says otherwise. */
 const CI_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -36,8 +36,8 @@ async function ciReceipt(st: RunState, def: CheckDefinition, candidate: Candidat
     finally { clearTimeout(timer); }
   }
   const validated = validateCiResult(raw, {
-    candidateHead: candidate.head, provider: ci?.name ?? 'none', now: st.deps.clock.now(), maxAgeMs: CI_MAX_AGE_MS,
-    checkId: def.id, runId: st.runId,
+    candidateHead: candidate.head, provider: def.ci?.provider ?? ci?.name ?? 'none', now: st.deps.clock.now(), maxAgeMs: def.ci?.maxAgeMs ?? CI_MAX_AGE_MS,
+    ...(def.ci?.workflow !== undefined ? { expectedWorkflow: def.ci.workflow } : {}), checkId: def.id, runId: st.runId,
   });
   if (!validated.ok) throw new Error(validated.errors.join('; '));
   return { ...validated.value, definitionDigest: digestOf(def) };

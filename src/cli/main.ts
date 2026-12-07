@@ -1,6 +1,7 @@
 import { reportFailure } from './errors.ts';
 import type { Io } from './io.ts';
 import * as approve from './commands/approve.ts';
+import * as clean from './commands/clean.ts';
 import * as demo from './commands/demo.ts';
 import * as doctor from './commands/doctor.ts';
 import * as gate0 from './commands/gate0.ts';
@@ -28,13 +29,14 @@ export const USAGE = [
   '  release [--slice <id>] [--json]',
   '  packet [export <dest>] [--slice <id>]',
   '  approve <waitingId> --as "<Name>"',
+  '  clean [--yes]',
   '  demo',
   '',
   'Run "arcfactory <command> --help" for one command.',
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, demo, doctor, gate0, init, packet, plan, release, resume, run, start, status };
+const COMMANDS: Record<string, Command> = { approve, clean, demo, doctor, gate0, init, packet, plan, release, resume, run, start, status };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;

@@ -97,3 +97,20 @@ test('AF-035: releaseAuthority is a string; a non-string is refused and an empty
     assert.equal(blank.value.releaseAuthority, undefined);
   } finally { repo.cleanup(); }
 });
+
+test('AF-022: a ci check may bind provider, workflow and maxAgeMs; the block is refused on other kinds and when malformed', () => {
+  const ci = { id: 'ci', kind: 'ci', command: 'ci', timeoutMs: 1000 };
+  const repo = tempRepo();
+  try {
+    repo.write('.arcfactory/project.json', JSON.stringify({ ...base, checks: [{ ...ci, ci: { provider: 'github', workflow: 'build.yml', maxAgeMs: 600000 } }] }));
+    const good = loadPolicy(repo.dir);
+    assert.ok(good.ok, good.ok ? '' : good.errors.join(';'));
+    assert.deepEqual(good.value.checks[0]!.ci, { provider: 'github', workflow: 'build.yml', maxAgeMs: 600000 });
+  } finally { repo.cleanup(); }
+  assert.deepEqual(errorsFor({ ...base, checks: [{ ...check, ci: { provider: 'github' } }] }), ['checks[0].ci: only a check of kind "ci" may carry a ci block']);
+  assert.deepEqual(errorsFor({ ...base, checks: [{ ...ci, ci: { workflow: 'x' } }] }), ['checks[0].ci.provider: required, a non-empty string']);
+  assert.deepEqual(errorsFor({ ...base, checks: [{ ...ci, ci: { provider: 'g', workflow: '', maxAgeMs: 0, extra: 1 } }] }), [
+    'checks[0].ci.extra: unknown key', 'checks[0].ci.workflow: must be a non-empty string', 'checks[0].ci.maxAgeMs: must be a positive integer (milliseconds)',
+  ]);
+  assert.deepEqual(errorsFor({ ...base, checks: [{ ...ci, ci: 'github' }] }), ['checks[0].ci: must be an object']);
+});

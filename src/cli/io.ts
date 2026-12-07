@@ -21,4 +21,9 @@ export interface Io {
   probes?: Partial<DoctorProbes>;
   ids?: IdSource;
   ci?: CiProvider;
+  /**
+   * Crash seam, test only. Commands that finish a multi-file change call it at named points between the steps
+   * (for example "map.json:renamed"); a test's hook kills the process there. Absent in production.
+   */
+  crashAt?: (point: string) => void;
 }

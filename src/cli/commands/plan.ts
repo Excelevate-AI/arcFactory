@@ -1,6 +1,7 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
-import { approveMap, readMap, renderMapMarkdown, reviseMap, validateMap, writeMap } from '../../plan/index.ts';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { approveMap, isApproved, promoteSpike, readMap, renderMapMarkdown, reviseMap, validateMap, writeMap } from '../../plan/index.ts';
 import { sanitize } from '../../packet/index.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import { approverProblem } from '../approver.ts';
@@ -9,7 +10,7 @@ import { confirmAction } from '../confirm.ts';
 import { reportFailure } from '../errors.ts';
 import { newId } from '../ids.ts';
 import type { Io } from '../io.ts';
-import { loadProject, openStore } from '../project.ts';
+import { loadProject, openStore, readEvents } from '../project.ts';
 
 export const MAP_FILE = 'docs/arcfactory/map.json';
 
@@ -18,9 +19,12 @@ export const usage = [
   '       arcfactory plan show',
   '       arcfactory plan approve --as "<Name>" [--yes]',
   '       arcfactory plan revise <file>',
+  '       arcfactory plan promote-spike <spikeId> --evidence <path>... --map <file>',
   '',
   `The map lives at ${MAP_FILE}. approve records a named human's approval of the exact revision; it needs a typed "yes" on a terminal or --yes.`,
   'Any change to outcome, acceptance, slices or gates creates a new revision and voids the earlier approval.',
+  'promote-spike reads a NEW feature or product map (with acceptance checks, a "base: <rev>" constraint and slice paths that do not reuse the spike evidence),',
+  'writes it unapproved at a higher revision and keeps the spike evidence untouched; a spike is never accepted as code, so the new map needs its own approval.',
 ].join('\n');
 
 export async function run(args: string[], io: Io): Promise<number> {
@@ -29,6 +33,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   if (sub === 'show') return show(rest, io);
   if (sub === 'approve') return approve(rest, io);
   if (sub === 'revise') return revise(rest, io);
+  if (sub === 'promote-spike') return promote(rest, io);
   return usageError(io, sub ? `unknown plan command "${sub}"` : 'plan needs a command', usage);
 }
 
@@ -89,13 +94,20 @@ async function approve(args: string[], io: Io): Promise<number> {
 
   const problem = approverProblem(who, now);
   if (problem) return refuse(problem, 'Run the command again with your own name in --as.');
-  const grant = { approver: who, at: now, approvalId: newId(io, 'plan-approval') };
-  const trial = approveMap(map, grant);
+  // An approval that a crash left half done: map.json already carries this person's approval of this exact revision, but the
+  // signed record is missing (and map.md may be too). Completing it records the approval in force; it never makes a second one.
+  const events = readEvents(io, ctx, 'plan');
+  if (!events) return 1;
+  const inForce = map.approval !== null && isApproved(map) && map.approval.approver === who ? map.approval : null;
+  const recorded = inForce !== null && events.some((e) => e.type === 'plan.approved' && e.data['revision'] === map.revision && e.data['approvalId'] === inForce.approvalId);
+  const completing = inForce !== null && !recorded;
+  const grant = completing ? { approver: who, at: inForce.at, approvalId: inForce.approvalId } : { approver: who, at: now, approvalId: newId(io, 'plan-approval') };
+  const trial = completing ? { ok: true as const, value: map } : approveMap(map, grant);
   if (!trial.ok) return refuse(trial.errors.join('; '), 'Fix the problem above (an owner named on a slice must approve; a changed map needs "arcfactory plan validate").');
 
   const owners = [...new Set(map.slices.map((s) => s.owner))];
   const confirmed = await confirmAction(io, [
-    `Approve plan revision ${map.revision} of ${map.projectId} as ${who}.`,
+    completing ? `Complete the interrupted approval of plan revision ${map.revision} of ${map.projectId} by ${who} (already in ${MAP_FILE}; the signed record is what is missing).` : `Approve plan revision ${map.revision} of ${map.projectId} as ${who}.`,
     `Owners named on this map: ${owners.join(', ')}.`,
     `Outcome: ${map.outcome}`,
     `Slices: ${map.slices.map((s) => s.id).join(', ')}. A later change creates a new revision and voids this approval.`,
@@ -107,18 +119,19 @@ async function approve(args: string[], io: Io): Promise<number> {
   const signer = signerFor(io, ctx, 'plan');
   if (!signer) return 1;
   const warnings: string[] = [];
-  const written = await writeMap(ctx.repoRoot, trial.value, { onWarning: (w) => warnings.push(w) });
+  const written = await writeMap(ctx.repoRoot, trial.value, { onWarning: (w) => warnings.push(w), ...(io.crashAt ? { crashAt: io.crashAt } : {}) });
   if (!written.ok) return reportFailure(io, { error: `approval not written: ${written.errors.join('; ')}`, stage: 'plan', workChanged: 'unknown', next: `Check ${MAP_FILE}, then run "arcfactory plan show".` });
+  io.crashAt?.('plan.approved:before-record');
   const store = openStore(io, ctx, 'plan');
   store?.append({
     type: 'plan.approved', runId: `plan-r${map.revision}`,
     data: {
-      revision: map.revision, approver: who, approvalId: grant.approvalId, at: now,
+      revision: map.revision, approver: who, approvalId: grant.approvalId, at: grant.at,
       // Signed like every other human approval. Evidence only: map.json (in the repo) is what gates a Product plan today.
-      approvalMac: signer.sign({ kind: 'plan.approval', projectId: map.projectId, revision: map.revision, approver: who, approvalId: grant.approvalId, at: now }),
+      approvalMac: signer.sign({ kind: 'plan.approval', projectId: map.projectId, revision: map.revision, approver: who, approvalId: grant.approvalId, at: grant.at }),
     },
   });
-  io.stdout.write(`approved: revision ${map.revision} by ${who} at ${now}\n`);
+  io.stdout.write(`${completing ? 'completed' : 'approved'}: revision ${map.revision} by ${who} at ${grant.at}\n`);
   for (const w of warnings) io.stderr.write(`warning: ${sanitize(w)}\n`);
   return 0;
 }
@@ -159,5 +172,49 @@ async function revise(args: string[], io: Io): Promise<number> {
     openStore(io, ctx, 'plan')?.append({ type: 'plan.invalidated', runId: `plan-r${map.revision}`, data: { from: current.revision, to: map.revision, changed: impact.changedFields } });
   }
   io.stdout.write(`${lines.join('\n')}\n`);
+  return 0;
+}
+
+async function promote(args: string[], io: Io): Promise<number> {
+  const p = parseOrUsage(args, { evidence: { type: 'string', multiple: true }, map: { type: 'string' } }, io, usage, true);
+  if (typeof p === 'number') return p;
+  const [spikeId, ...extra] = p.positionals;
+  const evidence = (p.values.evidence as unknown as string[] | undefined) ?? [];
+  if (!spikeId || extra.length > 0) return usageError(io, 'plan promote-spike needs a spike id (and nothing else after it)', usage);
+  if (evidence.length === 0) return usageError(io, 'plan promote-spike needs at least one --evidence <path>: the disposable proof the promotion preserves', usage);
+  if (!p.values.map) return usageError(io, 'plan promote-spike needs --map <file>: the proposed new feature or product map', usage);
+  const ctx = await loadProject(io, 'plan');
+  if (!ctx) return 1;
+  const refuse = (error: string, next: string) => reportFailure(io, { error, stage: 'plan', workChanged: 'no', next });
+  for (const e of evidence) {
+    const abs = resolve(ctx.repoRoot, e);
+    const rel = relative(ctx.repoRoot, abs);
+    if (isAbsolute(e) || rel === '' || rel.startsWith('..') || isAbsolute(rel)) return refuse(`spike evidence "${e}" must be a path inside the repository`, 'Name the spike evidence by its repo-relative path.');
+    if (!existsSync(abs)) return refuse(`spike evidence "${e}" does not exist in the repository`, 'Commit or restore the spike evidence first: promotion preserves it, it cannot invent it.');
+  }
+  let raw: unknown;
+  try { raw = JSON.parse(await readFile(resolve(io.cwd, p.values.map), 'utf8')); } catch (e) {
+    return refuse(`${p.values.map} cannot be read as JSON: ${(e as Error).message}`, `Check that ${p.values.map} exists and is valid JSON.`);
+  }
+  const proposed = validateMap(raw);
+  if (!proposed.ok) return refuse(`proposed map is not valid: ${proposed.errors.join('; ')}`, `Fix the listed problems in ${p.values.map}.`);
+  const current = await readMap(ctx.repoRoot);
+  if (current.ok && proposed.value.revision <= current.value.revision) {
+    return refuse(`the promoted map's revision ${proposed.value.revision} must be higher than the current revision ${current.value.revision}, so no earlier approval can carry over`, `Set "revision" in ${p.values.map} above ${current.value.revision}.`);
+  }
+  const promoted = promoteSpike({ id: spikeId, evidencePaths: evidence }, proposed.value);
+  if (!promoted.ok) return refuse(`promotion refused: ${promoted.errors.join('; ')}`, `Fix the listed problems in ${p.values.map}, then run the command again; nothing was written.`);
+  const written = await writeMap(ctx.repoRoot, promoted.value, { onWarning: (w) => io.stderr.write(`warning: ${sanitize(w)}\n`) });
+  if (!written.ok) return reportFailure(io, { error: `promoted map not written: ${written.errors.join('; ')}`, stage: 'plan', workChanged: 'unknown', next: `Check ${MAP_FILE}, then run "arcfactory plan show".` });
+  openStore(io, ctx, 'plan')?.append({
+    type: 'plan.proposed', runId: `plan-r${promoted.value.revision}`,
+    data: { revision: promoted.value.revision, promotedFrom: spikeId, evidence, size: promoted.value.size },
+  });
+  io.stdout.write([
+    `promoted spike ${sanitize(spikeId)} to a ${promoted.value.size} map: revision ${promoted.value.revision}, NOT approved`,
+    `spike evidence kept, never accepted as code: ${evidence.map((e) => sanitize(e)).join(', ')}`,
+    `a new approval is required: arcfactory plan approve --as "<Name>" (nothing builds from the spike, and no maker runs until then)`,
+    '',
+  ].join('\n'));
   return 0;
 }
