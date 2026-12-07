@@ -1,4 +1,4 @@
-export { validateInvocation, validateBridgeResult, SCHEMA_VERSION } from './schema.ts';
+export { validateInvocation, validateBridgeResult, bridgeResultJsonSchema, SCHEMA_VERSION } from './schema.ts';
 export type { Invocation, BridgePolicy, BridgeResult, BridgeArtifact } from './schema.ts';
 export { invokeRole, RunnerTimeoutError } from './invoke.ts';
 export type { RoleRunner, InvokeOptions, InvokeOutcome, Blocked, BlockedKind } from './invoke.ts';

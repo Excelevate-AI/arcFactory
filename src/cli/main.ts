@@ -3,6 +3,7 @@ import type { Io } from './io.ts';
 import * as approve from './commands/approve.ts';
 import * as demo from './commands/demo.ts';
 import * as doctor from './commands/doctor.ts';
+import * as gate0 from './commands/gate0.ts';
 import * as init from './commands/init.ts';
 import * as packet from './commands/packet.ts';
 import * as plan from './commands/plan.ts';
@@ -16,6 +17,7 @@ export const USAGE = [
   '',
   'commands:',
   '  doctor [--json]',
+  '  gate0 [--live --yes-risk] [--arcstack-version <pin>] [--out <dir>]',
   '  init --project <id> --arcstack <version>',
   '  start "<goal>"',
   '  plan validate|show|approve|revise',
@@ -30,7 +32,7 @@ export const USAGE = [
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, demo, doctor, init, packet, plan, resume, run, start, status };
+const COMMANDS: Record<string, Command> = { approve, demo, doctor, gate0, init, packet, plan, resume, run, start, status };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;

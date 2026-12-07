@@ -38,12 +38,12 @@ export interface BridgeResult {
   route?: { job: Job; size: Size }; // planner only (AF-004): arcStack's route and size for the goal
 }
 
-const JOBS = ['build', 'fix', 'restructure', 'improve', 'understand', 'review', 'decide', 'document', 'tune', 'resume', 'ship'];
-const SIZES = ['spike', 'feature', 'product'];
-const ROLES = ['planner', 'explorer', 'maker', 'checker'];
-const STAGES = ['discover', 'align', 'define', 'design', 'build', 'verify', 'review', 'ship', 'learn'];
-const STATUSES = ['ok', 'fail', 'blocked'];
-const SEVERITIES = ['blocker', 'major', 'minor'];
+export const JOBS = ['build', 'fix', 'restructure', 'improve', 'understand', 'review', 'decide', 'document', 'tune', 'resume', 'ship'];
+export const SIZES = ['spike', 'feature', 'product'];
+export const ROLES = ['planner', 'explorer', 'maker', 'checker'];
+export const STAGES = ['discover', 'align', 'define', 'design', 'build', 'verify', 'review', 'ship', 'learn'];
+export const STATUSES = ['ok', 'fail', 'blocked'];
+export const SEVERITIES = ['blocker', 'major', 'minor'];
 const SHA = /^[0-9a-f]{40}$/;
 
 type Obj = Record<string, unknown>;
@@ -220,4 +220,56 @@ export function validateBridgeResult(x: unknown): Result<BridgeResult> {
 
   if (c.errors.length > 0) return { ok: false, errors: c.errors };
   return { ok: true, value: o as unknown as BridgeResult };
+}
+
+/**
+ * A JSON Schema (draft 2020-12 subset) for the result `role` must return, generated from the same field lists and
+ * enums `validateBridgeResult` enforces, so a prompt that quotes it cannot drift from the validator. The schema is a
+ * request to the model, never the check: `validateBridgeResult` still decides.
+ */
+export function bridgeResultJsonSchema(role: Role): Record<string, unknown> {
+  const str = { type: 'string', minLength: 1 };
+  const properties: Record<string, unknown> = {
+    schemaVersion: { const: SCHEMA_VERSION },
+    invocationId: str,
+    arcstackVersion: str,
+    role: { const: role },
+    stage: { enum: [...STAGES] },
+    inputRevision: str,
+    status: { enum: [...STATUSES] },
+    blockedReason: str,
+    artifacts: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['kind', 'path', 'digest'],
+        properties: { kind: str, path: str, digest: str },
+      },
+    },
+    contextId: str,
+  };
+  const required = ['schemaVersion', 'invocationId', 'arcstackVersion', 'role', 'stage', 'inputRevision', 'status', 'artifacts', 'contextId'];
+  if (role === 'maker') {
+    properties['candidateHead'] = { type: 'string', pattern: SHA.source };
+  }
+  if (role === 'planner') {
+    properties['route'] = {
+      type: 'object', additionalProperties: false, required: ['job', 'size'],
+      properties: { job: { enum: [...JOBS] }, size: { enum: [...SIZES] } },
+    };
+  }
+  if (role === 'checker') {
+    properties['findings'] = {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['id', 'severity', 'summary', 'assertion', 'reproduction'],
+        properties: {
+          id: str, severity: { enum: [...SEVERITIES] }, summary: str, assertion: str, reproduction: str, acceptanceId: str,
+        },
+      },
+    };
+  }
+  // The validator wants a blockedReason exactly when blocked, and a maker's candidateHead unless it is blocked.
+  const allOf: unknown[] = [{ if: { properties: { status: { const: 'blocked' } } }, then: { required: ['blockedReason'] } }];
+  if (role === 'maker') allOf.push({ if: { properties: { status: { enum: ['ok', 'fail'] } } }, then: { required: ['candidateHead'] } });
+  return { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', additionalProperties: false, required, properties, allOf };
 }

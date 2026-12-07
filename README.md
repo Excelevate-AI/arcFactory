@@ -29,6 +29,7 @@ node bin/arcfactory.mjs demo
 
 ```
 arcfactory doctor [--json]
+arcfactory gate0 [--live --yes-risk] [--arcstack-version <pin>] [--out <dir>]
 arcfactory init --project <id> --arcstack <version>
 arcfactory start "<goal>"
 arcfactory plan validate|show|approve|revise
@@ -40,9 +41,9 @@ arcfactory approve <waitingId> --as "<Name>"
 arcfactory demo
 ```
 
-Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. Every error prints the failed stage, whether work changed, the current candidate and one safe recovery action. `doctor`, `status`, `plan`, `packet` and `init` make no model call and no network call.
+Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. Every error prints the failed stage, whether work changed, the current candidate and one safe recovery action. `doctor`, `status`, `plan`, `packet` and `init` make no model call and no network call. `gate0` makes none either, unless you pass `--live --yes-risk`.
 
-`arcfactory run` needs a role runner configured in `.arcfactory/project.json` (`runner: { command, args }`). The runner receives a versioned JSON invocation on stdin and must return one JSON result on stdout (see [ADR-002](docs/ADR-002.md) and `src/bridge/`). Nothing in this repository ships a real Claude Code adapter; that is the Gate 0 work.
+`arcfactory run` needs a role runner configured in `.arcfactory/project.json` (`runner: { command, args }`). The runner receives a versioned JSON invocation on stdin and must return one JSON result on stdout (see [ADR-002](docs/ADR-002.md) and `src/bridge/`). `src/adapters/claude-code/` is a Claude Code adapter (`claudeCodeRunner`) that has only been run against a simulated `claude`; whether it works with the real Claude Code and arcStack is the Gate 0 run described in [`docs/GATE0.md`](docs/GATE0.md). `arcfactory gate0` (dry) makes no model call; `arcfactory gate0 --live --yes-risk` does.
 
 ## Layout
 
@@ -60,6 +61,7 @@ Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. 
 | `src/controller` | The run engine that wires the above for one slice |
 | `src/recovery` | Reconcile-before-replay resume |
 | `src/project`, `src/doctor`, `src/status` | Recipe, prerequisites, one-screen status |
+| `src/adapters/claude-code`, `src/gate0` | Claude Code role adapter and the Gate 0 checklist and evidence report (unrun against the real pair) |
 | `src/cli`, `bin/` | The command surface |
 | `src/demo`, `demo/` | Synthetic demo that runs the real controller |
 
@@ -67,7 +69,7 @@ arcRoom (ADR-003) is a deferred companion in the PRD and is **not** built.
 
 ## What this does not prove
 
-- **Gate 0.** No test runs a real Claude Code or arcStack role. Every maker, checker and planner result in tests and in the demo is scripted. Whether the real plugin can return the bridge's structured results, and can be prevented from writing its repo log or pushing, is unproven. The run-log filename pattern the side-effect guard looks for is a guess.
+- **Gate 0.** No test runs a real Claude Code or arcStack role. Every maker, checker and planner result in tests and in the demo is scripted or comes from a simulated `claude`. The adapter and `arcfactory gate0` exist; the run on the real pair is pending ([`docs/GATE0.md`](docs/GATE0.md)). Whether the real plugin can return the bridge's structured results, and can be prevented from writing its repo log or pushing, is unproven. The run-log filename pattern the side-effect guard looks for is a guess.
 - **Windows.** The target platform is native Windows 11. The code is written to be path-separator safe and resolves `.cmd` shims without a shell, but it has only run on Linux, with the platform injected in tests. The git hook that guards workspaces is an `sh` script and needs Git for Windows' `sh`.
 - **Containment.** The workspace guards (per-worktree git config and a `reference-transaction` hook) are defense in depth, not a sandbox. A maker that can edit its own git config can undo them. Real containment must come from the runtime's role permissions and, for unattended work, a disposable or isolated runner. A compromised local machine is outside what this design promises.
 - **Measured outcomes.** No timing, speed, quality or cost claim is made. The 60-second orientation, teammate readback and ten-minute setup targets (NFR-05, NFR-09) need people and a clean machine.

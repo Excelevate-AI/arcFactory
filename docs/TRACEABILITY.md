@@ -147,7 +147,7 @@ Status key: `covered` means a named test fails if the behaviour is removed. `par
 |---|---|---|
 | AF-001 | partial | `test/doctor/{runtime,project,repairs,report,default-probes}.test.ts`, `test/cli/doctor.test.ts`. Missing: probes run against stand-ins, never the real tools (Gate 0). Windows branches are simulated. |
 | AF-002 | partial | `test/project/init.test.ts` "AF-002: an /arcstack:setup repo keeps AGENTS.md...", `test/project/setup.test.ts`. Missing: the acceptance says "after Factory admission". Only `init` is tested. |
-| AF-003 | partial | `test/bridge/*`, `test/controller/{maker,push-by-path}.test.ts`; candidate and roles HOLDS; h2 push probes (`--no-verify` alone, `-c protocol.file.allow` alone, an exec maker with its given env). Missing: a maker that cleans its env and passes `-c` overrides can push (N8, documented limit); the real arcStack skill is never invoked (Gate 0). |
+| AF-003 | partial | `test/bridge/*`, `test/adapters/claude-code/*` (simulated `claude`), `test/controller/{maker,push-by-path}.test.ts`; candidate and roles HOLDS; h2 push probes (`--no-verify` alone, `-c protocol.file.allow` alone, an exec maker with its given env). Missing: a maker that cleans its env and passes `-c` overrides can push (N8, documented limit); the real arcStack skill is never invoked; the Gate 0 run is pending (`docs/GATE0.md`). |
 | AF-004 | covered | `test/plan/brief.test.ts`, `test/cli/start.test.ts`, `test/controller/admission.test.ts`. The planner is simulated. |
 | AF-005 | covered | `test/plan/brief.test.ts`, `test/policy/untrusted.test.ts`, `test/controller/admission.test.ts`, `test/cli/start.test.ts`; cli HOLDS injection. |
 | AF-006 | covered | `test/policy/risk.test.ts`, `test/controller/admission.test.ts`, `test/cli/start.test.ts`; HOLDS injection raises size and blocks admission with no maker call. |
@@ -200,7 +200,7 @@ Status key: `covered` means a named test fails if the behaviour is removed. `par
 
 | Gate | Status | Evidence, or what is missing |
 |---|---|---|
-| 0 Integration feasibility | not verifiable here | Needs the real, pinned Claude Code and arcStack. |
+| 0 Integration feasibility | not verifiable here | Tooling exists and the run is pending: `src/adapters/claude-code/` (adapter), `arcfactory gate0` (dry checklist and `--live` evidence run), `docs/GATE0.md` (Windows runbook), `docs/gate0/CLAUDE-CLI-NOTES.md` (flags checked against `claude --help` 2.1.337). Tested only against a simulated `claude` (`test/adapters/`, `test/cli/gate0-*.test.ts`). Nothing is marked covered: no real Claude Code or arcStack role has run through it. Needs the real, pinned pair on Richard's Windows machine and the four owner-supplied arcStack facts listed in `docs/GATE0.md`. |
 | 1 Planning | partial | `test/plan/*`, `test/cli/{start,plan}.test.ts`. No end-to-end planner with real arcStack. |
 | 2 Execution | partial | Controller tests with one feature-style fixture. Guided mode produces evidence (D4 fixed). No fix, restructuring or multi-slice Product fixtures. |
 | 3 Recovery | partial | Fault injection at the workspace, check, checker and packet boundaries, a torn log, gate resume after a crash (`test/recovery/gate-resume.test.ts`). Not injected: `plan approve`, key loss between approval and use. |
