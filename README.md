@@ -1,1 +1,76 @@
 # arcFactory
+
+A local controller that takes an engineering goal to an **exact, independently checked candidate** with a portable proof packet. Built on [arcStack](https://github.com/Excelevate-AI/arcStack). Product requirements and decisions are in [`docs/`](docs/): [PRD](docs/PRD.md), [ADR-001](docs/ADR-001.md), [ADR-002](docs/ADR-002.md), [ADR-003](docs/ADR-003.md), [demo vs V1 gap](docs/DEMO-VS-V1-GAP.md). Technical design: [`docs/DESIGN.md`](docs/DESIGN.md). Glossary: [`CONTEXT.md`](CONTEXT.md).
+
+> **Status: a V1 implementation of the controller, not a released product.** It has been exercised only against scripted (simulated) maker and checker roles on Linux. Gate 0 (the real Claude Code and arcStack pair) and every Windows-specific path have **not** been run. See [What this does not prove](#what-this-does-not-prove).
+
+## What it does
+
+`plain-language intent -> brief -> approved project map -> dependency-ready slice -> isolated maker -> observed checks -> fresh checker -> bounded repair -> source-linked proof packet -> owner decision`
+
+- **One writer per project**, one slice at a time, in an isolated git worktree beside (not inside) the private state directory.
+- **Only owner-configured checks run.** Each yields a receipt bound to the exact candidate; a changed candidate makes earlier receipts stale. A missing, crashed or timed-out check is `blocked`, never `pass`.
+- **`ready_for_owner_review` is the only completion label**, granted only when every required check passed on the current candidate, a separate-context checker passed it, and no policy gate is open. It never means accepted, merged, deployed or live.
+- **Merge, deploy and production exposure have no code path.** Approvals are bound to one action, target, scope and exact candidate, and expire.
+- **Interrupted runs resume safely**: the controller reconciles real workspace, ref and effect state before replaying anything, and blocks on an effect it cannot read back.
+- **Private run log stays local.** Only a selected, redacted proof packet is exported, after its manifest is shown and an approved destination is chosen.
+
+## Requirements
+
+Node >= 22.18 (runs the TypeScript source directly; no build step, no runtime dependencies) and Git >= 2.30.
+
+```bash
+npm install
+npm run check        # typecheck + the full test suite
+node bin/arcfactory.mjs demo
+```
+
+## Commands
+
+```
+arcfactory doctor [--json]
+arcfactory init --project <id> --arcstack <version>
+arcfactory start "<goal>"
+arcfactory plan validate|show|approve|revise
+arcfactory status [--json] [--source]
+arcfactory run <sliceId> [--mode guided|autonomous] [--yes-risk]
+arcfactory resume [--inspect]
+arcfactory packet [export <dest>] [--slice <id>]
+arcfactory approve <waitingId> --as "<Name>"
+arcfactory demo
+```
+
+Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. Every error prints the failed stage, whether work changed, the current candidate and one safe recovery action. `doctor`, `status`, `plan`, `packet` and `init` make no model call and no network call.
+
+`arcfactory run` needs a role runner configured in `.arcfactory/project.json` (`runner: { command, args }`). The runner receives a versioned JSON invocation on stdin and must return one JSON result on stdout (see [ADR-002](docs/ADR-002.md) and `src/bridge/`). Nothing in this repository ships a real Claude Code adapter; that is the Gate 0 work.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `src/domain` | Shared types, canonical digests, `Result` |
+| `src/store` | Private append-only run log, effect intent/confirm, single-writer lock |
+| `src/bridge` | arcStack bridge contract, validation, runner adapters, side-effect detection |
+| `src/plan` | Project map: validation, ordering, revisions, approval, spike promotion |
+| `src/workspace` | Isolated worktree, exact candidate capture, scope checks |
+| `src/checks` | Check runner, receipts, CI validation, guard-change detection, Windows spawn resolution |
+| `src/readiness` | The pure `ready_for_owner_review` decision and repair caps |
+| `src/policy` | Risk sizing, approvals, action authorization, untrusted-input handling |
+| `src/packet` | Proof packet, redaction, manifest, export |
+| `src/controller` | The run engine that wires the above for one slice |
+| `src/recovery` | Reconcile-before-replay resume |
+| `src/project`, `src/doctor`, `src/status` | Recipe, prerequisites, one-screen status |
+| `src/cli`, `bin/` | The command surface |
+| `src/demo`, `demo/` | Synthetic demo that runs the real controller |
+
+arcRoom (ADR-003) is a deferred companion in the PRD and is **not** built.
+
+## What this does not prove
+
+- **Gate 0.** No test runs a real Claude Code or arcStack role. Every maker, checker and planner result in tests and in the demo is scripted. Whether the real plugin can return the bridge's structured results, and can be prevented from writing its repo log or pushing, is unproven. The run-log filename pattern the side-effect guard looks for is a guess.
+- **Windows.** The target platform is native Windows 11. The code is written to be path-separator safe and resolves `.cmd` shims without a shell, but it has only run on Linux, with the platform injected in tests. The git hook that guards workspaces is an `sh` script and needs Git for Windows' `sh`.
+- **Containment.** The workspace guards (per-worktree git config and a `reference-transaction` hook) are defense in depth, not a sandbox. A maker that can edit its own git config can undo them. Real containment must come from the runtime's role permissions and, for unattended work, a disposable or isolated runner. A compromised local machine is outside what this design promises.
+- **Measured outcomes.** No timing, speed, quality or cost claim is made. The 60-second orientation, teammate readback and ten-minute setup targets (NFR-05, NFR-09) need people and a clean machine.
+- **Real CI providers.** CI results are validated against a normalized shape; no provider adapter exists.
+
+[`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) maps every AF and NFR requirement to the tests that prove it, and marks what is partial or not verifiable here.
