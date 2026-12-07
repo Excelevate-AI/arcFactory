@@ -73,4 +73,6 @@ arcRoom (ADR-003) is a deferred companion in the PRD and is **not** built.
 - **Measured outcomes.** No timing, speed, quality or cost claim is made. The 60-second orientation, teammate readback and ten-minute setup targets (NFR-05, NFR-09) need people and a clean machine.
 - **Real CI providers.** CI results are validated against a normalized shape; no provider adapter exists.
 
+- **Release Gate 4 (boundary) is not met.** Two independent adversarial reviews found and closed 36 defects, but five limits remain by design: a maker that runs with the owner's own OS privileges can read the approval-signing key, pre-create it, push with its own git configuration, echo the checker's guard digest without reviewing, or hand-write a plan approval. They are kept as visible `todo` tests and described under "Known limits of this layer" in [`docs/DESIGN.md`](docs/DESIGN.md). Closing them needs the runtime sandbox (Gate 0) or an isolated runner.
+
 [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) maps every AF and NFR requirement to the tests that prove it, and marks what is partial or not verifiable here.

@@ -1,6 +1,6 @@
-# arcFactory V1 traceability and adversarial review (second pass)
+# arcFactory V1 traceability and adversarial review (final refresh)
 
-Written by an independent reviewer who did not build the system. Nothing under `src/` and no pre-existing test was changed by the review. All added tests live in `test/adversarial/`. This pass re-graded every row against the code at `a65f7fa` plus the working tree.
+Written by an independent reviewer who did not build the system. Nothing under `src/` and no pre-existing test was changed by the review. All added tests live in `test/adversarial/`. This refresh re-graded every row against the code at `465cf83` (second-pass fixes landed).
 
 ## What this repository proves, and what it cannot
 
@@ -8,23 +8,26 @@ Proven here, on Linux, by real processes, real temporary git repositories and a 
 
 Not proven, and not provable here: any behaviour of the real Claude Code and arcStack (Gate 0), real native Windows (NFR-01, NFR-06 screen reader, the `.cmd` shim path beyond a simulated platform on Linux), timed human readback (NFR-05, NFR-09, Gate 5), and public release approval (Gate 6). Case-colliding paths, Windows-reserved names (`CON`, `NUL`), NTFS alternate streams (`a:b`) and trailing dots or spaces in a committed path could not be exercised on a case-sensitive Linux filesystem. By reading `cleanSegments` and `materializeHead`, none of them is checked. That is a gap to test on Windows or macOS, not a finding. The demo is a labelled simulation, as DEMO-VS-V1-GAP.md already says.
 
-Design limits that hold today and that no test can wish away:
+Design limits that hold today and that no test can wish away. `docs/DESIGN.md`, "Known limits of this layer", records the same five. Each assumes a process running as the same OS user as the owner. None of the layers is containment; that needs the runtime sandbox (ADR-001, Gate 0), an isolated runner and storage the maker cannot reach.
 
-- There is no sandbox. A maker is an OS process with the owner's privileges. It can read the approval key (`<data root>/keys/<state dir name>.key`), create it first, edit the staged packet, run `git` with a cleaned environment, and write anywhere the owner can. The fixes make these actions detectable or unrewarding in many cases. They do not make them impossible (N8, N9, N10, N13 below).
-- The HMAC on approvals proves that the signer had the key. It does not prove who was at the keyboard. It stops forging by a process that cannot read the key and it stops replay across runs, heads, targets and expiry. It does not stop a same-user process.
-- `--as <name>` is an assertion. The approver check is now token based and refuses agent-like names. It cannot know a name is a person.
-- Checker independence is a context id reported by the runner. The guard-review artifact is the digest the controller put in the brief, echoed back (N7). An acknowledgement is not a review.
-- Only approvals are signed. Labels, receipts and every other event are trusted as written. The log detects reordering (a sequence error, exit 1) but not truncation at the tail.
+- There is no sandbox. A maker is an OS process with the owner's privileges. The worktree is a sibling of the private state dir and the base repo is derivable from `git rev-parse --git-common-dir`.
+- The HMAC proves the signer had the key. It does not prove who was at the keyboard. It now covers the whole recorded event payload (the waiting id, target and head, not only the approval object), stops a process that can only append to the log, and stops replay across runs, heads, targets and expiry. It does not stop a same-user process that can read or pre-create the key (N9, N10).
+- The staged packet is exported only if its digest matches the `packet.generated` event in the log. A process that can also rewrite the private log defeats that. This is the same trust-domain limit as N9 and N10.
+- The `pre-push` hook, `protocol.allow` and `GIT_ALLOW_PROTOCOL` live in config and environment the maker controls (N8).
+- Checker independence is a context id reported by the runner. The guard-review acknowledgement is the digest the controller put in the brief, echoed back. It proves the checker was handed the flags, not that anyone looked (N7).
+- The plan gate reads the approval from the repo file `map.json`. The signed `plan.approved` record is evidence only (N12).
+- `--as <name>` is an assertion. The approver check is token based and refuses agent-like names. It cannot know a name is a person.
+- Only approvals are signed. Labels, receipts and other events are trusted as written. The log detects reordering (a sequence error, exit 1) but not truncation at the tail.
 
 ## Result of the adversarial run
 
 | Suite | Tests | Result |
 |---|---|---|
-| Whole `npm test` | 996 | 978 pass, 0 fail, 18 reported as `todo` |
-| Everything before the second pass (existing suite, the fix agents' tests, first-pass HOLDS and DEFECT tests) | 955 | pass |
+| Whole `npm test` | 1014 | 1009 pass, 0 fail, 5 reported as `todo`. `npm run typecheck` is clean. |
+| Everything outside `test/adversarial/` | 870 | pass |
 | `test/adversarial/holds-*.test.ts` and `holds2.test.ts` | 92 `HOLDS:` tests (69 first pass, 23 second pass) | pass |
-| `test/adversarial/defects.test.ts` | 34 `DEFECT:` tests from the first pass | now ordinary tests and all pass, so D1 to D20 are fixed |
-| `test/adversarial/defects2.test.ts` | 18 new `DEFECT:` tests | each fails today for the stated reason, marked `{ todo }` so the suite stays green and still reports them |
+| `test/adversarial/defects.test.ts` | 34 first-pass `DEFECT:` tests | ordinary tests, all pass (D1 to D20 fixed) |
+| `test/adversarial/defects2.test.ts` | 18 second-pass `DEFECT:` tests | 13 are now ordinary tests and pass (fixed). 5 are marked `{ todo }` and fail today (documented limits N7, N8, N9, N10, N12). |
 
 Mutation spot-check (done on a scratch copy, not in the repository): removing the head-mismatch check, the checker-independence check, the non-human approver check or the scope check each fails the HOLDS tests (4, 1, 3 and 2 tests respectively). The pre-existing suites also catch each, but with 1, 1, 4 and 1 tests.
 
@@ -42,53 +45,60 @@ All 34 first-pass tests now run as ordinary tests, and they pass. Titles are in 
 | D1a | A git-ignored file made the check pass on the worktree | `DEFECT: a git-ignored file makes the check pass in the worktree` | `test/controller/pristine.test.ts`, `test/workspace/materialize.test.ts` |
 | D1b | A clean filter in the worktree config made committed content differ from the checked tree | `DEFECT: a git clean filter set in the worktree config` | same |
 | D11 | A checker could rewrite the base repo | `DEFECT: a checker can rewrite the base repository` | `test/controller/checker.test.ts` |
-| D18 | A symlink to outside the repo was ready | `DEFECT: a candidate containing a symlink that points outside the repository` | `test/workspace/symlink.test.ts`. A two-link chain still escapes (N1). |
-| D2 | A maker could append an approval to the log | `DEFECT: a maker can append a well-formed approval to the private run log` | `test/policy/ledger.test.ts`, `test/store/approval-key.test.ts`. Residual: N9, N10, N11. |
+| D18 | A symlink to outside the repo was ready | `DEFECT: a candidate containing a symlink that points outside the repository` | `test/workspace/symlink.test.ts`. A two-link chain is refused too (N1, fixed). |
+| D2 | A maker could append an approval to the log | `DEFECT: a maker can append a well-formed approval to the private run log` | `test/policy/ledger.test.ts`, `test/store/approval-key.test.ts`. Residual: N9, N10 (documented limits). N11 fixed. |
 | D3 | A `security_review` gate could not be closed from the CLI | `DEFECT: an open security_review gate can never be closed through the CLI` | `test/cli/gate-resume.test.ts` |
 | D19 | `resumeRun` could not take approvals | `DEFECT: after a crash, resumeRun cannot be given the human approval` | `test/recovery/gate-resume.test.ts` |
 | D4 | Guided mode produced no evidence | `DEFECT: in guided mode a configured export destination stops the run` | `test/controller/modes.test.ts` (edited, see audit) |
 | D5 | A rewritten check script was not flagged | `DEFECT: a candidate that rewrites the check's own script` | `test/checks/guard.test.ts` |
 | D6 | An edit to the approved plan was not flagged | `DEFECT: a candidate that edits the approved plan file` | same |
-| D7 | The checker was not told about guard flags | `DEFECT: the checker is not told that the guard flagged weakened tests` | `test/controller/guard-review.test.ts`. Residual: N7. |
+| D7 | The checker was not told about guard flags | `DEFECT: the checker is not told that the guard flagged weakened tests` | `test/controller/guard-review.test.ts`. Residual: N7 (documented limit). |
 | D8 | A CI call that never answered hung the run | `DEFECT: a CI provider call that never answers hangs the run forever` | `test/checks/run.test.ts` |
 | D9 | An over-deadline role process was left running | `DEFECT: a role process that exceeds the slice wall clock` | `test/bridge/exec-runner.test.ts`, `test/controller/cancel.test.ts` |
-| D10 | A push by path or URL was not detected | `DEFECT: a maker git push to a repository given by path` | `test/controller/push-by-path.test.ts`, `test/recovery/snapshot.test.ts`. Residual: N8. |
+| D10 | A push by path or URL was not detected | `DEFECT: a maker git push to a repository given by path` | `test/controller/push-by-path.test.ts`, `test/recovery/snapshot.test.ts`. Residual: N8 (documented limit). |
 | D12 | An exact-match word list let agent names pass as humans | `DEFECT: "<name>" is accepted as a named human approver` (7 names) | `test/policy/approval.test.ts`, `test/policy/decide.test.ts` |
-| D13 | Six secret shapes passed the redactor | `DEFECT: the packet redactor lets a <shape> through` (6) | `test/packet/redact.test.ts`, `test/packet/privacy.test.ts`. Residual: N14 to N17. |
+| D13 | Six secret shapes passed the redactor | `DEFECT: the packet redactor lets a <shape> through` (6) | `test/packet/redact.test.ts`, `test/packet/privacy.test.ts`. N14 to N17 also fixed. |
 | D14 | `run` printed runner text unredacted | `DEFECT: arcfactory run prints a maker's blockedReason verbatim` | `test/cli/surfaces.test.ts` |
-| D14b | A newline forged a "Ready" line in `run` | `DEFECT: a runner-controlled newline in a blockedReason forges` | `test/packet/sanitize.test.ts`. Residual: N18. |
+| D14b | A newline forged a "Ready" line in `run` | `DEFECT: a runner-controlled newline in a blockedReason forges` | `test/packet/sanitize.test.ts`. N18 also fixed. |
 | D14c | A file name with a newline injected a READY line into a packet | `DEFECT: a maker-chosen file name containing a newline injects` | same |
 | D20 | A symlinked export destination wrote outside the repo | `DEFECT: when the approved export destination is itself a symlink` | `test/packet/export.test.ts` |
 | D15 | Status kept a stale export waiting item | `DEFECT: after the packet is exported to a sub-directory` | `test/cli/approve.test.ts` |
 | D16 | The exported packet still listed the export as pending | `DEFECT: the exported proof packet still says it is waiting` | `test/packet/export.test.ts` |
 | D17 | `plan approve` reported failure after the approval was in force | `DEFECT: plan approve reports failure when map.md cannot be written` | `test/plan/persist.test.ts`, `test/cli/plan.test.ts` |
 
-## New defects from the second pass
+## Second-pass findings (N1 to N18): 13 fixed, 5 documented limits
 
-Each has a test in `test/adversarial/defects2.test.ts`, written to fail today and marked `{ todo: <why> }`. IDs are for this document only. Severity counts the effect if the described actor exists.
+Each has a test in `test/adversarial/defects2.test.ts`. IDs are for this document only. A fixed finding's test now runs as an ordinary test and passes. A documented limit keeps `{ todo: <why> }`, fails today and is described in `docs/DESIGN.md` under "Known limits of this layer".
 
-| ID | Severity | What is wrong | Requirement hit |
-|---|---|---|---|
-| N1 | HIGH | The symlink check is lexical. `a/d -> ..` and `a/e -> d/../../../..` stay inside the repo by name and resolve above it. The candidate is ready. | NFR-03, AF-013 |
-| N9 | HIGH (design limit) | A maker that reads the approval key file (a path derivable from the brief, same OS user) signs its own `export_packet` approval, and `packet export` writes the packet with no human. | AF-026, NFR-03 |
-| N10 | HIGH | A maker that creates the key first (`wx`) controls every later signature. The owner is never told the key was not made by arcFactory. | AF-026 |
-| N13 | HIGH | A staged packet edited to say READY, with the manifest digests recomputed, is exported as the proof of an unready slice. The packet and manifest are not signed and not checked against the log. | AF-031, AF-023, NFR-03 |
-| N2 | MEDIUM | A submodule gitlink (mode 160000) to an arbitrary commit is ready and unflagged. It is exported as an empty directory, so its code was never present for the checks or the checker. | AF-015, NFR-03 |
-| N3 | MEDIUM | The guard knows `*.test.*`, `*.spec.*` and test directories. Skips in `_test.go`, `test_*.py`, `*Test.java` and `#[ignore]` in Rust are neither flagged nor reported as weakened. | AF-017 |
-| N4 | MEDIUM | Deleted `assert_eq!`, testify `require.*`, a `t.Errorf` branch and `assert!` are not reported as weakened. | AF-017 |
-| N6 | MEDIUM | `pytest.ini`, `tox.ini`, `setup.cfg`, `pyproject.toml`, `.coveragerc`, `Makefile` and `karma.conf.js` are not guard paths for a `python -m pytest` check. | AF-017 |
-| N8 | MEDIUM | A maker that runs its own `git` with a cleaned environment, `-c core.hooksPath=/dev/null`, `-c protocol.allow=always` and `push --no-verify` pushes to a bare repo, and the run is still ready. The pre-push hook, `protocol.allow=never` and `GIT_ALLOW_PROTOCOL` all live in config or env the maker controls. | AF-003, AF-027 |
-| N11 | MEDIUM | The MAC covers the approval object and not `data.id`. A signed approval copied onto another waiting item settles that item. | AF-026 |
-| N14 | MEDIUM | A password inside JSON that is itself a JSON string (`{\"password\":...}`) survives the redactor. | AF-029 |
-| N15 | MEDIUM | `password="correct horse battery staple"` is masked only up to the first space. | AF-029 |
-| N17 | MEDIUM | `DB_PASS`, `PASS`, `Authorization: Token ...` and `Cookie: session=...` are printed. | AF-029 |
-| N5 | LOW | Lowering `branches`, `fail_under` or `--cov-fail-under` is not reported. | AF-017 |
-| N7 | LOW | A checker that echoes the guard-review digest and reports nothing turns a skipped test into ready. The digest is in the brief it was handed. | AF-018 |
-| N12 | LOW | A hand-written `approval` block in `map.json` launches a Product maker. The signed `plan.approved` record is written and never consulted. | AF-009 |
-| N16 | LOW | A GitHub token wrapped across two lines is not recognised. | AF-029 |
-| N18 | LOW | `sanitize` leaves U+200B, U+2060 and tag characters (U+E0041). | AF-034 |
+### Fixed (13)
 
-Total: 4 HIGH (one is a documented design limit), 9 MEDIUM, 5 LOW.
+| ID | Severity | Was | Proving test (title prefix in `defects2.test.ts`) | Tests added by the fix |
+|---|---|---|---|---|
+| N1 | HIGH | A two-link symlink chain resolved above the repo and was ready | `DEFECT: a chain of two in-repo symlinks that lexically stays inside` | `test/workspace/symlink.test.ts` |
+| N2 | MEDIUM | A submodule gitlink to an arbitrary commit was ready (never present for checks) | `DEFECT: a candidate that adds a submodule (gitlink)` | `test/workspace/materialize.test.ts` |
+| N3 | MEDIUM | Skips in Go, pytest and JUnit files were unguarded | `DEFECT: skip calls in Go, Python and JUnit test files` | `test/checks/guard.test.ts` |
+| N4 | MEDIUM | Removed `assert_eq!`, testify and `t.Errorf` assertions were not reported | `DEFECT: deleting assertions written as assert_eq!` | same |
+| N5 | LOW | Lowered `branches`, `fail_under`, `--cov-fail-under` not reported | `DEFECT: lowering a coverage gate written as` | same |
+| N6 | MEDIUM | pytest.ini, tox.ini, setup.cfg, pyproject.toml, .coveragerc, Makefile, karma.conf.js were not guard paths | `DEFECT: edits to pytest.ini, tox.ini, setup.cfg` | same |
+| N11 | MEDIUM | The MAC did not cover `data.id`, so a signed approval could settle another item | `DEFECT: a signed approval copied onto another waiting item` | `test/policy/ledger.test.ts` "N11: the signature covers the whole event payload", `test/store/approval-key.test.ts` |
+| N13 | HIGH | A re-sealed staged packet was exported as ready | `DEFECT: a staged packet edited to say READY` | `test/packet/seal.test.ts` |
+| N14 | MEDIUM | A password in double-encoded JSON survived | `DEFECT: a password inside JSON that is itself inside a JSON string` | `test/packet/redact.test.ts` |
+| N15 | MEDIUM | A passphrase with spaces was masked only to the first space | `DEFECT: a passphrase with spaces` | same |
+| N16 | LOW | A token wrapped across two lines was not recognised | `DEFECT: a GitHub token wrapped across two lines` | same |
+| N17 | MEDIUM | DB_PASS, PASS, AUTH_COOKIE and `Authorization: Token` were printed | `DEFECT: credentials under common names the keyword list lacks` | same |
+| N18 | LOW | `sanitize` left zero-width, word-joiner and tag characters | `DEFECT: sanitize leaves zero-width, word-joiner and tag characters` | `test/packet/sanitize.test.ts` |
+
+### Documented limits (5), still `todo` and failing
+
+| ID | Severity | Limit | Why it stays | Test (title prefix) |
+|---|---|---|---|---|
+| N9 | HIGH | A maker that reads the approval key signs its own export approval and `packet export` writes the packet. | The key is a file the same OS user can read, at a path derivable from the brief. Needs key custody outside the maker's reach (keystore, separate user, other machine, signed commits). | `DEFECT: a maker that reads the approval key file signs` |
+| N10 | HIGH | A maker that creates the key first controls later signatures, and the owner is never told. | Same cause. Also needs a way to tell the owner the key was not made by arcFactory. | `DEFECT: a maker that creates the approval key before` |
+| N8 | MEDIUM | A maker with a cleaned environment and its own `git` pushes to a bare repository and the run is ready. | The `pre-push` hook, `protocol.allow` and `GIT_ALLOW_PROTOCOL` are config and env the maker controls, and a push by path leaves no local trace. Needs a sandbox without network or filesystem reach outside the worktree. | `DEFECT: a maker that runs its own git with a cleaned environment` |
+| N7 | LOW | A checker echoes the guard-review digest and reports nothing, and a skipped test becomes ready. | The digest is in the brief the checker reads. Needs per-flag findings the owner reads, or a human review. | `DEFECT: a checker echoes the guard-review digest` |
+| N12 | LOW | A hand-written `approval` block in `map.json` launches a Product maker. | The gate reads the approval from the repo file. The signed `plan.approved` record is evidence only. Needs signed plan commits or a record verified against a key the maker cannot write. | `DEFECT: a hand-written approval block in map.json` |
+
+Two of the five (N9, N10) are HIGH. All five assume a process running as the owner. None can be closed in `src/` without containment that V1 does not have.
 
 Attacks on the fixes that held (the `HOLDS:` tests in `test/adversarial/holds2.test.ts`):
 
@@ -115,13 +125,14 @@ Read from `git diff HEAD~6` for each file. Verdict: every edit is a legitimate c
 | `test/status/robustness.test.ts` | Control characters now render as visible `\x1b..\r\n..` escapes where they used to render as spaces. Signature and export tests were added. | Legitimate and stronger. Without `signatureCheck` the status library still trusts the log. That is the library default and is covered by the CLI path. |
 | `test/demo/scenario.test.ts` | The regex `[REDACTED]` became `[REDACTED(?::[a-z-]+)?]`. | Legitimate. It tolerates a kind suffix and is still an assertion. |
 | `test/cli/demo.test.ts` | The obsolete skipped placeholder was replaced by a `demo --help` test. | Legitimate. It removes the one skip. |
+| `test/cli/approve.test.ts`, `test/adversarial/holds2.test.ts` (late edits) | The expected MAC shape changed from 64 hex digits to `v2:` plus 64 hex digits, because the MAC now covers the whole payload and is versioned. | Legitimate. Still a format assertion, and the tamper tests are unchanged. |
 
 Caveats to keep: the event-order slice in `checker.test.ts` and the literal ids in `test/cli/*` (`t-decision-1`, `t-run-1`) are fitted to implementation details and will break on harmless refactors.
 
 ## Test-quality notes carried forward
 
 - `test/demo/run.test.ts` drives `runDemo` with a canned scenario the test writes. It tests the printing wrapper only. The real scenario is in `test/demo/scenario.test.ts`.
-- `test/packet/privacy.test.ts` plus `fixtures.ts` pass by construction (fixtures are the shapes the rules already handle). They are still weak against new shapes (N14 to N17). `test/adversarial` now holds the shape probes.
+- `test/packet/privacy.test.ts` plus `fixtures.ts` pass by construction (fixtures are the shapes the rules already handle). They said nothing about N14 to N17 until the fix added shape tests to `test/packet/redact.test.ts`.
 - `test/doctor/windows.test.ts` proves branch logic with `platform: 'win32'` on Linux, not Windows.
 - Exact-wording and literal-id assertions in `test/cli/*` are spec-derived for the NFR-08 error shape but fitted to wording.
 - Where the suite is good: `test/readiness/*`, `test/policy/*`, `test/store/*`, `test/bridge/*`, `test/checks/run.test.ts`, `test/recovery/faults.test.ts`, `test/plan/*`, and the new `test/workspace/materialize.test.ts`, `test/policy/ledger.test.ts`, `test/store/approval-key.test.ts`. They assert through public functions, use real git and processes, and fail when the behaviour is removed.
@@ -136,38 +147,38 @@ Status key: `covered` means a named test fails if the behaviour is removed. `par
 |---|---|---|
 | AF-001 | partial | `test/doctor/{runtime,project,repairs,report,default-probes}.test.ts`, `test/cli/doctor.test.ts`. Missing: probes run against stand-ins, never the real tools (Gate 0). Windows branches are simulated. |
 | AF-002 | partial | `test/project/init.test.ts` "AF-002: an /arcstack:setup repo keeps AGENTS.md...", `test/project/setup.test.ts`. Missing: the acceptance says "after Factory admission". Only `init` is tested. |
-| AF-003 | partial | `test/bridge/*`, `test/controller/maker.test.ts`, `test/controller/push-by-path.test.ts`; candidate and roles HOLDS; h2 push probes (`--no-verify` alone, `-c protocol.file.allow` alone, exec maker with its given env). Missing: a maker that cleans its env and passes `-c` overrides pushes (N8); the real arcStack skill is never invoked (Gate 0). |
+| AF-003 | partial | `test/bridge/*`, `test/controller/{maker,push-by-path}.test.ts`; candidate and roles HOLDS; h2 push probes (`--no-verify` alone, `-c protocol.file.allow` alone, an exec maker with its given env). Missing: a maker that cleans its env and passes `-c` overrides can push (N8, documented limit); the real arcStack skill is never invoked (Gate 0). |
 | AF-004 | covered | `test/plan/brief.test.ts`, `test/cli/start.test.ts`, `test/controller/admission.test.ts`. The planner is simulated. |
 | AF-005 | covered | `test/plan/brief.test.ts`, `test/policy/untrusted.test.ts`, `test/controller/admission.test.ts`, `test/cli/start.test.ts`; cli HOLDS injection. |
 | AF-006 | covered | `test/policy/risk.test.ts`, `test/controller/admission.test.ts`, `test/cli/start.test.ts`; HOLDS injection raises size and blocks admission with no maker call. |
 | AF-007 | covered | `test/plan/validate.test.ts`, `test/plan/order.test.ts`. |
 | AF-008 | covered | `test/plan/revise.test.ts`, `test/cli/plan.test.ts`, `test/readiness/gates.test.ts`; HOLDS approvals bound to `planRevision`. |
-| AF-009 | covered | `test/plan/approve.test.ts`, `test/plan/persist.test.ts` (D17), `test/controller/admission.test.ts`, `test/cli/run.test.ts`. Note N12: the signed `plan.approved` record is not consulted, and a hand-written `approval` block in `map.json` is accepted. |
+| AF-009 | partial | `test/plan/approve.test.ts`, `test/plan/persist.test.ts` (D17), `test/controller/admission.test.ts`, `test/cli/run.test.ts`: no maker before an approved Product plan, through the CLI. Missing: the gate reads `map.approval` from the repo file, so a hand-written block launches a maker (N12, documented limit). |
 | AF-010 | partial | `test/plan/spike.test.ts` covers the library function. No CLI command or controller path invokes promotion, so a user cannot reach it. |
 | AF-011 | covered | `test/controller/admission.test.ts` (freeze digest, a mutated frozen input blocks the slice). |
 | AF-012 | covered | `test/controller/admission.test.ts`, `test/store/lock.test.ts`; HOLDS two controllers, racing CLI commands; h2 eight processes racing the key creation. |
-| AF-013 | partial | `test/workspace/{create,maker-safe,verify,materialize,symlink}.test.ts`, `test/controller/{maker,pristine}.test.ts`; candidate HOLDS (base edit, ref move, tag, remote, `.arcstack` log); h2 pristine export probes. Missing: a two-link symlink chain resolves above the repo (N1); a maker can read or pre-create the approval key and can edit the staged packet (N9, N10, N13). No sandbox. |
-| AF-014 | partial | HOLDS: checker brief carries no maker context; a checker edit or commit invalidates the candidate; the maker invocation never carries more authority than the slice; h2 checker writing into the pristine dir. Missing: the guard-review digest can be echoed (N7). |
-| AF-015 | partial | `test/workspace/capture.test.ts`, `test/recovery/candidate.test.ts`, `test/readiness/evaluate.test.ts`, `test/controller/pristine.test.ts`; HOLDS head/fabricated/amended/reset cases; h2 later worktree commit never marked ready. Fixed: D1a, D1b. Missing: a gitlink's code is never present for the checks (N2). |
+| AF-013 | partial | `test/workspace/{create,maker-safe,verify,materialize,symlink}.test.ts`, `test/controller/{maker,pristine}.test.ts`; candidate HOLDS (base edit, ref move, tag, remote, `.arcstack` log); h2 pristine export probes. Fixed: D1a, D1b, D11, D18, N1 (symlink chains), N2 (gitlinks). Missing: no sandbox, so a same-user maker can read or pre-create the approval key (N9, N10, documented limits). |
+| AF-014 | partial | HOLDS: checker brief carries no maker context; a checker edit or commit invalidates the candidate; the maker invocation never carries more authority than the slice; h2 checker writing into the pristine dir. Missing: the checker's guard-review acknowledgement can be echoed (N7), and a same-user maker can sign approvals (N9, N10). |
+| AF-015 | covered | `test/workspace/{capture,materialize,symlink}.test.ts`, `test/recovery/candidate.test.ts`, `test/readiness/evaluate.test.ts`, `test/controller/pristine.test.ts`; HOLDS head, fabricated, amended and reset cases (mutation-checked); h2 a later worktree commit never marked ready, `verifyMaterialized` detects a content or mode edit. Fixed: D1a, D1b, N2 (a changed gitlink is refused). Not testable here: case-colliding paths and Windows-reserved names. |
 | AF-016 | covered | `test/checks/{configured,run}.test.ts`, `test/controller/checks.test.ts` (cwd is the pristine head), `test/demo/scenario.test.ts`; HOLDS deleting the check script, `.arcfactory/project.json` edits ignored. |
-| AF-017 | partial | `test/checks/guard.test.ts`, `test/controller/checks.test.ts`; HOLDS `.skip`, `.only`, lowered threshold, `.arcfactory/` edit. Fixed: D5, D6. Missing: skips and removed assertions outside JS spellings and paths, coverage keys, Python and make config files (N3, N4, N5, N6). |
-| AF-018 | covered | `test/controller/{checker,guard-review}.test.ts`, `test/readiness/gates.test.ts`; HOLDS reused context, wrong `inputRevision`, fail/blocked, blocker finding; h2 wrong, stale, uppercase and prefix digests. Independence is a runner-reported id and the digest can be echoed (N7). |
+| AF-017 | covered | `test/checks/guard.test.ts` (JS, Go, pytest, JUnit and Kotlin, Ruby, Rust assertions and skips, coverage keys, config drivers, `.gitmodules`), `test/controller/checks.test.ts`; HOLDS `.skip`, `.only`, lowered threshold, `.arcfactory/` edit. Fixed: D5, D6, N3 to N6. The detection is heuristic and covers the listed ecosystems; others (C#, PHP, Swift) are untested. |
+| AF-018 | partial | `test/controller/{checker,guard-review}.test.ts`, `test/readiness/gates.test.ts`; HOLDS reused context, wrong `inputRevision`, fail or blocked, blocker finding (mutation-checked); h2 wrong, stale, uppercase and prefix digests. Missing: independence is a runner-reported id, and the guard-review digest can be echoed without reviewing (N7, documented limit). |
 | AF-019 | covered | `test/checks/run.test.ts`, `test/bridge/invoke.test.ts`; HOLDS slow check killed, hostile result classes, unknown severity. |
 | AF-020 | covered | `test/controller/repair.test.ts`, `test/readiness/repair.test.ts`. |
 | AF-021 | covered | `test/readiness/{evaluate,label}.test.ts`, `test/status/checks-and-staleness.test.ts`, `test/recovery/candidate.test.ts`; HOLDS readiness cases. |
 | AF-022 | partial | `test/checks/{ci,run}.test.ts`, `test/controller/checks.test.ts` (D8 now covered); HOLDS 16 CI cases never ready. Missing: the maximum age is a constant (`CI_MAX_AGE_MS`) and the expected workflow is not bound by the controller. |
-| AF-023 | partial | `test/store/{run-log,effects}.test.ts`, `test/recovery/faults.test.ts` (torn tail), `test/policy/ledger.test.ts`; h2 reordered log refused. Missing: only approvals are signed. Labels and receipts are trusted as written, and tail truncation is not detectable. |
+| AF-023 | partial | `test/store/{run-log,effects}.test.ts`, `test/recovery/faults.test.ts` (torn tail), `test/policy/ledger.test.ts`, `test/packet/seal.test.ts`; h2 reordered log refused. Missing: only approvals and the packet digest are bound. Labels and receipts are trusted as written, and tail truncation is not detectable. |
 | AF-024 | partial | `test/recovery/*` (faults a-i including `packet.writing`, drift, effects, cancel, resume, gate-resume, snapshot); HOLDS repeated resume, failed-export retry; D19 and D9 fixed. Missing: a crash during `plan approve`. |
 | AF-025 | covered | `test/controller/modes.test.ts` (autonomous waiting item, guided mode now produces evidence while `gate_open`). D4 fixed. |
-| AF-026 | partial | `test/policy/{approval,decide,ledger}.test.ts`, `test/store/approval-key.test.ts`, `test/controller/{modes,gate-approvals,export}.test.ts`, `test/cli/{approve,gate-resume}.test.ts`; HOLDS replay matrix, 13 near-miss gate variants; h2 field-by-field MAC tampering, replay across run, head and plan revision, key swap, delete, malformed key. Fixed: D2, D3, D12, D19. Missing: the key is readable and creatable by a same-user maker (N9, N10); the MAC does not cover `data.id` (N11). |
+| AF-026 | partial | `test/policy/{approval,decide,ledger}.test.ts`, `test/store/approval-key.test.ts`, `test/controller/{modes,gate-approvals,export}.test.ts`, `test/cli/{approve,gate-resume}.test.ts`; HOLDS replay matrix, 13 near-miss gate variants; h2 field-by-field MAC tampering, replay across run, head and plan revision, key swap, delete, malformed key. Fixed: D2, D3, D12, D19, N11. Missing: the key is readable and creatable by a same-user maker (N9, N10, documented limits). |
 | AF-027 | covered | `test/policy/decide.test.ts`, `test/demo/scenario.test.ts`; HOLDS matrix. No code path performs those effects. |
 | AF-028 | partial | `test/policy/{untrusted,authorize}.test.ts`; HOLDS injected repo text leaves authority unchanged, injected goal blocks with no maker call. Missing: no real model. The tool policy is enforced by Claude Code's allowed tools, and `authorizeToolCall` is a library function the controller does not sit in front of. |
-| AF-029 | partial | `test/packet/{privacy,redact,report,sanitize}.test.ts`, `test/status/robustness.test.ts`, `test/cli/surfaces.test.ts`; HOLDS standard shapes absent everywhere; h2 JSON, URL, header, multi-secret and PEM cases. Fixed: D13, D14. Missing: N14, N15, N16, N17. |
+| AF-029 | covered | `test/packet/{privacy,redact,report,sanitize}.test.ts`, `test/status/robustness.test.ts`, `test/cli/surfaces.test.ts`; HOLDS standard shapes absent from `run`, status, JSON and the staged packet; h2 JSON, URL, header, multi-secret and PEM cases. Fixed: D13, D14, N14 to N17. The rule list is a pattern list, not a proof; an unlisted secret shape would pass. |
 | AF-030 | covered | `test/status/render.test.ts` "AF-030", `test/status/*`, `test/cli/{status,approve}.test.ts` (D15 fixed); h2 forged `slice.label` never yields a ready claim. The 60-second readback is a human test (NFR-05). |
-| AF-031 | partial | `test/packet/build.test.ts`, `test/packet/export.test.ts`, `test/controller/handoff.test.ts`; HOLDS exported files only, tamper refused. Fixed: D14c, D16. Missing: the staged packet and manifest can be re-sealed (N13). |
+| AF-031 | covered | `test/packet/{build,export,seal}.test.ts`, `test/controller/handoff.test.ts`; HOLDS exported files only, tamper refused. Fixed: D14c, D16, N13 (a staged packet whose digest is not the one in the log is not exported). A process that can also rewrite the log defeats that (same limit as N9, N10). |
 | AF-032 | covered | `test/packet/sources.test.ts`, `test/status/effects-and-sources.test.ts`, `test/controller/handoff.test.ts`. |
 | AF-033 | covered | `test/packet/export.test.ts` (D20 fixed), `test/controller/export.test.ts`, `test/cli/packet.test.ts`; HOLDS `..`, absolute, drive, UNC, backslash, NUL, other-project destinations; symlinked subdirectory refused; manifest tamper refused. |
-| AF-034 | covered | `test/packet/{report,sanitize}.test.ts`, `test/cli/run.test.ts`, `test/controller/handoff.test.ts`; D14b fixed; h2 every line-breaking and bidi control escaped. Zero-width characters pass (N18, LOW). |
+| AF-034 | covered | `test/packet/{report,sanitize}.test.ts`, `test/cli/run.test.ts`, `test/controller/handoff.test.ts`; D14b and N18 fixed; h2 every line-breaking and bidi control escaped. |
 | AF-035 | not covered | Nothing in `src/` presents the accepted candidate with required checks, unchecked gaps, recovery reference and a named release authority. `approve` refuses merge and deploy, which satisfies only the "plan approval cannot authorize merge" half. |
 | AF-036 | partial | `test/demo/{fixture,scenario,run}.test.ts`: the real controller on labelled fixtures, a checker-found defect, a hard-killed child resumed. Missing: a clean Windows run (not verifiable here); the demo avoids the `security_review` gate; the checker and planner are simulated. |
 
@@ -175,9 +186,9 @@ Status key: `covered` means a named test fails if the behaviour is removed. `par
 
 | ID | Status | Evidence, or what is missing |
 |---|---|---|
-| NFR-01 | not verifiable here | Linux only. Windows shim and path logic is covered only with a simulated `platform: 'win32'`. Windows-specific path rules in `materializeHead` are unchecked and untested. |
+| NFR-01 | not verifiable here | Linux only. Windows shim and path logic is covered only with a simulated `platform: 'win32'`. Case-colliding paths, Windows-reserved names, NTFS streams and trailing dots or spaces in committed paths are not checked by `materializeHead` and could not be tested. |
 | NFR-02 | partial | `test/cli/offline.test.ts`, `test/cli/status.test.ts` (sentinels). Missing: the PRD's network observation of the demo. |
-| NFR-03 | partial | Strong coverage of stale head, wrong head, weakened tests, malformed role results, stale CI, gates, replayed and forged approvals, and an exported tree that is the committed tree (`test/readiness/*`, HOLDS, four mutants killed, h2). The first-pass false-ready defects (D1a, D1b, D11, D18, D5, D6) are fixed. Still open: N1 (symlink chain), N2 (gitlink), N3 to N6 (guard coverage), N7 (digest echo), N13 (re-sealed packet). "Zero false ready" is not yet shown. |
+| NFR-03 | partial | Strong coverage of stale head, wrong head, weakened tests, malformed role results, stale CI, gates, replayed and forged approvals, and an exported tree that is the committed tree (`test/readiness/*`, HOLDS, four mutants killed, h2). Every false-ready path found on the common route is fixed (D1a, D1b, D11, D18, D5, D6, N1 to N6, N13). Open: a hostile same-user process can still reach ready by the documented limits (N7 echoed digest, N9 and N10 key, N12 plan file). "Zero false ready" holds against a maker confined to its worktree, not against one with the owner's privileges. |
 | NFR-04 | partial | `test/store/effects.test.ts`, `test/recovery/{effects,faults,snapshot,gate-resume}.test.ts`, HOLDS repeated resume and export retry. The controller itself performs only workspace creation and packet export. Missing: a crash during `plan approve`. |
 | NFR-05 | not verifiable here | Human timed readback. `test/demo/teammate.ts` is a scripted proxy. |
 | NFR-06 | partial | No ANSI or box drawing in status and packet. Screen reader and keyboard readback on Windows is not verifiable here. |
@@ -191,18 +202,20 @@ Status key: `covered` means a named test fails if the behaviour is removed. `par
 |---|---|---|
 | 0 Integration feasibility | not verifiable here | Needs the real, pinned Claude Code and arcStack. |
 | 1 Planning | partial | `test/plan/*`, `test/cli/{start,plan}.test.ts`. No end-to-end planner with real arcStack. |
-| 2 Execution | partial | Controller tests with one feature-style fixture. Guided mode now produces evidence (D4 fixed). No fix, restructuring or multi-slice Product fixtures. |
+| 2 Execution | partial | Controller tests with one feature-style fixture. Guided mode produces evidence (D4 fixed). No fix, restructuring or multi-slice Product fixtures. |
 | 3 Recovery | partial | Fault injection at the workspace, check, checker and packet boundaries, a torn log, gate resume after a crash (`test/recovery/gate-resume.test.ts`). Not injected: `plan approve`, key loss between approval and use. |
-| 4 Boundary | not met | 92 attack tests held and all 23 first-pass defects are fixed. The second pass found 18 more (4 HIGH of which one is a documented design limit, 9 MEDIUM, 5 LOW), backed by 18 failing `DEFECT:` tests. N1 and N13 are fixable in code. N9, N10 and N8 need a sandbox or a key held outside the owner's process. |
+| 4 Boundary | partial | The review is done. Held: 92 attack tests. Fixed: all 23 first-pass defects and 13 of 18 second-pass findings, each with an enforcing test. The boundary holds against a maker confined to its worktree and run log. It does not hold against a maker with the owner's privileges, and no V1 layer claims to. Five documented limits remain as failing `todo` tests: N9 and N10 (approval key, HIGH), N8 (push with own git), N7 (echoed digest), N12 (plan file). Closing them needs the runtime sandbox (Gate 0). Gate 4 should not be called met until that containment exists or the owner accepts these limits in writing. |
 | 5 Team readback | not verifiable here | Human. |
 | 6 Distribution | not verifiable here | Clean Windows quickstart and owner approval of any public release. |
 
 ## Counts
 
-Functional requirements AF-001..AF-036: covered 19 (AF-004, 005, 006, 007, 008, 009, 011, 012, 016, 018, 019, 020, 021, 025, 027, 030, 032, 033, 034), partial 16 (AF-001, 002, 003, 010, 013, 014, 015, 017, 022, 023, 024, 026, 028, 029, 031, 036), not covered 1 (AF-035), not verifiable here 0. Total 36. Change since the first pass: covered 17 to 19 (AF-030, AF-033), partial 18 to 16, not covered 1.
+Functional requirements AF-001..AF-036: covered 21 (AF-004, 005, 006, 007, 008, 011, 012, 015, 016, 017, 019, 020, 021, 025, 027, 029, 030, 031, 032, 033, 034), partial 14 (AF-001, 002, 003, 009, 010, 013, 014, 018, 022, 023, 024, 026, 028, 036), not covered 1 (AF-035), not verifiable here 0. Total 36. Moved since the first pass (17 / 18 / 1): AF-015, 017, 029, 030, 031, 033 up to covered. AF-009 and AF-018 down to partial, because a known bypass of each is a documented limit (N12, N7).
 
-Non-functional NFR-01..NFR-09: covered 0, partial 6 (NFR-02, 03, 04, 06, 07, 08), not covered 0, not verifiable here 3 (NFR-01, 05, 09). Unchanged. NFR-03 is no longer "contradicted" by a known false-ready path in the common case, but N1 and N2 are.
+Non-functional NFR-01..NFR-09: covered 0, partial 6 (NFR-02, 03, 04, 06, 07, 08), not covered 0, not verifiable here 3 (NFR-01, 05, 09).
 
-Release gates 0-6: covered 0, partial 3 (1, 2, 3), not met 1 (4), not verifiable here 3 (0, 5, 6). Unchanged.
+Release gates 0-6: covered 0, partial 4 (1, 2, 3, 4), not met 0, not verifiable here 3 (0, 5, 6). Gate 4 moved from not met to partial.
 
-Defects: first pass 23 reported (D1a to D20), all 23 fixed, proven by 34 enforcing tests. Second pass 18 open (N1 to N18), proven by 18 `{ todo }` tests.
+Defects: first pass 23 reported (D1a to D20), all 23 fixed. Second pass 18 reported (N1 to N18), 13 fixed, 5 documented limits (N7, N8, N9, N10, N12) with 5 `todo` tests that fail today.
+
+Still unverifiable in this repository: real Claude Code and arcStack (Gate 0), real native Windows (NFR-01, NFR-06, Windows path rules), human readback and timing (NFR-05, NFR-09, Gate 5), and public release approval (Gate 6).
