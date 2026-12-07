@@ -213,7 +213,7 @@ test('HOLDS: the exported packet holds exactly the proof packet files, never the
     const ex = await h.run('packet', 'export', EXPORT_REL, '--as', 'richard', '--yes');
     assert.equal(ex.code, 0, ex.err + ex.out);
     const files = filesUnder(join(h.repo.root, EXPORT_REL));
-    assert.deepEqual(files.map((f) => f.split('/').pop()).sort(), ['manifest.json', 'proof-packet.json', 'proof-packet.md']);
+    assert.deepEqual(files.map((f) => f.split(/[\\/]/).pop()).sort(), ['manifest.json', 'proof-packet.json', 'proof-packet.md']);
     const { dir } = logOf(h);
     for (const f of files) {
       const text = readFileSync(f, 'utf8');

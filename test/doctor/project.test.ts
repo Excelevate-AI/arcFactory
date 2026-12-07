@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dirname } from 'node:path';
+import { delimiter, dirname } from 'node:path';
 import { runDoctor } from '../../src/doctor/index.ts';
 import type { DoctorReport } from '../../src/doctor/index.ts';
 import { GOOD_PROBES, recipeText, resolver, sandbox } from './helpers.ts';
@@ -12,7 +12,7 @@ const chk = (id: string, command: string, over: Record<string, unknown> = {}) =>
 async function run(sb: Sandbox, over: { platform?: string; env?: Record<string, string>; probes?: object } = {}): Promise<DoctorReport> {
   return runDoctor({
     repoRoot: sb.repo, stateDirResolver: resolver(sb.state), probes: { ...GOOD_PROBES, ...over.probes },
-    platform: over.platform ?? 'linux', env: over.env ?? { PATH: `${sb.bin}${over.platform === 'win32' ? ';' : ':'}${dirname(process.execPath)}` },
+    platform: over.platform ?? 'linux', env: over.env ?? { PATH: `${sb.bin}${over.platform === undefined ? delimiter : over.platform === 'win32' ? ';' : ':'}${dirname(process.execPath)}` },
   });
 }
 const item = (r: DoctorReport, id: string) => r.items.find((i) => i.id === id)!;

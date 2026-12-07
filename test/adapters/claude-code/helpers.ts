@@ -49,6 +49,6 @@ export function makeRig(cfg: FakeConfig = {}): Rig {
       if (!r.ok) throw new Error(`fixture invocation: ${r.errors.join('; ')}`);
       return r.value;
     },
-    cleanup() { fake.cleanup(); rmSync(root, { recursive: true, force: true }); },
+    cleanup() { fake.cleanup(); rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); },
   };
 }

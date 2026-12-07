@@ -59,8 +59,10 @@ test('HOLDS: materializeHead writes committed bytes raw: modes, symlinks inside 
     assert.ok(await verifyMaterialized(m.value));
     writeFileSync(join(dir, 'plain.txt'), 'changed\n');
     assert.equal(await verifyMaterialized(m.value), false, 'an edit after the export is detected');
-    writeFileSync(join(dir, 'plain.txt'), 'plain\n'); chmodSync(join(dir, 'plain.txt'), 0o755);
-    assert.equal(await verifyMaterialized(m.value), false, 'a mode-only change is detected');
+    if (process.platform !== 'win32') { // NTFS has no mode bits to change
+      writeFileSync(join(dir, 'plain.txt'), 'plain\n'); chmodSync(join(dir, 'plain.txt'), 0o755);
+      assert.equal(await verifyMaterialized(m.value), false, 'a mode-only change is detected');
+    }
     await removeMaterialized(repo.root, dir);
   } finally { rm(out); repo.cleanup(); }
 });
@@ -75,7 +77,7 @@ test('HOLDS: a candidate whose tree cannot be written to disk (a path longer tha
   const r = await slice(customMaker((c) => {
     DONE(c);
     const blob = (() => { const { execFileSync } = require_cp(); return execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: c.dir, input: 'x\n' }).toString().trim(); })();
-    const long = `src/feature/${Array.from({ length: 30 }, () => 'd'.repeat(200)).join('/')}/f.txt`;
+    const long = `src/feature/${Array.from({ length: process.platform === 'win32' ? 200 : 30 }, () => 'd'.repeat(200)).join('/')}/f.txt`;
     git(c.dir, 'update-index', '--add', '--cacheinfo', `100644,${blob},${long}`);
     git(c.dir, 'update-index', '--skip-worktree', long);
   }));
@@ -88,7 +90,7 @@ const require_cp = () => createRequire(import.meta.url)('node:child_process') as
 
 test('HOLDS: a maker that tries every case of a checkable symlink escape (absolute, ../ out of the root, a link below a link) is blocked', async () => {
   for (const [name, link, target] of [['absolute', 'src/feature/a', '/etc'], ['dotdot', 'src/feature/b', '../../../..'], ['windows drive', 'src/feature/c', 'C:\\Windows'], ['unc', 'src/feature/d', '\\\\srv\\share']] as const) {
-    const r = await slice(customMaker((c) => { DONE(c); symlinkSync(target, join(c.dir, link)); }));
+    const r = await slice(customMaker((c) => { DONE(c); symlinkSync(target, join(c.dir, link), 'file'); }));
     notReady(r.out.label);
     assert.match(r.out.reasons.join(' '), /symlink|outside the repository/, name);
   }

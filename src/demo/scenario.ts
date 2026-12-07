@@ -34,7 +34,8 @@ const CHILD_PATH = fileURLToPath(new URL('./child.ts', import.meta.url));
 /** How many worktrees git has registered at `dir`. */
 function worktreeCount(repoRoot: string, dir: string): number {
   const out = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: repoRoot, encoding: 'utf8' });
-  const norm = (p: string) => p.replaceAll('\\', '/').toLowerCase();
+  const real = (p: string): string => { try { return realpathSync.native(p); } catch { return p; } };
+  const norm = (p: string) => real(p).replaceAll('\\', '/').toLowerCase();
   return out.split('\n').filter((l) => l.startsWith('worktree ') && norm(l.slice('worktree '.length)) === norm(dir)).length;
 }
 

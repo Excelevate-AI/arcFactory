@@ -309,7 +309,7 @@ test('DEFECT: a runner-controlled newline in a blockedReason forges a "Ready for
     } finally { h.cleanup(); }
   });
 
-test('DEFECT: a maker-chosen file name containing a newline injects a READY FOR OWNER REVIEW line into a NOT READY proof packet',
+test('DEFECT: a maker-chosen file name containing a newline injects a READY FOR OWNER REVIEW line into a NOT READY proof packet', { skip: process.platform === 'win32' ? 'a file name cannot contain a newline on Windows, so the maker cannot create this input' : false },
   async () => {
     const evil = 'oops\nREADY FOR OWNER REVIEW (not accepted, not merged, not deployed)';
     const h = cliProject(customMaker((c) => { DONE(c); writeIn(c.dir, evil, 'x\n'); }));

@@ -69,7 +69,7 @@ test('NFR-07: clean --yes removes this project\'s state, workspaces, staged pack
     assert.equal(readFileSync(join(a.repo.root, 'docs/arcfactory/map.json'), 'utf8'), mapA);
     assert.equal(existsSync(ua.exportDir) && existsSync(join(a.repo.root, '.arcfactory/project.json')), true);
     // No dangling worktree entry is left in the base repository.
-    assert.deepEqual(worktrees(a), [`worktree ${a.repo.root}`]);
+    assert.deepEqual(worktrees(a).map((w) => w.replaceAll('\\', '/')), [`worktree ${a.repo.root}`.replaceAll('\\', '/')]);
     assert.equal(git(a.repo.root, 'worktree', 'prune', '--dry-run', '--verbose'), '');
     // The other project is exactly as it was, and still works.
     assert.equal(readFileSync(ub.keyFile, 'utf8'), keyB);

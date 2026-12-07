@@ -40,7 +40,9 @@ function killTree(pid: number | undefined): void {
   if (pid === undefined) return;
   try {
     if (process.platform === 'win32') {
-      spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { shell: false, stdio: 'ignore', windowsHide: true });
+      // Asynchronous: a synchronous taskkill blocks the event loop (and so every cancellation) for a second or more.
+      const k = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { shell: false, stdio: 'ignore', windowsHide: true });
+      k.on('error', () => { /* already gone */ }); k.unref();
     } else {
       process.kill(-pid, 'SIGKILL');
     }
