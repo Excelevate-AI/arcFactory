@@ -48,5 +48,10 @@ jobs:
         run: npm run typecheck
       - name: Tests
         run: npm test
+      - name: Tests (SHA-256 repositories)
+        if: runner.os == 'Linux'
+        env:
+          GIT_DEFAULT_HASH: sha256
+        run: npm test
       - name: Demo
         run: node bin/arcfactory.mjs demo
