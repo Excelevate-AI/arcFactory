@@ -1,4 +1,4 @@
-export { loadPolicy, validatePolicy, POLICY_FILE } from './policy.ts';
+export { loadPolicy, validatePolicy, POLICY_FILE, REPOSITORY_CLASSES } from './policy.ts';
 export { initProject } from './init.ts';
 export type { InitInput, InitResult } from './init.ts';
 export { detectArcstackSetup } from './setup.ts';

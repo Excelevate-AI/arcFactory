@@ -6,7 +6,8 @@ import type { SourceTimes } from '../../status/index.ts';
 import { POLICY_FILE } from '../../project/index.ts';
 import { parseOrUsage } from '../args.ts';
 import type { Io } from '../io.ts';
-import { signatureCheck } from '../approvals.ts';
+import { signatureCheck, verifiedApprovals } from '../approvals.ts';
+import { requirementsEvidenceFor } from '../requirementsGate.ts';
 import { boundaryEvidenceFor } from '../boundary.ts';
 import { EVENT_LOG, hasRunState, loadProject, readEvents } from '../project.ts';
 
@@ -35,6 +36,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   };
   const model = projectStatus({
     map: mapResult.ok ? mapResult.value : null, policy: ctx.policy, events, now: io.clock.now().toISOString(), sourceTimes, signatureCheck: signatureCheck(ctx), boundary: boundaryEvidenceFor(io, ctx, events),
+    ...(mapResult.ok && mapResult.value.requirements ? { requirements: requirementsEvidenceFor(ctx, mapResult.value, verifiedApprovals(ctx, events, null)) } : {}),
   });
   if (p.values.json) { io.stdout.write(statusAsJson(model)); return 0; }
 

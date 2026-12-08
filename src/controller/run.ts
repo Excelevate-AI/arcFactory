@@ -6,6 +6,7 @@ import { mapFileDigest, stagePacket } from './handoff.ts';
 import { attemptLoop } from './loop.ts';
 import { admit, freezeAt } from './admission.ts';
 import { headSha } from '../workspace/index.ts';
+import { preflightRun } from './pack.ts';
 import { currentBranch, watchedRemoteRefs } from './drift.ts';
 import { buildOutcome, emit, newState, queueDecision, stop } from './state.ts';
 import type { RunState } from './state.ts';
@@ -42,6 +43,10 @@ async function execute(st: RunState): Promise<void> {
     branch, remoteRefs, allowedData: frozen.slice.allowedData, checks: frozen.checks.map((c) => c.id), limits: frozen.limits, owner: frozen.slice.owner,
   });
   for (const text of assume) { st.assumptions.push(text); emit(st, 'assumption.recorded', { text }); }
+  // After the slice is admitted and frozen (so the log and the floor show where it stopped) but before any workspace or role exists: if the
+  // binding sections of the briefs cannot fit the budget, stop here. Nothing was launched and nothing in the repository changed.
+  const tooBig = preflightRun(st, frozen);
+  if (tooBig !== null) return stop(st, 'pack_budget_too_small', [tooBig]);
   await attemptLoop(st);
 }
 

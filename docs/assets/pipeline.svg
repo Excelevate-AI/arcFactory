@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 372" width="960" height="372" role="img" aria-labelledby="pl-title pl-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title id="pl-title">The arcFactory pipeline</title>
+  <desc id="pl-desc">A line of eight stations from left to right: intent and brief, approved map, ready slice, isolated maker, owner-set checks on the exact candidate, fresh-context checker, ready for owner review with a proof packet, and the owner's decision, which happens outside arcFactory. A bounded repair loop returns from the checks and the checker to the maker. Every station writes to a private append-only run log kept outside the repository. Signed approvals and a boundary measurement sit beside the log. Read-only views (status, floor, stats, packet) are derived from the log. A banner states the status: alpha, own repositories only, Gate 4 not met.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f1f5f9; stroke: #334155; stroke-width: 1.5; }
+    .end { fill: #e2ecf8; stroke: #1e3a5f; stroke-width: 2; }
+    .log { fill: #f8fafc; stroke: #334155; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .warn { fill: #fff4d6; stroke: #7a4e00; stroke-width: 2; }
+    .t { fill: #0f172a; font-size: 13px; font-weight: 600; }
+    .s { fill: #1e293b; font-size: 10.5px; }
+    .l { fill: #0f172a; font-size: 12px; }
+    .line { stroke: #334155; stroke-width: 1.5; fill: none; }
+    .loop { stroke: #334155; stroke-width: 1.5; fill: none; stroke-dasharray: 5 3; }
+    .ah { fill: #334155; }
+    .wt { fill: #3b2a00; font-size: 13px; font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1720; }
+      .box { fill: #1b2634; stroke: #9db4cc; }
+      .end { fill: #1d3350; stroke: #a9c7ea; }
+      .log { fill: #131c27; stroke: #9db4cc; }
+      .warn { fill: #3a2c0d; stroke: #e5b44f; }
+      .t { fill: #f1f5f9; }
+      .s { fill: #cbd5e1; }
+      .l { fill: #e2e8f0; }
+      .line, .loop { stroke: #9db4cc; }
+      .ah { fill: #9db4cc; }
+      .wt { fill: #fbe8b4; }
+    }
+  </style>
+  <defs>
+    <marker id="pl-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="960" height="372"/>
+
+  <!-- the line, left to right: eight stations, each 104 wide, 14 apart -->
+  <g>
+    <rect class="box" x="15" y="74" width="104" height="72" rx="8"/>
+    <text class="t" x="67" y="98" text-anchor="middle">1 Intent</text>
+    <text class="s" x="67" y="116" text-anchor="middle">goal and</text>
+    <text class="s" x="67" y="130" text-anchor="middle">done-when</text>
+
+    <rect class="box" x="133" y="74" width="104" height="72" rx="8"/>
+    <text class="t" x="185" y="98" text-anchor="middle">2 Map</text>
+    <text class="s" x="185" y="116" text-anchor="middle">slices, checks,</text>
+    <text class="s" x="185" y="130" text-anchor="middle">owner signs</text>
+
+    <rect class="box" x="251" y="74" width="104" height="72" rx="8"/>
+    <text class="t" x="303" y="98" text-anchor="middle">3 Slice</text>
+    <text class="s" x="303" y="116" text-anchor="middle">one at a time,</text>
+    <text class="s" x="303" y="130" text-anchor="middle">deps met</text>
+
+    <rect class="box" x="369" y="74" width="104" height="72" rx="8"/>
+    <text class="t" x="421" y="98" text-anchor="middle">4 Maker</text>
+    <text class="s" x="421" y="116" text-anchor="middle">isolated</text>
+    <text class="s" x="421" y="130" text-anchor="middle">worktree</text>
+
+    <rect class="box" x="487" y="74" width="104" height="72" rx="8"/>
+    <text class="t" x="539" y="98" text-anchor="middle">5 Checks</text>
+    <text class="s" x="539" y="116" text-anchor="middle">owner-set, run</text>
+    <text class="s" x="539" y="130" text-anchor="middle">on exact head</text>
+
+    <rect class="box" x="605" y="74" width="104" height="72" rx="8"/>
+    <text class="t" x="657" y="98" text-anchor="middle">6 Checker</text>
+    <text class="s" x="657" y="116" text-anchor="middle">fresh context,</text>
+    <text class="s" x="657" y="130" text-anchor="middle">not the maker</text>
+
+    <rect class="end" x="723" y="74" width="104" height="72" rx="8"/>
+    <text class="t" x="775" y="94" text-anchor="middle">7 Ready for</text>
+    <text class="t" x="775" y="110" text-anchor="middle">owner review</text>
+    <text class="s" x="775" y="130" text-anchor="middle">proof packet</text>
+
+    <rect class="box" x="841" y="74" width="104" height="72" rx="8"/>
+    <text class="t" x="893" y="98" text-anchor="middle">8 Owner</text>
+    <text class="s" x="893" y="116" text-anchor="middle">decides, outside</text>
+    <text class="s" x="893" y="130" text-anchor="middle">arcFactory</text>
+
+    <line class="line" x1="119" y1="110" x2="131" y2="110" marker-end="url(#pl-arrow)"/>
+    <line class="line" x1="237" y1="110" x2="249" y2="110" marker-end="url(#pl-arrow)"/>
+    <line class="line" x1="355" y1="110" x2="367" y2="110" marker-end="url(#pl-arrow)"/>
+    <line class="line" x1="473" y1="110" x2="485" y2="110" marker-end="url(#pl-arrow)"/>
+    <line class="line" x1="591" y1="110" x2="603" y2="110" marker-end="url(#pl-arrow)"/>
+    <line class="line" x1="709" y1="110" x2="721" y2="110" marker-end="url(#pl-arrow)"/>
+    <line class="line" x1="827" y1="110" x2="839" y2="110" marker-end="url(#pl-arrow)"/>
+  </g>
+
+  <!-- bounded repair: from the checker back to the maker -->
+  <path class="loop" d="M657,74 L657,50 L421,50 L421,72" marker-end="url(#pl-arrow)"/>
+  <text class="l" x="539" y="42" text-anchor="middle">bounded repair: a changed candidate makes earlier receipts stale</text>
+
+  <!-- the private run log -->
+  <rect class="log" x="15" y="186" width="930" height="46" rx="8"/>
+  <text class="t" x="480" y="206" text-anchor="middle">Private run log: append-only, kept outside the repository</text>
+  <text class="s" x="480" y="222" text-anchor="middle">every station records what happened here; the views below are computed from it and keep no second store</text>
+  <g>
+    <line class="line" x1="67" y1="146" x2="67" y2="184"/>
+    <line class="line" x1="185" y1="146" x2="185" y2="184"/>
+    <line class="line" x1="303" y1="146" x2="303" y2="184"/>
+    <line class="line" x1="421" y1="146" x2="421" y2="184"/>
+    <line class="line" x1="539" y1="146" x2="539" y2="184"/>
+    <line class="line" x1="657" y1="146" x2="657" y2="184"/>
+    <line class="line" x1="775" y1="146" x2="775" y2="184"/>
+  </g>
+
+  <!-- beside and below the log -->
+  <rect class="box" x="15" y="262" width="296" height="62" rx="8"/>
+  <text class="t" x="163" y="283" text-anchor="middle">Signed approvals</text>
+  <text class="s" x="163" y="300" text-anchor="middle">plan, requirements, gates, export: each bound to one</text>
+  <text class="s" x="163" y="314" text-anchor="middle">action and exact candidate; key kept outside the repo</text>
+
+  <rect class="box" x="332" y="262" width="296" height="62" rx="8"/>
+  <text class="t" x="480" y="283" text-anchor="middle">Boundary measurement</text>
+  <text class="s" x="480" y="300" text-anchor="middle">boundary-check measures one runner configuration;</text>
+  <text class="s" x="480" y="314" text-anchor="middle">a measurement, not a boundary (N8, N9 stay open)</text>
+
+  <rect class="box" x="649" y="262" width="296" height="62" rx="8"/>
+  <text class="t" x="797" y="283" text-anchor="middle">Read-only views</text>
+  <text class="s" x="797" y="300" text-anchor="middle">status, floor, stats, packet, release: derived from the</text>
+  <text class="s" x="797" y="314" text-anchor="middle">log; none can approve, run, merge, deploy or push</text>
+  <line class="line" x1="480" y1="232" x2="480" y2="260" marker-end="url(#pl-arrow)"/>
+
+  <!-- status banner, always in the figure -->
+  <rect class="warn" x="15" y="336" width="930" height="26" rx="6"/>
+  <text class="wt" x="480" y="354" text-anchor="middle">Alpha. Your own repositories only. Gate 4 (boundary) is not met. No merge or deploy path exists.</text>
+</svg>

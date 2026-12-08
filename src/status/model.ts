@@ -4,6 +4,9 @@ import { sanitize } from '../packet/index.ts';
 import { describeEvidence, describeRequirement } from '../boundary/enforce.ts';
 import type { BoundaryEvidence } from '../boundary/enforce.ts';
 import { planApprovalState } from '../plan/index.ts';
+import { describeRequirements, REQUIREMENTS_CHECK } from '../requirements/evidence.ts';
+import type { RequirementsEvidence } from '../requirements/evidence.ts';
+import { shortDigest } from '../requirements/schema.ts';
 import { openWaiting, readApprovalLedger } from '../policy/index.ts';
 import type { StatusInput, StatusModel } from './types.ts';
 
@@ -55,6 +58,20 @@ function boundaryView(evidence: BoundaryEvidence | undefined, repositoryClass: S
     verified, reason: evidence === undefined ? 'not_supplied' : evidence.verified ? null : evidence.reason,
     line: `Boundary: ${describeEvidence(evidence)}. ${required}`, required,
     source: evidence?.verified === true ? `event ${evidence.seq}` : 'no current passing boundary.receipt',
+  };
+}
+
+/** The requirements-ledger block: present only when the map opts in. `key` is the approval-key line, so an approval nobody can verify is not read as one. */
+function requirementsView(map: NonNullable<StatusInput['map']>, evidence: RequirementsEvidence | undefined, ledger: ReturnType<typeof readApprovalLedger>): StatusModel['requirements'] {
+  const view = describeRequirements(evidence);
+  const kt = ledger.keyTrust;
+  const key = kt?.state === 'recorded' ? `Approval key ${kt.fingerprint}, created by arcfactory init at ${kt.createdAt}.`
+    : ledger.keyProblem !== null ? `Approval key NOT trusted: ${ledger.keyProblem}.` : 'Approval key not checked by this view.';
+  const e = evidence;
+  return {
+    state: view.state, path: map.requirements!.file, counts: e?.state === 'approved' ? e.counts : null, approver: e?.state === 'approved' ? e.approval.approver : null,
+    digest: e !== undefined && e.state !== 'unreadable' ? shortDigest(e.digest) : null, line: clean(view.line), key: clean(key),
+    source: e?.state === 'approved' ? `event ${e.approval.seq}` : e === undefined ? 'no requirements evidence supplied' : map.requirements!.file,
   };
 }
 
@@ -148,6 +165,7 @@ export function projectStatus(input: StatusInput): StatusModel {
   if (ledger.keyProblem !== null) warnings.push(`approvals cannot be verified: ${ledger.keyProblem}. Run "arcfactory init --rotate-key" to move that key aside and start a recorded one; approvals signed by the old key stay unverifiable.`);
   for (const f of ledger.forgedPlans) warnings.push(`event ${f.seq} plan.approved ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine for the current format'}; it approves nothing)`);
   for (const f of ledger.forged) warnings.push(`event ${f.seq} approval.granted ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine'}; it settles nothing and is not an approval)`);
+  for (const f of ledger.forgedRequirements) warnings.push(`event ${f.seq} requirements.approved ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine for the current format'}; it approves nothing)`);
   const waiting: StatusModel['waiting'] = [];
   for (const e of openWaiting(events, ledger)) {
     const d = e.data as Data;
@@ -219,8 +237,14 @@ export function projectStatus(input: StatusInput): StatusModel {
     const first = map.slices
       .filter((s) => s.id !== currentSlice?.id && !doneIds.includes(s.id) && s.dependsOn.every((d) => doneIds.includes(d)))
       .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))[0];
-    if (first) next = { id: first.id, title: first.title, blockedBy: approved || map.size !== 'product' ? null : 'plan not approved' };
+    if (first) next = { id: first.id, title: first.title, blockedBy: approved || map.size !== 'product' ? null : 'plan not approved', ...(first.covers && first.covers.length > 0 ? { covers: [...first.covers] } : {}) };
   }
+
+  const requirements = map?.requirements ? requirementsView(map, input.requirements, ledger) : undefined;
+  const reqState = requirements?.state;
+  // 6a. a map that opts in cannot start its next slice until the requirements are approved (the same refusal `run` gives)
+  const reqBlocked = reqState === 'not_approved' || reqState === 'stale' || reqState === 'forged';
+  const reqBroken = reqState === 'problems' || reqState === 'unreadable';
 
   // ---- 6. next owner and action: exactly one, chosen by a fixed precedence
   const resume = `Run "${COMMANDS.resume}"`;
@@ -252,6 +276,10 @@ export function projectStatus(input: StatusInput): StatusModel {
       owner: ownerOf, source: MAP_FILE,
       action: `Review plan revision ${map.revision} and approve it with "arcfactory plan approve --as <Name>" (${plan !== null && !plan.approved ? plan.reason : 'not approved'}); no maker runs until a signed approval exists.`,
     };
+  } else if (!currentSlice && next && (reqBlocked || reqBroken)) {
+    nextAction = reqBlocked
+      ? { owner: ownerOf, source: requirements!.path, action: `Review ${requirements!.path} and approve it with "arcfactory requirements approve --as <Name>" (${reqState === 'stale' ? 'it changed since it was approved' : reqState === 'forged' ? 'a record did not verify' : 'no signed approval'}); no maker runs until a signed approval of its current content exists.` }
+      : { owner: ownerOf, source: requirements!.path, action: `Fix the requirements ledger: run "${REQUIREMENTS_CHECK}" and repair each listed problem, then approve the requirements; no maker runs until then.` };
   } else if (!currentSlice) {
     nextAction = next
       ? { owner: map.slices.find((s) => s.id === next!.id)!.owner, action: `Start slice ${next.id} with "${COMMANDS.start(next.id)}".`, source: MAP_FILE }
@@ -281,7 +309,7 @@ export function projectStatus(input: StatusInput): StatusModel {
     outcome,
     slices: {
       current: currentSlice
-        ? { id: currentSlice.id, title: clean(currentSlice.title), label: sliceLabel, run: runState, source: admitted ? at(admitted) : MAP_FILE }
+        ? { id: currentSlice.id, title: clean(currentSlice.title), label: sliceLabel, run: runState, source: admitted ? at(admitted) : MAP_FILE, ...(currentSlice.covers && currentSlice.covers.length > 0 ? { covers: currentSlice.covers.map(clean) } : {}) }
         : null,
       next,
       doneIds,
@@ -294,6 +322,7 @@ export function projectStatus(input: StatusInput): StatusModel {
     blocked,
     next: nextAction,
     boundary: boundaryView(input.boundary, policy.repositoryClass),
+    ...(requirements ? { requirements } : {}),
     sourceTime: {
       latestEventAt: latest?.ts ?? null, latestEventSeq: latest?.seq ?? null, checkedAt: input.now,
       sources: Object.entries(input.sourceTimes ?? {}).map(([source, v]) => ({ source, available: v.available, at: v.at ?? null })),

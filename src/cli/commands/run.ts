@@ -9,7 +9,9 @@ import { reportFailure } from '../errors.ts';
 import type { Io } from '../io.ts';
 import { loadProject, openStore } from '../project.ts';
 import { refusedForUnsignedPlan, signatureCheck, verifiedApprovals } from '../approvals.ts';
+import { refusedForRequirements, requirementsEvidenceFor } from '../requirementsGate.ts';
 import { boundaryConfirmationLines, boundaryEvidenceFor, refusedForBoundary } from '../boundary.ts';
+import { refusedForPack } from '../packGate.ts';
 import { openGateRun } from '../../recovery/runs.ts';
 import { resolveRunner } from '../runner.ts';
 import type { Mode } from '../../domain/types.ts';
@@ -20,6 +22,7 @@ export const usage = [
   '',
   'Runs one dependency-ready slice: isolated maker, observed checks, fresh checker, bounded repair.',
   'It executes the role runner and your configured checks on this machine, so it needs a typed "yes" on a terminal or --yes-risk.',
+  'When the map opts in to the requirements ledger, the requirements must also be approved for their current content (arcfactory requirements approve); otherwise it refuses before anything starts (exit 1).',
   'Autonomous mode, and any run in a project that declares repositoryClass internal, client or public, also needs a current passing boundary receipt for this exact runner',
   '(arcfactory boundary-check --yes-risk); without one it refuses before anything starts (exit 1). Otherwise the confirmation says the boundary is not verified.',
   'It never merges, deploys or pushes. Exit 0: ready for owner review. Exit 2: blocked or waiting on a decision. Exit 1: error.',
@@ -61,6 +64,11 @@ export async function run(args: string[], io: Io): Promise<number> {
   const now = io.clock.now().toISOString();
   const ledger = verifiedApprovals(ctx, events.value, store);
   if (refusedForUnsignedPlan(io, map, ledger, 'run')) return 1;
+  // An opted-in requirements ledger: the requirements must be approved for their CURRENT content before a maker may start (before any prompt).
+  const requirementsSeen = requirementsEvidenceFor(ctx, map, ledger);
+  if (refusedForRequirements(io, ctx, map, requirementsSeen, 'run')) return 1;
+  // The binding sections of the briefs must fit the context budget (contextBudgetBytes): refused here with the minimum, before any prompt.
+  if (await refusedForPack(io, ctx, map, events.value, sliceId, requirementsSeen, 'run')) return 1;
   // ADR-004 conditions 2 and 3: autonomous runs, and any run on an internal, client or public repository, need a current passing boundary receipt.
   const seen = boundaryEvidenceFor(io, ctx, events.value);
   if (refusedForBoundary(io, ctx, mode, seen, 'run')) return 1;
@@ -84,11 +92,13 @@ export async function run(args: string[], io: Io): Promise<number> {
   // Typing "yes" can take a while: the controller gets the evidence as of now, and refuses if the receipt lapsed in the meantime.
   const afterConfirm = store.read();
   const boundary = boundaryEvidenceFor(io, ctx, afterConfirm.ok ? afterConfirm.value : events.value);
+  const freshLedger = verifiedApprovals(ctx, afterConfirm.ok ? afterConfirm.value : events.value, null);
+  const requirements = requirementsEvidenceFor(ctx, map, freshLedger);
   let outcome: RunOutcome;
   try {
     outcome = await runSlice({
       repoRoot: ctx.repoRoot, stateDir: ctx.stateDir, store, policy: ctx.policy, map, runner: runner.runner, clock: io.clock, mode,
-      isAuthentic: ledger.isAuthentic, planApprovals: ledger.planApprovals, boundary, ...(io.ids ? { ids: io.ids } : {}), ...(io.ci ? { ci: io.ci } : {}),
+      isAuthentic: ledger.isAuthentic, planApprovals: ledger.planApprovals, boundary, ...(requirements ? { requirements } : {}), ...(io.ids ? { ids: io.ids } : {}), ...(io.ci ? { ci: io.ci } : {}),
     }, { sliceId, approvals: ledger.approvals, doneSliceIds: status.slices.doneIds });
   } catch (e) {
     return reportFailure(io, { error: `run failed: ${(e as Error).message}`, stage: 'run', workChanged: 'unknown', next: 'Run "arcfactory resume --inspect" to see what the run log and workspace hold before retrying.' });

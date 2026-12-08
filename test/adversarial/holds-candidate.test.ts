@@ -141,7 +141,8 @@ test('HOLDS: the checker brief contains the approved requirement and candidate o
     assert.ok(!text.includes('MAKER-SECRET-CONTEXT'), 'maker context id leaked to the checker');
     assert.equal('repair' in seen[0]!, false);
     assert.equal(seen[0]!['readOnly'], true);
-    assert.deepEqual(Object.keys(seen[0]!).sort(), ['acceptance', 'attempt', 'candidate', 'definitionOfDone', 'goal', 'readOnly', 'role', 'runId', 'sliceId', 'workspaceDir']);
+    // `pack` is the budgeted brief (src/pack); the maker's context ids and repair history are not in it either (the JSON check above covers its text).
+    assert.deepEqual(Object.keys(seen[0]!).sort(), ['acceptance', 'attempt', 'candidate', 'definitionOfDone', 'goal', 'pack', 'readOnly', 'role', 'runId', 'sliceId', 'workspaceDir']);
   } finally { p.cleanup(); }
 });
 

@@ -79,6 +79,9 @@ function verifierFor(key: Buffer | null): ApprovalVerifier {
   };
 }
 
+/** Blocks this thread for a short, bounded time (the key step is synchronous by design). */
+function pauseMs(ms: number): void { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+
 function readKey(file: string): Result<Buffer | null> {
   if (!existsSync(file)) return ok(null);
   try {
@@ -171,7 +174,10 @@ function moveAside(file: string, at: Date): Result<string> {
  */
 export function initApprovalKey(input: KeyInitInput): Result<KeyInitOutcome> {
   const keyFile = approvalKeyFile(input);
-  const existing = readKey(keyFile);
+  let existing = readKey(keyFile);
+  // A racing `init` creates the file exclusively and then writes its contents: for a moment the file exists but is empty, or (on Windows)
+  // locked. That is not a malformed key. Look again briefly before treating an unreadable key as one.
+  for (let i = 0; i < 10 && !existing.ok && input.rotate !== true; i += 1) { pauseMs(25); existing = readKey(keyFile); }
   const events = openRunLogReadOnly(input.stateDir).read();
   if (!events.ok) return events;
   const present = !existing.ok || existing.value !== null;

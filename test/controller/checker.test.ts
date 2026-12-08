@@ -30,7 +30,7 @@ test('after green checks a fresh read-only checker reviews the exact candidate a
 
     const types = p.types('run-1').filter((t) => !t.startsWith('lock.') && t !== 'assumption.recorded');
     // effect.* pairs around the check/checker are the pristine export of the candidate head (D1) being made and removed.
-    assert.deepEqual(types.slice(8, 20), ['effect.intended', 'effect.confirmed', 'check.receipt', 'role.invoked', 'role.result', 'checker.result', 'effect.intended', 'effect.confirmed', 'slice.label', 'effect.intended', 'packet.generated', 'effect.confirmed']);
+    assert.deepEqual(types.slice(9, 22), ['effect.intended', 'effect.confirmed', 'check.receipt', 'pack.built', 'role.invoked', 'role.result', 'checker.result', 'effect.intended', 'effect.confirmed', 'slice.label', 'effect.intended', 'packet.generated', 'effect.confirmed']);
   } finally { p.cleanup(); }
 });
 

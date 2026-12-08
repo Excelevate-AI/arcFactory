@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes are recorded here, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This project does not claim semantic-versioning guarantees while it is an alpha.
+
+**Nothing has been released.** At the time of writing package.json says 0.1.0, and the package is marked `private` so that an accidental `npm publish` fails; no version has been tagged, published or announced. Publishing is a maintainer action ([docs/RELEASING.md](docs/RELEASING.md)). Every entry below sits under *Unreleased* until a maintainer cuts a version. The status of the project does not change with packaging it: **alpha, your own repositories only, Gate 4 (the maker boundary) not met, not safe for client code or unattended runs, no merge or deploy path.**
+
+## [Unreleased]
+
+### Added: PR1, the V1 controller (merged as pull request #1)
+
+- The verified engine: an isolated maker in a git worktree, owner-configured checks that yield receipts bound to the exact candidate, a fresh-context checker, bounded repair, readiness (`ready_for_owner_review` as the only completion label), signed approvals bound to one action, target, scope and candidate, and a private append-only run log with intent-before-effect records.
+- Reconcile-before-replay resume, `arcfactory clean`, the proof packet (redacted, with a manifest, exported only after approval) and the release decision sheet.
+- A bridge contract for role runners, a Claude Code adapter and the Gate 0 checklist (`arcfactory gate0`; the live run on the real pair has not been done).
+- `arcfactory boundary-check` (a signed measurement of one runner configuration against seven probes) and its enforcement for autonomous runs and declared non-fictional repositories. These are checks, not a boundary: N8 and N9 remain open (ADR-004).
+- Two independent adversarial reviews, which found and closed 36 defects; N12 closed in code, N7 strengthened, N10 made detectable.
+- Support for SHA-256 Git repositories, Windows fixes found by `windows-latest` CI, and the offline synthetic `arcfactory demo`.
+- CI on Ubuntu and Windows (typecheck, full suite, demo) and on Linux with SHA-256 repositories.
+
+### Added: PR2 workstream A, adoption
+
+- `survey` (read-only report on an existing repository), `enroll` (dry by default; `--write` creates only `.arcfactory/project.json`), `handbook` (a marked block for AGENTS.md / CLAUDE.md) and `skill install`, with `docs/QUICKSTART.md`.
+
+### Added: PR2 workstream B, the factory floor
+
+- `arcfactory floor`: a read-only picture derived from the run log, as a static HTML file or a live loopback view behind a per-session token with Host and Origin checks. It has no control that approves, runs, merges or pushes. Checked by script in one browser; not checked with a screen reader.
+
+### Added: PR2 workstream C, the requirements ledger
+
+- Opt-in requirements with stable ids, slice coverage, `plan validate` coverage checks and `requirements init|check|show|approve` with a signed approval bound to the file's content.
+
+### Added: PR2 workstream D, the slice pack
+
+- A deterministic, byte-budgeted brief for each role (`arcfactory pack` previews it) with binding sections that are never dropped, optional context ranked and shrunk, untrusted text fenced, and a `pack.built` event per role invocation. It reports bytes; it makes no claim about tokens, cost or model quality.
+
+### Added: PR2 workstream E, the lens
+
+- `arcfactory lens build|find|users|blast|route|mcp`: a static, advisory index for TypeScript/JavaScript and Python (other languages are shown as not indexed), a read-only MCP server with no path to project state, and hints for the slice pack and `survey`.
+
+### Added: PR2 workstream F, snags, stats and open-source packaging
+
+- `arcfactory snag` and `snag list [--text]`: friction recorded locally with a documented, best-effort redactor; no access to the run log or approval key; nothing sent anywhere.
+- `arcfactory stats [--json] [--project <path>] [--since <date>]`: counts from the project's own run log only, counts-only below 5 ready slices, and no comparison claim.
+- `arcfactory demo --open`: opens the factory-floor page the demo wrote, only when asked.
+- Packaging: Apache-2.0 `LICENSE` and `NOTICE`, package metadata and a `files` allowlist, a rewritten README with an architecture figure, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and pull-request templates, `docs/RELEASING.md`, and a manual draft-release workflow that builds the tarball and a SHA-256 checksum and creates a draft GitHub release; it never publishes to npm and never makes a release public.
+
+### Changed
+
+- `src/store/state-dir.ts` exposes `userDataRoot`, the arcFactory data directory, which the snag file uses; `projectStateDir` behaves as before.
+- The browser launcher helper moved to `src/cli/browser.ts` so `floor --open` and `demo --open` share it.
+
+### Still open
+
+- Gate 4 is not met (N8, N9; N10 detected not closed). Gate 0 on the real Claude Code and arcStack pair, a real Windows 11 run, a screen-reader pass and timed readback by a person have not been done. Making the repository or a package public is a release in the sense of ADR-004 and needs that record to be decided again first.

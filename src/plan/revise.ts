@@ -10,7 +10,7 @@ export interface RevisionImpact {
   at: Iso;
 }
 
-const MATERIAL_FIELDS = ['job', 'size', 'outcome', 'constraints', 'trustBoundaries', 'acceptance', 'slices'] as const;
+const MATERIAL_FIELDS = ['job', 'size', 'outcome', 'constraints', 'trustBoundaries', 'acceptance', 'slices', 'requirements'] as const;
 
 function byId<T extends { id: string }>(items: readonly T[]): Map<string, T> {
   return new Map(items.map((i) => [i.id, i] as const));
@@ -32,7 +32,7 @@ function changedIds<T extends { id: string }>(prev: readonly T[], next: readonly
  * revision and clears approval. The result never takes projectId, revision or approval from `next`.
  */
 export function reviseMap(prev: ProjectMap, next: ProjectMap, opts: { at: Iso }): { map: ProjectMap; impact: RevisionImpact } {
-  const changedFields = MATERIAL_FIELDS.filter((f) => digestOf(prev[f]) !== digestOf(next[f])) as string[];
+  const changedFields = MATERIAL_FIELDS.filter((f) => digestOf(prev[f] ?? null) !== digestOf(next[f] ?? null)) as string[];
   if (changedFields.length === 0) {
     return {
       map: { ...next, projectId: prev.projectId, revision: prev.revision, approval: prev.approval },

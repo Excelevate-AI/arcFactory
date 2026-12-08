@@ -7,6 +7,7 @@ import type {
 import type { ReadinessResult } from '../readiness/index.ts';
 import type { PlanApprovalRecord } from '../policy/index.ts';
 import type { BoundaryEvidence } from '../boundary/enforce.ts';
+import type { RequirementsEvidence } from '../requirements/evidence.ts';
 
 /** The CI seam (a true external system). `result` returns the provider's raw, untrusted answer for a head. */
 export interface CiProvider {
@@ -74,6 +75,13 @@ export interface ControllerDeps {
    * "not supplied", exactly as an absent `planApprovals` means none. It is a measurement of one configuration, not a boundary.
    */
   boundary?: BoundaryEvidence;
+  /**
+   * What the project's files and signed records say about the requirements ledger (`requirements/evidence.gatherRequirements`). Whether the run
+   * NEEDS it is decided here from `map.requirements`, never by the caller: a map that opts in launches a maker only with approved evidence.
+   * Absent means "not supplied" and, for a map that opts in, refuses at admission (fail closed), exactly as an absent `boundary` does.
+   * Evidence about a ledger the map does not use is ignored. It proves the owner approved the text and the coverage declarations, not that the checks test them.
+   */
+  requirements?: RequirementsEvidence;
   onDecisionQueued?(item: DecisionItem): void;
   hooks?: ControllerHooks;
 }

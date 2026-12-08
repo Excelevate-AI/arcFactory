@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/Excelevate-AI/arcFactory/security/advisories/new
+    about: Do not open a public issue for a vulnerability. Read SECURITY.md first for what is in scope and what is a known, documented limit (N8, N9).

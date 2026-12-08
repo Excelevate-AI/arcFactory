@@ -34,6 +34,8 @@ export function readinessInputsDigest(json: PacketJson): string {
     receipts: json.receipts.map((r) => [r.id, r.checkId, r.state, r.candidateHead, r.outputDigest]),
     checker: json.checker ? [json.checker.contextId, json.checker.candidateHead, json.checker.verdict, json.checker.findings.map((f) => [f.id, f.severity])] : null,
     pendingApprovals: json.pendingApprovals, knownGaps: json.knownGaps, boundary: json.boundary,
+    // Only when present, so a packet without the ledger digests exactly as it did before the ledger existed.
+    ...(json.requirements ? { requirements: json.requirements } : {}),
   });
 }
 

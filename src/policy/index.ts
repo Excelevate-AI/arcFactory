@@ -8,5 +8,5 @@ export { authorizeToolCall } from './authorize.ts';
 export type { ToolCall, ToolGrant, Authorization } from './authorize.ts';
 export { taskData, interpretUntrusted, requireDecision } from './untrusted.ts';
 export type { TaskData, DecisionInput } from './untrusted.ts';
-export { readApprovalLedger, openWaiting, approvalSignedPayload, planApprovalPayload, signatureCheckFor } from './ledger.ts';
-export type { ApprovalLedger, ForgedApproval, PlanApprovalRecord, SignatureCheck } from './ledger.ts';
+export { readApprovalLedger, openWaiting, approvalSignedPayload, planApprovalPayload, requirementsApprovalPayload, signatureCheckFor } from './ledger.ts';
+export type { ApprovalLedger, ForgedApproval, PlanApprovalRecord, RequirementsApprovalRecord, SignatureCheck } from './ledger.ts';

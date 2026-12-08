@@ -1,0 +1,119 @@
+name: Release (draft only)
+
+# Manual only. This workflow builds the package tarball, writes its SHA-256 checksum and attaches both to a DRAFT GitHub release for a
+# maintainer to review. It never publishes to npm and never makes a release public: those stay maintainer actions (docs/RELEASING.md).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to package, as in package.json, without a leading v (for example 0.1.0 or 0.2.0-alpha.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: typecheck, test, pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Validate the version input
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "::error::version must look like 1.2.3 or 1.2.3-alpha.1 (no leading v, no spaces)"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: The version must equal package.json
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          if [ "$PKG" != "$VERSION" ]; then
+            echo "::error::package.json says $PKG but the input is $VERSION; change package.json in a reviewed commit first"
+            exit 1
+          fi
+      - name: Configure git identity for test repositories
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+          git config --global core.autocrlf false
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      - name: Pack
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir -p dist
+          npm pack --pack-destination dist
+          cd dist
+          TARBALL="arcfactory-${VERSION}.tgz"
+          test -f "$TARBALL"
+          # The tarball must hold the runtime and the licence, and none of the tests, scratch files or version-control data.
+          tar -tzf "$TARBALL" > contents.txt
+          for need in package/LICENSE package/NOTICE package/README.md package/bin/arcfactory.mjs package/skills/arcfactory/SKILL.md package/src/cli/main.ts; do
+            grep -qx "$need" contents.txt || { echo "::error::$need is missing from the tarball"; exit 1; }
+          done
+          if grep -E '^package/(test|node_modules|scripts|\.github|\.git)/|\.env' contents.txt; then
+            echo "::error::the tarball holds files that must not ship"
+            exit 1
+          fi
+          sha256sum "$TARBALL" > SHA256SUMS
+          cat SHA256SUMS
+          rm contents.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arcfactory-release-files
+          path: |
+            dist/arcfactory-*.tgz
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  draft-release:
+    name: create the draft release
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: arcfactory-release-files
+          path: dist
+      - name: Create a DRAFT release with the tarball and checksum
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          cat > notes.md <<'NOTES'
+          DRAFT. Review before publishing; publishing is a maintainer action.
+
+          Status of this release, unchanged by packaging it: alpha. Your own repositories only. Gate 4 (the maker boundary) is NOT met. Not safe for client code or unattended runs. arcFactory has no merge or deploy path. Gate 0 (the real Claude Code and arcStack pair) and real Windows 11 have not been run. No claim of speed, quality, token or cost savings is made. See the README and docs/RELEASING.md in this commit.
+
+          Verify the download: sha256sum -c SHA256SUMS
+          NOTES
+          gh release create "v${VERSION}" dist/arcfactory-*.tgz dist/SHA256SUMS \
+            --repo "$REPO" \
+            --draft \
+            --target "$SHA" \
+            --title "arcFactory ${VERSION} (draft)" \
+            --notes-file notes.md

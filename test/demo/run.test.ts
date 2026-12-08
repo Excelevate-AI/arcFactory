@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runDemo } from '../../src/demo/index.ts';
 import type { DemoOptions, DemoResult } from '../../src/demo/index.ts';
@@ -58,11 +58,68 @@ test('runDemo prints what failed and exits 1 when an assertion did not hold', as
   assert.match(text, /RESULT: FAIL: 1 of 2 assertions did not hold\.\n$/);
 });
 
+test('runDemo lists the factory-floor checks apart, keeps the walkthrough count, and fails when a floor check does not hold', async () => {
+  const floor = { path: '/tmp/arcfactory-demo-x/floor/floor.html', assertions: [{ id: 'floor-a', description: 'a floor claim', ok: true, detail: 'fine' }, { id: 'floor-b', description: 'another floor claim', ok: false, detail: 'broken' }] };
+  const { io, out } = fakeIo();
+  const code = await runDemo(io, canned({ floor, ok: false }));
+  const text = out.join('');
+  assert.equal(code, 1);
+  assert.match(text, /Factory floor: 1 of 2 floor checks held \(OBSERVED by the harness over the snapshot it wrote; the data it shows are SIMULATED\)\.\n/);
+  assert.match(text, /FAILED: floor-b: another floor claim \(broken\)\n/);
+  assert.match(text, /RESULT: FAIL: all 2 assertions held, but 1 of 2 floor checks did not hold\.\n$/);
+  const ok = fakeIo();
+  assert.equal(await runDemo(ok.io, canned({ floor: { ...floor, assertions: [floor.assertions[0]!] } })), 0);
+  assert.match(ok.out.join(''), /RESULT: PASS: all 2 assertions held\./, 'the walkthrough count is not changed by the floor checks');
+});
+
 test('runDemo reports a crashed scenario on stderr and exits 1', async () => {
   const { io, err } = fakeIo();
   const code = await runDemo(io, async () => { throw new Error('git is not installed'); });
   assert.equal(code, 1);
   assert.equal(err.join(''), 'demo failed: git is not installed\n');
+});
+
+test('--open hands the factory-floor snapshot to the injected opener; without the flag nothing is ever opened', async () => {
+  const floor = { path: '/tmp/arcfactory-demo-x/floor/floor.html', assertions: [] };
+  const opened: string[] = [];
+  const a = fakeIo();
+  a.io.openBrowser = async (t) => { opened.push(t); return true; };
+  assert.equal(await runDemo(a.io, canned({ floor }), {}), 0);
+  assert.equal(await runDemo(a.io, canned({ floor }), { open: false }), 0);
+  assert.deepEqual(opened, [], 'the opener must not be called without --open');
+  assert.equal(await runDemo(a.io, canned({ floor }), { open: true }), 0);
+  assert.deepEqual(opened, [floor.path]);
+});
+
+test('--open prints the path to open by hand when no browser starts, and says so when the demo wrote no page', async () => {
+  const floor = { path: '/tmp/arcfactory-demo-x/floor/floor.html', assertions: [] };
+  const a = fakeIo();
+  a.io.openBrowser = async () => false;
+  assert.equal(await runDemo(a.io, canned({ floor }), { open: true }), 0);
+  assert.match(a.out.join(''), /Could not open a browser\. Open this yourself: \/tmp\/arcfactory-demo-x\/floor\/floor\.html\n/);
+  const b = fakeIo();
+  b.io.openBrowser = async () => { throw new Error('must not be called'); };
+  assert.equal(await runDemo(b.io, canned(), { open: true }), 0);
+  assert.match(b.out.join(''), /--open: the demo wrote no factory-floor page, so there is nothing to open\./);
+});
+
+test('arcfactory demo --open runs the real scenario and opens only the snapshot it wrote; a bad flag is a usage error', { timeout: 240_000 }, async () => {
+  const bad = fakeIo();
+  assert.equal(await main(['demo', '--bogus'], bad.io), 3);
+  assert.match(bad.err.join(''), /usage: arcfactory demo \[--open\]/);
+  const { io, out } = fakeIo();
+  io.clock = { now: () => new Date() };
+  const opened: string[] = [];
+  io.openBrowser = async (t) => { opened.push(t); return true; };
+  const code = await main(['demo', '--open'], io);
+  const text = out.join('');
+  const dir = /Demo directory \(kept for inspection\): (.+)\n/.exec(text)?.[1];
+  try {
+    assert.equal(code, 0, text.slice(-1500));
+    assert.equal(opened.length, 1);
+    assert.match(opened[0]!, /floor[\\/]floor\.html$/);
+    assert.ok(existsSync(opened[0]!));
+  } finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('arcfactory demo runs the real scenario end to end and exits 0', { timeout: 240_000 }, async () => {
@@ -74,6 +131,10 @@ test('arcfactory demo runs the real scenario end to end and exits 0', { timeout:
   try {
     assert.equal(code, 0, text.slice(-1500));
     assert.match(text, /RESULT: PASS: all 19 assertions held\./);
+    assert.match(text, /Factory floor: 6 of 6 floor checks held/);
+    const snapshot = /^ {2}(.+floor[\\/]floor\.html)$/m.exec(text)?.[1];
+    assert.ok(snapshot && existsSync(snapshot), 'the floor snapshot is among the artifacts and exists');
+    assert.match(readFileSync(snapshot, 'utf8'), /SIMULATED DEMO DATA/);
     assert.match(text, /\[SIMULATED role output\] checker finding F-1 on candidate [0-9a-f]{7}: searchExcerpts returns an excerpt of another team's document\n/);
     assert.match(text, /\[OBSERVED by controller\] child process hard-killed \(exit 137\)/);
   } finally { if (dir) rmSync(dir, { recursive: true, force: true }); }

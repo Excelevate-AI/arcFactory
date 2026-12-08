@@ -31,6 +31,11 @@ export interface BuildPacketInput {
   simulated?: boolean;
   /** Whether the maker runner's containment was measured (ADR-004). Absent: stated as NOT VERIFIED, never left out. */
   boundary?: PacketBoundaryInput;
+  /**
+   * The requirements ledger, when the map opts in (`map.requirements`). Absent for an opted-in map is stated as NOT APPROVED, never left out;
+   * for a map that does not opt in it is ignored and the packet has no requirements block at all.
+   */
+  requirements?: PacketRequirementsInput;
   reproduction: string[];
   /** Redaction options; emails are masked only when `emails` is true. */
   redaction?: { emails?: boolean };
@@ -43,6 +48,15 @@ export interface BuildPacketInput {
 export type PacketBoundaryInput =
   | { verified: true; receiptId: string; seq: number; runnerDigest: string; checkedAt: Iso; validUntil: Iso; simulated: boolean }
   | { verified: false; reason: string; detail?: string };
+
+/** Structurally what the controller knows from `RequirementsEvidence`; defined here so the packet module stays free of the requirements module. */
+export type PacketRequirementsInput =
+  | {
+    approved: true; path: string; digest: string; approver: string; approvalId: string; at: Iso; seq: number;
+    /** The whole approved ledger; the packet quotes only the ones the slice declares in `covers`. */
+    requirements: { id: string; kind: string; text: string }[];
+  }
+  | { approved: false; reason: string };
 
 export interface Manifest {
   projectId: string;
@@ -116,6 +130,24 @@ export interface BoundaryRow {
   source: string;
 }
 
+export interface RequirementsRow {
+  state: 'approved' | 'not_approved';
+  /** The sentence the packet prints. */
+  line: string;
+  /** The ids the slice declares in `covers`. */
+  declared: string[];
+  /** The declared requirements with their approved text; empty unless the ledger is approved. */
+  covered: { id: string; kind: string; text: string }[];
+  path: string | null;
+  /** First 12 hex characters of the requirements digest the owner's approval is bound to. */
+  digest: string | null;
+  approver: string | null;
+  approvalId: string | null;
+  approvedAt: Iso | null;
+  /** Where the approval is recorded (a `requirements.approved` event of the project log), or why there is none. */
+  source: string;
+}
+
 export interface PacketJson {
   schema: 'arcfactory.proof-packet/1';
   status: 'ready_for_owner_review' | 'not_ready';
@@ -137,6 +169,8 @@ export interface PacketJson {
   checker: CheckerRow | null;
   /** The boundary state in plain words. Always present: an unverified boundary is stated, not omitted (ADR-004). */
   boundary: BoundaryRow;
+  /** Present only when the map opts in to the requirements ledger; absent otherwise, so a project without it has the packet it always had. */
+  requirements?: RequirementsRow;
   knownGaps: string[];
   pendingApprovals: { action: string; target: string }[];
   reproduction: string[];

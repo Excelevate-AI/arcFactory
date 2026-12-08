@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { approvalRecordFor, approveMap, planApprovalState, promoteSpike, readMap, renderMapMarkdown, reviseMap, validateMap, writeMap } from '../../plan/index.ts';
 import { planApprovalPayload } from '../../policy/index.ts';
+import { checkRequirements } from '../../requirements/check.ts';
 import { sanitize } from '../../packet/index.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import { approverProblem } from '../approver.ts';
@@ -22,6 +23,7 @@ export const usage = [
   '       arcfactory plan revise <file>',
   '       arcfactory plan promote-spike <spikeId> --evidence <path>... --map <file>',
   '',
+  'validate also runs the requirements check when the map opts in to a requirements ledger (see "arcfactory requirements").',
   `The map lives at ${MAP_FILE}. approve records a named human's approval of the exact revision and content as a signed record in the private run log; it needs a typed "yes" on a terminal or --yes.`,
   `A maker launches only on that signed record: the "approval" block inside ${MAP_FILE} is display only and approves nothing.`,
   'Any change to outcome, acceptance, slices or gates creates a new revision and voids the earlier approval.',
@@ -67,7 +69,14 @@ async function validate(args: string[], io: Io): Promise<number> {
     return reportFailure(io, { error: `map is not valid: ${valid.errors.join('; ')}`, stage: 'plan', workChanged: 'no', next: `Fix the listed problems in ${label}, then run "arcfactory plan validate" again.` });
   }
   const m = valid.value;
+  // Opt-in requirements ledger: the same check `arcfactory requirements check` runs; a map that does not opt in prints exactly what it always did.
+  const ledger = checkRequirements({ map: m, repoRoot: ctx.repoRoot, checks: ctx.policy.checks });
+  if (ledger.used && !ledger.ok) {
+    const n = ledger.problems.length;
+    return reportFailure(io, { error: `the requirements ledger has ${n} problem${n === 1 ? '' : 's'}: ${ledger.problems.map((x) => x.message).join('; ')}`, stage: 'plan', workChanged: 'no', next: 'Run "arcfactory requirements check" for the exact repair of each problem, then "arcfactory plan validate" again.' });
+  }
   io.stdout.write(`map valid: ${label} (revision ${m.revision}, ${m.slices.length} slice${m.slices.length === 1 ? '' : 's'}, size ${m.size})\n`);
+  if (ledger.used && ledger.counts) io.stdout.write(`requirements ledger: ${ledger.counts.requirements} requirement${ledger.counts.requirements === 1 ? '' : 's'}, ${ledger.counts.covered} covered, ${ledger.counts.proved} proved (approval is separate: "arcfactory requirements approve")\n`);
   return 0;
 }
 

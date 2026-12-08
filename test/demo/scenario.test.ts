@@ -254,7 +254,11 @@ test('8 every assertion of the walkthrough held, and the demo left its artifacts
   assert.deepEqual(rel, [
     'repo/docs/arcfactory/map.json', 'repo/.arcfactory/project.json', 'state/events.jsonl',
     'repo/docs/arcfactory/proof/S1-<head>/proof-packet.md', 'repo/docs/arcfactory/proof/S1-<head>/proof-packet.json', 'repo/docs/arcfactory/proof/S1-<head>/manifest.json',
+    'floor/floor.html',
   ]);
+  assert.equal(r.floor?.path, join(r.dir, 'floor', 'floor.html'));
+  assert.deepEqual(r.floor?.assertions.filter((a) => !a.ok), []);
+  assert.equal(r.floor?.assertions.length, 6);
 });
 
 test('8b a broken claim is reported as a failed assertion, not hidden', { timeout: 240_000 }, async () => {

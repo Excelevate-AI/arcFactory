@@ -9,6 +9,7 @@ import type { Io } from '../io.ts';
 import { describeOutcome, exitFor } from '../outcome.ts';
 import { loadProject, openStore } from '../project.ts';
 import { refusedForUnsignedPlan, signatureCheck, verifiedApprovals } from '../approvals.ts';
+import { refusedForRequirements, requirementsEvidenceFor } from '../requirementsGate.ts';
 import { boundaryConfirmationLines, boundaryEvidenceFor, refusedForBoundary } from '../boundary.ts';
 import { resolveRunner } from '../runner.ts';
 import type { Mode } from '../../domain/types.ts';
@@ -20,6 +21,7 @@ export const usage = [
   'Reconciles the real workspace, branch and effects of an interrupted run before replaying anything.',
   '--inspect only reports; it changes nothing and makes no model call. Without it, resume needs a typed "yes" on a terminal or --yes-risk,',
   'because it runs the role runner and your configured checks again. An external effect of unknown outcome stays blocked (exit 2).',
+  'When the map opts in to the requirements ledger it also needs the requirements approved for their current content, as `run` does.',
   'It needs the same boundary receipt `run` does for the mode the run started in (see "arcfactory run --help").',
 ].join('\n');
 
@@ -84,6 +86,7 @@ export async function run(args: string[], io: Io): Promise<number> {
     // Before asking for a "yes": the plan must be approved by a signed record for this exact map (N12), not by the block in map.json.
     const early = verifiedApprovals(ctx, events.ok ? events.value : [], store);
     if (refusedForUnsignedPlan(io, mapResult.value, early, 'resume')) return 1;
+    if (refusedForRequirements(io, ctx, mapResult.value, requirementsEvidenceFor(ctx, mapResult.value, early), 'resume')) return 1;
     // Resume launches roles again, so it needs the same boundary receipt `run` does, for the mode the run was started in.
     const seen = boundaryEvidenceFor(io, ctx, events.ok ? events.value : []);
     if (refusedForBoundary(io, ctx, mode, seen, 'resume')) return 1;
@@ -106,6 +109,8 @@ export async function run(args: string[], io: Io): Promise<number> {
     deps.isAuthentic = ledger.isAuthentic;
     deps.planApprovals = ledger.planApprovals;
     deps.boundary = boundaryEvidenceFor(io, ctx, fresh.ok ? fresh.value : events.ok ? events.value : []);
+    const requirements = requirementsEvidenceFor(ctx, mapResult.value, ledger);
+    if (requirements) deps.requirements = requirements;
     const outcome = await recovery.resumeRun(deps, { ...opts, approvals: ledger.approvals, isAuthentic: ledger.isAuthentic, signatureCheck: signatureCheck(ctx) });
     io.stdout.write(describeReport(outcome));
     if (outcome.outcome) {

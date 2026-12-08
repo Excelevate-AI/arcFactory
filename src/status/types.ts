@@ -1,4 +1,5 @@
 import type { BoundaryEvidence } from '../boundary/enforce.ts';
+import type { RequirementsEvidence } from '../requirements/evidence.ts';
 import type { Approval, CheckState, Iso, ProjectMap, ProjectPolicy, RunEvent, SliceLabel } from '../domain/types.ts';
 
 /** What the caller knows about linked artifacts on disk. Keys: a repo path, `receipt:<receipt id>` or `event:<seq>`. */
@@ -24,6 +25,11 @@ export interface StatusInput {
    * the status says "not verified" rather than staying silent.
    */
   boundary?: BoundaryEvidence;
+  /**
+   * What the project says about the requirements ledger (`requirements/evidence.gatherRequirements`). Only read when the map opts in; absent for a
+   * map that opts in is shown as "not checked", never as approved.
+   */
+  requirements?: RequirementsEvidence;
 }
 
 /** `unavailable` is shown for a check whose receipt file/record is gone; it is never green. */
@@ -40,8 +46,8 @@ export interface StatusModel {
     unavailable: boolean;
   };
   slices: {
-    current: { id: string; title: string; label: SliceLabel; run: 'running' | 'finished' | 'cancelled' | 'not_started'; source: string } | null;
-    next: { id: string; title: string; blockedBy: string | null } | null;
+    current: { id: string; title: string; label: SliceLabel; run: 'running' | 'finished' | 'cancelled' | 'not_started'; source: string; covers?: string[] } | null;
+    next: { id: string; title: string; blockedBy: string | null; covers?: string[] } | null;
     doneIds: string[];
   };
   candidate: {
@@ -61,6 +67,18 @@ export interface StatusModel {
   next: { owner: string; action: string; source: string };
   /** ADR-004: whether the maker runner was measured, and when that is required. Never absent from the screen. */
   boundary: { verified: boolean; reason: string | null; line: string; required: string; source: string };
+  /** Present only when the map opts in to the requirements ledger. Says what the owner approved and what that does not prove. */
+  requirements?: {
+    state: 'approved' | 'not_approved' | 'stale' | 'forged' | 'problems' | 'unreadable' | 'not_checked';
+    path: string;
+    counts: { requirements: number; covered: number; proved: number } | null;
+    approver: string | null;
+    /** First 12 hex characters of the digest of the current requirements content, or null when it could not be read. */
+    digest: string | null;
+    line: string;
+    key: string;
+    source: string;
+  };
   sourceTime: {
     latestEventAt: Iso | null;
     latestEventSeq: number | null;

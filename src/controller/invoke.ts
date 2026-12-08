@@ -4,8 +4,11 @@ import { invokeRole, snapshotEffects, detectUnapprovedEffects } from '../bridge/
 import type { BridgePolicy, BridgeResult, EffectViolation, InvokeOutcome, Invocation } from '../bridge/index.ts';
 import { sha256Hex } from '../domain/digest.ts';
 import type { Role, Stage } from '../domain/types.ts';
+import { briefField } from '../pack/index.ts';
+import type { Pack } from '../pack/index.ts';
 import { randomIdSource } from './ids.ts';
 import { raceAbort } from './cancel.ts';
+import { recordPack } from './pack.ts';
 import { emit } from './state.ts';
 import type { RunState } from './state.ts';
 
@@ -22,6 +25,8 @@ export interface RoleCall {
   policy: BridgePolicy;
   /** Controller-written brief content for this role (workspace, findings to repair, acceptance...). */
   brief: Record<string, unknown>;
+  /** The slice pack this role reads, written into the brief as its `pack` field and recorded as `pack.built` (ids and sizes, never the text). */
+  pack?: Pack;
   /** Directories whose side effects (repo log, push, PR) are compared before and after. */
   watch: string[];
 }
@@ -37,7 +42,7 @@ export type RoleOutcome =
 function writeBrief(st: RunState, call: RoleCall, invocationId: string): Invocation['briefRef'] {
   const dir = join(st.deps.stateDir, 'briefs');
   mkdirSync(dir, { recursive: true });
-  const text = JSON.stringify({ runId: st.runId, sliceId: st.input.sliceId, attempt: call.attempt, role: call.role, ...call.brief }, null, 2) + '\n';
+  const text = JSON.stringify({ runId: st.runId, sliceId: st.input.sliceId, attempt: call.attempt, role: call.role, ...call.brief, ...(call.pack ? { pack: briefField(call.pack) } : {}) }, null, 2) + '\n';
   const path = join(dir, `${st.runId}-${call.role}-${call.attempt}.json`);
   writeFileSync(path, text, 'utf8');
   return { path, digest: sha256Hex(text) };
@@ -75,6 +80,7 @@ export async function callRole(st: RunState, call: RoleCall): Promise<RoleOutcom
     policy: call.policy, pinnedArcstackVersion: deps.policy.arcstackVersion,
   };
   const before = await Promise.all(call.watch.map((d) => snapshotEffects(d)));
+  if (call.pack) recordPack(st, call.pack, call.attempt);
   emit(st, 'role.invoked', { role: call.role, invocationId, inputRevision: call.inputRevision, policy: call.policy }, { attempt: call.attempt });
   // The call's own abort signal: fired on wall-clock expiry and on run cancellation, so the runner can stop its process.
   const stop = new AbortController();

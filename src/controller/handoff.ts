@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildPacket, exportPacket, fiveLineReport, renderJson, sealOf, verifySources } from '../packet/index.ts';
-import type { SourceRef } from '../packet/index.ts';
+import type { PacketRequirementsInput, SourceRef } from '../packet/index.ts';
+import type { RequirementsEvidence } from '../requirements/evidence.ts';
 import { isSimulated } from '../bridge/index.ts';
 import { sha256Hex } from '../domain/digest.ts';
 import type { CheckReceipt } from '../domain/types.ts';
@@ -34,6 +35,15 @@ export function mapFileDigest(repoRoot: string): string | null {
  * AF-029/034: the packet is a projection of validated records. Sources are verified first; a stale or missing one
  * makes the packet say so. Staged privately under the state dir; leaving the machine is a separate gated step.
  */
+/** The packet's view of requirements evidence: quoted only when approved, otherwise the packet says NOT APPROVED. */
+function packetRequirements(e: RequirementsEvidence): PacketRequirementsInput {
+  if (e.state !== 'approved') return { approved: false, reason: e.state };
+  return {
+    approved: true, path: e.path, digest: e.digest, approver: e.approval.approver, approvalId: e.approval.approvalId, at: e.approval.at, seq: e.approval.seq,
+    requirements: e.content.requirements.map((r) => ({ id: r.id, kind: r.kind, text: r.text })),
+  };
+}
+
 export async function stagePacket(st: RunState): Promise<void> {
   const { deps } = st;
   const candidate = st.candidate;
@@ -54,6 +64,9 @@ export async function stagePacket(st: RunState): Promise<void> {
   // ADR-004: the receipt (when there is one) is cited by its event sequence number in the project log, like the other recorded facts.
   const evidence = deps.boundary;
   if (evidence?.verified) sources.push({ kind: 'event', ref: `boundary.receipt event ${evidence.seq}`, checkedAt: at });
+  // Requirements ledger: only approved evidence is quoted, and it is cited by the approval event's sequence number in the project log.
+  const req = deps.map.requirements ? deps.requirements : undefined;
+  if (req?.state === 'approved') sources.push({ kind: 'event', ref: `requirements.approved event ${req.approval.seq}`, checkedAt: at });
   const sourceCheck = verifySources(sources, { repoRoot: deps.repoRoot, now });
 
   const knownGaps: string[] = [];
@@ -77,6 +90,7 @@ export async function stagePacket(st: RunState): Promise<void> {
     readiness: { state: readiness.state, reasons: readiness.reasons }, pendingApprovals, knownGaps, generatedAt: at, sources,
     sourceCheck, simulated, reproduction,
     ...(evidence ? { boundary: evidence } : {}),
+    ...(req ? { requirements: packetRequirements(req) } : {}),
   });
   st.fiveLineReport = fiveLineReport({
     slice: frozen.slice, candidate, receipts, checkerResult: checker, readiness: { state: packet.json.status, reasons: packet.json.reasons },
