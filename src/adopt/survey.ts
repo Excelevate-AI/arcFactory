@@ -13,6 +13,9 @@ import { proposeChecks } from './propose.ts';
 import type { ProposedCheck } from './propose.ts';
 import { cleanText, readCapped, scrubDeep } from './safe.ts';
 import { HANDBOOK_BEGIN_PREFIX } from './handbook-text.ts';
+import { buildIndex } from '../lens/build.ts';
+import { blastHints, buildGraph, HINT_MIN_IMPORTERS } from '../lens/query.ts';
+import type { BlastHint } from '../lens/query.ts';
 
 export const SURVEY_SCHEMA_VERSION = 1;
 
@@ -27,7 +30,13 @@ export interface SurveyReport {
   ecosystems: Ecosystem[];
   checks: ProposedCheck[];
   notProposed: Skipped[];
-  guards: { candidates: GuardMatch[]; attachedTo: string | null; proposedPaths: string[] };
+  guards: {
+    candidates: GuardMatch[]; attachedTo: string | null; proposedPaths: string[];
+    /** ADVISORY. Guard candidates that many indexed files import from outside (see docs/LENS.md); empty when none reaches the threshold or the scan could not run. */
+    blastHints: BlastHint[];
+  };
+  /** What the blast-radius hint could see: a static import scan built in memory (nothing saved, nothing run), or null when it could not be built. */
+  lens: { filesIndexed: number; notIndexed: Array<{ language: string; files: number }>; minImporters: number } | null;
   agentFiles: AgentFile[];
   recipe: { state: 'absent' | 'valid' | 'invalid' | 'unreadable'; problems: string[] };
   shape: { filesVisited: number; truncated: boolean; symlinksSkipped: number; skippedDirs: string[]; byExtension: { ext: string; count: number }[]; otherExtensions: number };
@@ -102,6 +111,14 @@ export async function surveyRepo(root: string, opts: SurveyOptions): Promise<Res
   const det = detectRepo(root, { platform: opts.platform, ...(opts.maxWalkFiles !== undefined ? { maxWalkFiles: opts.maxWalkFiles } : {}) });
   const guards = guardCandidates(det.walk.files.map((f) => f.path));
   const proposal = proposeChecks(det.candidates, guards);
+  let hints: BlastHint[] = [];
+  let lensSeen: SurveyReport['lens'] = null;
+  try {
+    // A static scan of imports, built in memory from the files' text: nothing is saved and nothing from the repository is run.
+    const { index } = buildIndex(root, opts.maxWalkFiles !== undefined ? { maxVisited: opts.maxWalkFiles } : {});
+    hints = blastHints(buildGraph(index), guards.map((m) => m.path));
+    lensSeen = { filesIndexed: index.files.length, notIndexed: index.coverage.notIndexed.map((x) => ({ language: x.language, files: x.files })), minImporters: HINT_MIN_IMPORTERS };
+  } catch { /* advisory only: a failure here changes nothing else in the survey */ }
   const agents = agentFiles(root);
   const recipe = recipeState(root);
 
@@ -132,7 +149,7 @@ export async function surveyRepo(root: string, opts: SurveyOptions): Promise<Res
   const report: SurveyReport = {
     schemaVersion: SURVEY_SCHEMA_VERSION, tool: 'arcfactory', readOnly: true, root, git,
     ecosystems: det.ecosystems, checks: proposal.checks, notProposed: [...det.skipped, ...proposal.rejected],
-    guards: { candidates: guards, attachedTo: proposal.guardAttachedTo, proposedPaths: proposal.guardPaths },
+    guards: { candidates: guards, attachedTo: proposal.guardAttachedTo, proposedPaths: proposal.guardPaths, blastHints: hints }, lens: lensSeen,
     agentFiles: agents, recipe, shape: shapeOf(det.walk), undetermined: [...new Set(undetermined)], next,
   };
   // One choke point: whatever a repository's file names, workflow lines or scripts contained, nothing reaches output with a control character in it.
@@ -175,6 +192,12 @@ export function renderSurvey(r: SurveyReport): string {
   for (const m of r.guards.candidates) {
     const notes = [m.alreadyGuarded ? 'already guarded by default' : null, m.gates.length > 0 ? `risk rules add: ${m.gates.join(', ')}` : null].filter(Boolean);
     L.push(`  ${m.path}  [${m.category}] ${m.reason}${notes.length ? `; ${notes.join('; ')}` : ''}`);
+  }
+  if (r.guards.blastHints.length > 0) {
+    const cov = r.lens;
+    L.push(`  Blast-radius hint (ADVISORY: a static scan of imports, not a boundary; ${cov ? `${cov.filesIndexed} TypeScript/JavaScript/Python files indexed${cov.notIndexed.length ? `; not indexed: ${cov.notIndexed.map((x) => `${x.language} ${x.files}`).join(', ')}` : ''}` : 'coverage unknown'}):`);
+    for (const h of r.guards.blastHints) L.push(`    ${h.path}  imported from ${h.importers} file${h.importers === 1 ? '' : 's'} outside it (${h.transitive} counting files that import those); a change here reaches more code than its size suggests`);
+    L.push('    Only code paths are measured (names are matched from import statements); "arcfactory lens blast <file>" shows the files.');
   }
   if (r.guards.proposedPaths.length > 0) L.push(`  ${r.guards.proposedPaths.length} of these are proposed as "guardPaths" on check ${r.guards.attachedTo}.`);
   else if (r.guards.candidates.some((m) => !m.alreadyGuarded)) L.push('  No test check was proposed, so these could not be attached: add them to a check\'s "guardPaths" yourself.');

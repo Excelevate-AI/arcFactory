@@ -43,7 +43,7 @@ Optional sections, per role, most relevant first (the **last** in the list is dr
 - `neighbours`: the project outcome, trust boundaries and the slices that are a dependency of, depend on or share a dependency with this one (at most 20).
 - `notes`: owner notes for the slice. The project model has no per-slice notes today, so nothing fills this; the slot exists so a later field can. The checker never gets it.
 - `files`: the concrete files named in the slice's allowed paths, as a hint, not a limit.
-- `neighbourhood`: **an extension point for workstream E** (a code lens). Nothing in this repository fills it. When something does, it is ranked and dropped like any other optional section.
+- `neighbourhood`: filled by the lens (workstream E, `docs/LENS.md`) **only when a saved lens index exists** for the project (`arcfactory lens build`). It is built from the slice's declared allowed paths: the outside files they import and the outside files that import them, ranked, capped, advisory and never binding. With no index the section is absent and the pack is unchanged (`--section neighbourhood` says `lens not built`). It is ranked and dropped like any other optional section.
 
 An optional section degrades in steps as the budget gets short: full text, then a summary (with "the full text is available by expansion"), then omitted. The lowest-ranked section is shrunk and then dropped first. Each omission is listed in the pack's `omitted` list (id, bytes, reason) and in the pack header (ids only, so the header's size does not depend on how much was left out).
 

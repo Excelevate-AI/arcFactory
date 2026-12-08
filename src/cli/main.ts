@@ -10,6 +10,7 @@ import * as floor from './commands/floor.ts';
 import * as gate0 from './commands/gate0.ts';
 import * as handbook from './commands/handbook.ts';
 import * as init from './commands/init.ts';
+import * as lens from './commands/lens.ts';
 import * as pack from './commands/pack.ts';
 import * as packet from './commands/packet.ts';
 import * as plan from './commands/plan.ts';
@@ -40,6 +41,7 @@ export const USAGE = [
   '  status [--json] [--source]',
   '  floor [--static] [--out <file>] [--open] [--port <n>]',
   '  pack <sliceId> [--role maker|checker|repair] [--bytes N] [--section <id>] [--json]',
+  '  lens build|find|users|blast|route|mcp',
   '  run <sliceId> [--mode guided|autonomous] [--yes-risk]',
   '  resume [--inspect]',
   '  release [--slice <id>] [--json]',
@@ -52,7 +54,7 @@ export const USAGE = [
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, pack, packet, plan, release, requirements, resume, run, skill, start, status, survey };
+const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, lens, pack, packet, plan, release, requirements, resume, run, skill, start, status, survey };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;

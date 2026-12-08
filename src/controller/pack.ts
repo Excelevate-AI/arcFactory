@@ -3,7 +3,9 @@
 import { buildPack, gatherInputs, PACK_BUDGET, preflightPack, requirementsSource } from '../pack/index.ts';
 import type { Pack, PackRole } from '../pack/index.ts';
 import type { Candidate } from '../domain/types.ts';
+import { sliceNeighbourhood } from '../lens/pack.ts';
 import type { FrozenScope } from './admission.ts';
+import { join } from 'node:path';
 import { emit } from './state.ts';
 import type { RunState } from './state.ts';
 
@@ -22,8 +24,11 @@ interface PackArgs {
 export function buildRolePack(st: RunState, role: PackRole, a: PackArgs, frozen: FrozenScope = st.frozen!): PackBuild {
   const { deps } = st;
   const events = st.store.read();
+  // Advisory code context, only when `arcfactory lens build` has saved an index: the lens is optional and a pack without one is unchanged.
+  const lens = sliceNeighbourhood(deps.repoRoot, join(deps.stateDir, 'lens', 'index.json'), frozen.slice.allowedPaths);
   const gathered = gatherInputs({
     map: deps.map, policy: deps.policy, events: events.ok ? events.value : [], sliceId: frozen.slice.id, role,
+    ...(lens.state === 'ok' ? { neighbourhood: { source: lens.source, text: lens.text } } : {}),
     scope: { slice: frozen.slice, acceptance: frozen.acceptance, checks: frozen.checks, constraints: frozen.brief.constraints },
     requirements: requirementsSource(deps.requirements, deps.map, deps.repoRoot),
     run: { runId: st.runId, attempt: a.attempt },

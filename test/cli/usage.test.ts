@@ -20,6 +20,7 @@ test('--help prints usage on stdout and exits 0; a command --help describes that
     assert.match(top.out, /usage: arcfactory <command>/);
     assert.match(top.out, /requirements init\|check\|show\|approve/, 'the requirements ledger is listed');
     assert.match(top.out, /pack <sliceId> \[--role maker\|checker\|repair\] \[--bytes N\] \[--section <id>\] \[--json\]/, 'the slice pack preview is listed');
+    assert.match(top.out, /lens build\|find\|users\|blast\|route\|mcp/, 'the lens is listed');
     const doc = await h.run('doctor', '--help');
     assert.equal(doc.code, 0);
     assert.match(doc.out, /^usage: arcfactory doctor \[--json\]/);
@@ -38,7 +39,7 @@ test('inherited object keys are not commands', async () => {
 test('every command answers --help with its own usage and exit 0, and a bad flag is a usage error', async () => {
   const h = makeHarness();
   try {
-    for (const name of ['approve', 'demo', 'doctor', 'enroll', 'floor', 'handbook', 'init', 'pack', 'packet', 'plan', 'requirements', 'resume', 'run', 'skill', 'start', 'status', 'survey']) {
+    for (const name of ['approve', 'demo', 'doctor', 'enroll', 'floor', 'handbook', 'init', 'lens', 'pack', 'packet', 'plan', 'requirements', 'resume', 'run', 'skill', 'start', 'status', 'survey']) {
       const r = await h.run(name, '--help');
       assert.equal(r.code, 0, name);
       assert.ok(r.out.startsWith(`usage: arcfactory ${name}`), `${name}: ${r.out.slice(0, 60)}`);
@@ -51,6 +52,8 @@ test('every command answers --help with its own usage and exit 0, and a bad flag
     assert.equal((await h.run('packet', 'frob')).code, 3);
     assert.equal((await h.run('requirements')).code, 3);
     assert.equal((await h.run('requirements', 'frob')).code, 3);
+    assert.equal((await h.run('lens')).code, 3);
+    assert.equal((await h.run('lens', 'frob')).code, 3);
   } finally { h.cleanup(); }
 });
 

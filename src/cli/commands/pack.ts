@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { sliceNeighbourhood } from '../../lens/pack.ts';
 import { readMap } from '../../plan/index.ts';
 import { PACK_BUDGET, PACK_ROLES, buildPack, candidateOf, expandSection, gatherInputs, latestRunOf, repairOf, requirementsSource } from '../../pack/index.ts';
 import type { PackRole } from '../../pack/index.ts';
@@ -56,8 +58,11 @@ export async function run(args: string[], io: Io): Promise<number> {
     return reportFailure(io, { error: `no repair has been requested for slice ${sliceId}, so there is no repair pack to preview`, stage: 'pack', workChanged: 'no', next: `Preview the maker pack instead: arcfactory pack ${sliceId}.` });
   }
   const evidence = map.requirements ? requirementsEvidenceFor(ctx, map, verifiedApprovals(ctx, events, null)) : undefined;
+  const sliceScope = map.slices.find((s) => s.id === sliceId)?.allowedPaths ?? [];
+  const lens = sliceNeighbourhood(ctx.repoRoot, join(ctx.stateDir, 'lens', 'index.json'), sliceScope);
   const gathered = gatherInputs({
     map, policy: ctx.policy, events, sliceId, role: packRole, requirements: requirementsSource(evidence, map, ctx.repoRoot),
+    ...(lens.state === 'ok' ? { neighbourhood: { source: lens.source, text: lens.text } } : {}),
     ...(runId && packRole === 'repair' ? { run: { runId, attempt: (candidate?.attempt ?? 1) + 1 } } : {}),
     ...(packRole === 'checker' && candidate ? { candidate: { base: candidate.base, head: candidate.head, changedPaths: candidate.changedPaths }, guard: { flagged: false, paths: [], weakened: [], reviewPaths: [] } } : {}),
     ...(packRole === 'repair' ? { repair } : {}),
@@ -65,6 +70,12 @@ export async function run(args: string[], io: Io): Promise<number> {
   if (!gathered.ok) return reportFailure(io, { error: gathered.errors.join('; '), stage: 'pack', workChanged: 'no', next: 'Run "arcfactory plan validate" and fix what it lists.' });
 
   const section = p.values.section;
+  if (section === 'neighbourhood' && lens.state !== 'ok') {
+    const why = lens.state === 'not_built' ? 'lens not built (run "arcfactory lens build" to index the code; the pack is complete without it)'
+      : lens.state === 'unusable' ? `the saved lens index cannot be used (${lens.reason}); run "arcfactory lens build"` : lens.reason;
+    io.stdout.write(p.values.json ? `${JSON.stringify({ role: packRole, sliceId, section, included: false, reason: why }, null, 2)}\n` : `neighbourhood: not in this pack: ${why}\n`);
+    return 0;
+  }
   if (section !== undefined) {
     const full = expandSection(gathered.value, packRole, section);
     if (!full.ok) return reportFailure(io, { error: full.errors.join('; '), stage: 'pack', workChanged: 'no', next: 'Pick one of the section ids listed above, or run "arcfactory pack" without --section to see them.' });

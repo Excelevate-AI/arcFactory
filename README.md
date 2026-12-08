@@ -86,6 +86,12 @@ The default budget is 16384 bytes; a project sets `contextBudgetBytes` (2048 to 
 
 This measures **bytes**. It does not claim a token or cost saving (the token figure in the preview is a labelled heuristic, bytes/4) and says nothing about whether a model does better with a given pack. See [`docs/PACK.md`](docs/PACK.md).
 
+## Lens (static code index, advisory)
+
+`arcfactory lens build | find | users | blast | route | mcp` indexes the files, imports, top-level symbols and unambiguous calls of the repository you are in. It is our own line scan with no type resolution and runs nothing from the repository. It covers **TypeScript/JavaScript and Python only**; every other source language is reported as `not indexed` with its file count, and every answer prints its coverage and says it is advisory. When a name or import could mean several things it lists the candidates and picks none. `lens build` saves the index in the project's private state directory (not in the repository); the query commands also work without one. `lens mcp` is a read-only stdio MCP server with five query tools and no path to the run log, approval key or any file write, checked structurally by a test. A saved index fills the slice pack's optional `neighbourhood` section, and `survey` adds a blast-radius hint for guard paths many files import.
+
+It is a navigation aid, **not a boundary and not evidence for any gate**: it can miss importers (aliases, dynamic imports, other languages) and no claim is made that it saves tokens or cost. See [`docs/LENS.md`](docs/LENS.md).
+
 ## The factory floor
 
 `arcfactory floor` draws the factory as a line you can read left to right: Map, Ready, Maker, Checks, Checker, Repair, Owner review, Packet, with an explicit Unplaced lane for anything the floor does not know how to place. Each slice is a card at its station with its attempt, check receipts and what it is waiting on. The top of the page says in plain words what needs you next and gives the command to run. The boundary banner (verified for this runner, or NOT VERIFIED; Gate 4 not met; alpha) is always visible. Every claim names the event numbers it rests on.
@@ -146,6 +152,7 @@ None of this is a security boundary: the handbook and the skill are instructions
 | `src/floor` | The factory floor (`arcfactory floor`): a pure model, one renderer for a static file and a live loopback view, and the loopback server; see `docs/FLOOR.md` |
 | `src/requirements` | The optional requirements ledger: strict file validator, content digest, coverage analysis, safe reader, the evidence the CLI hands the controller; see `docs/REQUIREMENTS.md` |
 | `src/pack` | The slice pack (`arcfactory pack`): a pure `buildPack(inputs, {role, bytes})` with binding and optional sections, fencing of untrusted text, and the gatherer that reads the map and run log; see `docs/PACK.md` |
+| `src/lens` | The lens (`arcfactory lens`): scanners for TypeScript/JavaScript and Python, import resolution, a canonical index, queries (`find`, `users`, `blast`, `route`), the read-only MCP server, and the pack and survey helpers; see `docs/LENS.md` |
 | `src/clean` | `arcfactory clean`: plan and remove one project's private footprint |
 | `src/adopt` | Adoption: static survey, check/guard proposals, enroll, handbook block, skill install (read-only or dry by default) |
 | `skills/arcfactory` | The skill text `arcfactory skill install` copies |
