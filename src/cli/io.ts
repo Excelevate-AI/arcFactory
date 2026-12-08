@@ -1,0 +1,29 @@
+import type { RoleRunner } from '../bridge/index.ts';
+import type { DoctorProbes } from '../doctor/index.ts';
+import type { Clock, ProjectPolicy } from '../domain/types.ts';
+import type { CiProvider, IdSource } from '../controller/index.ts';
+
+/** Everything the CLI touches in the outside world. Tests inject all of it; `bin/arcfactory.mjs` supplies the real one. */
+export interface Io {
+  cwd: string;
+  env: Record<string, string | undefined>;
+  stdout: { write(text: string): unknown };
+  stderr: { write(text: string): unknown };
+  /** One line per call, without the newline; null at end of input. */
+  stdin: { readLine(): Promise<string | null> };
+  isTTY: boolean;
+  clock: Clock;
+  platform: string;
+  /** Builds the role runner. Absent: the project's `runner` setting is used through `execRunner`. */
+  runner?: (policy: ProjectPolicy, ctx: { repoRoot: string }) => RoleRunner;
+  /** Network seam. Local commands never call it. */
+  fetch?: typeof fetch;
+  probes?: Partial<DoctorProbes>;
+  ids?: IdSource;
+  ci?: CiProvider;
+  /**
+   * Crash seam, test only. Commands that finish a multi-file change call it at named points between the steps
+   * (for example "map.json:renamed"); a test's hook kills the process there. Absent in production.
+   */
+  crashAt?: (point: string) => void;
+}

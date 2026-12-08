@@ -1,0 +1,14 @@
+export { runCheck } from './run.ts';
+export type { RunOptions } from './run.ts';
+export { redactSecrets } from './redact.ts';
+export { resolveCheck, refuseUnconfigured, isConfiguredCommand, runRequiredChecks, planReceipts } from './configured.ts';
+export type { PlannedReceipt } from './configured.ts';
+export { guardChanges, detectWeakenedTests, guardReviewDigest } from './guard.ts';
+export type { GuardResult } from './guard.ts';
+export { reviewCanary, verifyReviewEvidence, REVIEW_CANARY_DIR } from './review.ts';
+export type { ReviewEntry, CanaryHunk, ReviewVerification, ReviewVerificationInput } from './review.ts';
+export { validateCiResult } from './ci.ts';
+export type { CiValidationOptions } from './ci.ts';
+export { staleReceipts, latestFreshState } from './staleness.ts';
+export { resolveSpawn } from './spawn.ts';
+export type { SpawnPlan, SpawnContext } from './spawn.ts';
