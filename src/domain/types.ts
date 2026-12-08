@@ -49,6 +49,8 @@ export interface Slice {
   allowedData: string[];   // named data sources the slice may read ([] = none beyond the repo)
   checkIds: string[];
   owner: string;           // decision owner
+  /** Requirement ids this slice declares it covers. Present only when the map opts in to the requirements ledger (`ProjectMap.requirements`). */
+  covers?: string[];
 }
 
 export interface ApprovalRef { approvalId: string; approver: string; planRevision: number; at: Iso }
@@ -65,6 +67,11 @@ export interface ProjectMap {
   acceptance: AcceptanceItem[];
   slices: Slice[];
   approval: ApprovalRef | null;  // null = proposal only
+  /**
+   * Opt-in to the requirements ledger: the repo-relative path of the requirements file. It lives in the map so that it is part of the plan's
+   * content digest: removing or changing it voids the plan approval. Absent: the project does not use the ledger and nothing changes.
+   */
+  requirements?: { file: string };
 }
 
 /** Owner-configured check command (AF-016). Never a shell string; command + args. */
@@ -211,7 +218,7 @@ export type SliceLabel =
 
 export type EventType =
   | 'run.started' | 'run.finished' | 'run.cancelled'
-  | 'plan.proposed' | 'plan.approved' | 'plan.invalidated'
+  | 'plan.proposed' | 'plan.approved' | 'plan.invalidated' | 'requirements.approved'
   | 'slice.admitted' | 'slice.frozen' | 'slice.label'
   | 'effect.intended' | 'effect.confirmed' | 'effect.unknown'
   | 'role.invoked' | 'role.result'
@@ -240,7 +247,7 @@ export const systemClock: Clock = { now: () => new Date() };
 
 export type StopReason =
   | 'ready' | 'blocked' | 'max_attempts' | 'repeated_finding' | 'wall_clock'
-  | 'cancelled' | 'gate_open' | 'plan_not_approved' | 'boundary_not_verified' | 'scope_unresolved';
+  | 'cancelled' | 'gate_open' | 'plan_not_approved' | 'requirements_not_approved' | 'boundary_not_verified' | 'scope_unresolved';
 
 /**
  * Payload contract for `RunEvent.data`, per event type. Producers (controller, recovery) MUST emit

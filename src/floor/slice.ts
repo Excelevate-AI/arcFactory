@@ -25,6 +25,9 @@ const cite = (seqs: Iterable<number | undefined>, basis?: Cite['basis']): Cite =
 const KNOWN_LABELS = ['not_started', 'in_progress', 'blocked', 'ready_for_owner_review', 'stale'];
 const HUMAN_ONLY = ['merge', 'deploy', 'production_exposure'];
 const PLAN_APPROVE = 'arcfactory plan approve --as <Name>';
+const REQUIREMENTS_APPROVE = 'arcfactory requirements approve --as <Name>';
+/** What repairs a requirements refusal now: approving when only the approval is missing, the check when the file or coverage is wrong, resuming once it is approved. */
+const requirementsFix = (state: string): string => (state === 'not_approved' || state === 'stale' || state === 'forged' ? REQUIREMENTS_APPROVE : state === 'approved' ? COMMANDS.resume : 'arcfactory requirements check');
 const CHECK_WORD: Record<CheckChip['state'], string> = { pass: 'pass', fail: 'fail', blocked: 'blocked', stale: 'stale', planned: 'planned', unavailable: 'unavailable', not_applicable: 'not applicable' };
 
 export interface SliceContext {
@@ -33,6 +36,8 @@ export interface SliceContext {
   map: ProjectMap | null;
   policy: ProjectPolicy;
   planApproved: boolean;
+  /** Whether the map opts in to the requirements ledger, and whether it is approved right now (`state` is the status model's word for it). */
+  requirements: { used: boolean; approved: boolean; state: string };
 }
 
 function lastOf<T extends RunEvent>(list: readonly T[], pred: (e: T) => boolean): T | undefined {
@@ -44,6 +49,9 @@ const seqOfSource = (source: string): number | undefined => {
   const m = /^event (\d+)$/.exec(source);
   return m ? Number(m[1]) : undefined;
 };
+
+/** `covers` only for a slice that declares some, so a project without the ledger has cards exactly as before. */
+const coversOf = (slice: Slice | null): { covers?: string[] } => (slice?.covers && slice.covers.length > 0 ? { covers: slice.covers.map(clean) } : {});
 
 function riskOf(map: ProjectMap, slice: Slice): FloorSlice['risk'] {
   const r = classifyRisk({ text: [slice.title, slice.goal].join('\n'), changedPaths: slice.allowedPaths, requestedSize: map.size, job: map.job });
@@ -158,7 +166,7 @@ function packetOf(runEvents: readonly RunEvent[], sliceId: string, head: string 
   return { path: path === null ? null : text(path, 400), files: names, exported: exp !== undefined, cite: cite([gen?.seq, exp?.seq]) };
 }
 
-const STOP = { cap: ['max_attempts', 'repeated_finding'], time: ['wall_clock'], door: ['plan_not_approved', 'boundary_not_verified', 'scope_unresolved'] } as const;
+const STOP = { cap: ['max_attempts', 'repeated_finding'], time: ['wall_clock'], door: ['plan_not_approved', 'boundary_not_verified', 'requirements_not_approved', 'scope_unresolved'] } as const;
 
 /** A slice with at least one `slice.admitted` event: its state comes from its own log. */
 export function admittedSlice(ctx: SliceContext, slice: Slice | null, id: string, domId: string): FloorSlice {
@@ -178,7 +186,7 @@ export function admittedSlice(ctx: SliceContext, slice: Slice | null, id: string
     : null;
   const progress = progressOf(runEvents, id);
   const base = {
-    id: clean(id), domId, title: slice ? clean(slice.title) : '(this slice is not in the project map)', owner: clean(slice?.owner ?? 'unknown'), dependsOn: (slice?.dependsOn ?? []).map(clean),
+    id: clean(id), domId, title: slice ? clean(slice.title) : '(this slice is not in the project map)', owner: clean(slice?.owner ?? 'unknown'), dependsOn: (slice?.dependsOn ?? []).map(clean), ...coversOf(slice),
     risk: slice && ctx.map ? riskOf(ctx.map, slice) : { size: null, gates: [], triggers: [] },
     attempt: { n: attempt, max: policy.maxAttempts },
   };
@@ -251,7 +259,9 @@ export function admittedSlice(ctx: SliceContext, slice: Slice | null, id: string
         ? { kind: 'plan', text: `No maker started: ${reasons}`.trim(), command: PLAN_APPROVE, cite: why }
         : stopReason === 'boundary_not_verified'
           ? { kind: 'boundary', text: `No maker started: ${reasons}`.trim(), command: BOUNDARY_REPAIR, cite: why }
-          : { kind: 'owner', text: `No maker started: ${reasons}`.trim(), command: null, cite: why };
+          : stopReason === 'requirements_not_approved'
+            ? { kind: 'requirements', text: `No maker started: ${reasons}`.trim(), command: requirementsFix(ctx.requirements.state), cite: why }
+            : { kind: 'owner', text: `No maker started: ${reasons}`.trim(), command: null, cite: why };
     } else {
       state = 'blocked';
       waiting = resume(`Blocked${stopReason ? ` (${text(stopReason, 40)})` : ''}. ${reasons}`.trim(), why);
@@ -300,7 +310,7 @@ function waitingFrom(ev: RunEvent): WaitingOn {
   return { kind: w.kind, text: w.text, command: w.command, cite: cite([ev.seq]) };
 }
 
-function unplacedCard(base: Pick<FloorSlice, 'id' | 'domId' | 'title' | 'owner' | 'dependsOn' | 'attempt'>, risk: FloorSlice['risk'], reason: string, why: Cite, state = 'unknown'): FloorSlice {
+function unplacedCard(base: Pick<FloorSlice, 'id' | 'domId' | 'title' | 'owner' | 'dependsOn' | 'covers' | 'attempt'>, risk: FloorSlice['risk'], reason: string, why: Cite, state = 'unknown'): FloorSlice {
   return {
     ...base, risk, state, word: state === 'unknown' ? 'Unknown' : state, tone: 'attention', icon: 'triangle', station: 'unplaced', unplacedReason: reason, stateCite: why,
     candidate: { state: 'none', head: null, cite: cite([], 'absence') }, checks: [],
@@ -314,16 +324,19 @@ export function unstartedSlice(ctx: SliceContext, slice: Slice, domId: string, d
   const map = ctx.map!;
   const unmet = slice.dependsOn.filter((d) => !doneIds.has(d));
   const planBlocked = map.size === 'product' && !ctx.planApproved;
-  const state: FloorState = unmet.length > 0 || planBlocked ? 'not_started' : 'ready';
+  const reqBlocked = ctx.requirements.used && !ctx.requirements.approved;
+  const state: FloorState = unmet.length > 0 || planBlocked || reqBlocked ? 'not_started' : 'ready';
   const info = STATES[state];
   const mapCite = cite([], 'map');
   const waiting: WaitingOn = unmet.length > 0
     ? { kind: 'dependency', text: `Waits for ${unmet.map(clean).join(', ')} to be ready for owner review.`, command: null, cite: mapCite }
     : planBlocked
       ? { kind: 'plan', text: `Plan revision ${map.revision} is not approved, so no maker may run.`, command: PLAN_APPROVE, cite: mapCite }
+      : reqBlocked
+        ? { kind: 'requirements', text: `The requirements ledger is not approved (${ctx.requirements.state.replace(/_/g, ' ')}), so no maker may run.`, command: requirementsFix(ctx.requirements.state), cite: mapCite }
       : { kind: 'start', text: 'Nobody has started this slice. Every dependency is ready for owner review.', command: `${COMMANDS.start(clean(slice.id))}`, cite: mapCite };
   return {
-    id: clean(slice.id), domId, title: clean(slice.title), owner: clean(slice.owner), dependsOn: slice.dependsOn.map(clean), risk: riskOf(map, slice),
+    id: clean(slice.id), domId, title: clean(slice.title), owner: clean(slice.owner), dependsOn: slice.dependsOn.map(clean), ...coversOf(slice), risk: riskOf(map, slice),
     state, word: info.word, tone: info.tone, icon: info.icon, station: placeState(state, 'ready'), unplacedReason: null, stateCite: mapCite,
     attempt: { n: 0, max: ctx.policy.maxAttempts },
     candidate: { state: 'none', head: null, cite: cite([], 'absence') },

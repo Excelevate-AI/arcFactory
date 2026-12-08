@@ -3,6 +3,7 @@ import { systemClock } from '../domain/types.ts';
 import { approvalKeyItem } from './approvalKey.ts';
 import { boundaryItem } from './boundary.ts';
 import { projectItems } from './project.ts';
+import { requirementsItem } from './requirements.ts';
 import { arcstackItem, claudeItem, gitItems, nodeItem, nodeOnPathItem, shItem } from './runtime.ts';
 import { stateItem } from './state.ts';
 import { defaultProbes } from './probes.ts';
@@ -43,6 +44,12 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
 
   if (platform === 'win32') items.push(await shItem(probes, env));
   items.push(...projectItems(opts.repoRoot, policy, { env, platform }));
+  if (policy.ok) {
+    const requirements = await requirementsItem({
+      policy: policy.value, repoRoot: opts.repoRoot, stateDir: opts.stateDirResolver({ projectId: policy.value.projectId, repoRoot: opts.repoRoot }), clock: opts.clock ?? systemClock,
+    });
+    if (requirements) items.push(requirements);
+  }
 
   const runtimeOk = !items.some((i) => i.status === 'blocked' && (i.stage === 'runtime' || i.stage === 'state'));
   const anyBlocked = items.some((i) => i.status === 'blocked');

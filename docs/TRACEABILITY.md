@@ -246,6 +246,22 @@ Mutation check (implementer, on the working tree, each restored afterwards): sur
 | Screen-reader readback (NFR-06) | **owed** | Not done. No conformance to any accessibility standard is claimed. |
 | Timed readback by a stranger (NFR-05, NFR-09) | **owed** | Not done. The plan's done-condition names it; nothing here claims it. |
 
+## PR2 workstream C: requirements ledger (optional)
+
+Written by the implementer of workstream C, not by an independent reviewer. These rows are outside the AF and NFR numbering and do not change the counts below. `docs/REQUIREMENTS.md` is the reference. Gate 4 is unchanged: nothing here is a security boundary.
+
+| Capability | Status | Evidence | Limits |
+|---|---|---|---|
+| Opt-in: a map without `requirements` and `covers` validates, digests and behaves as before | covered by tests on Linux; Windows CI pending | `test/requirements/map.test.ts` (a pinned plan digest for a raw map), `test/requirements/{status,packet,floor,doctor}.test.ts` (unused: no line, key, section, chip or item), the whole pre-existing suite unchanged | The floor banner gains one fact, "Requirements ledger not used", on every page. |
+| Strict file validator: id grammar and uniqueness, kinds, length and count caps, unknown keys, hostile characters, size cap, no link escape, CRLF and BOM tolerated | covered by tests on Linux; Windows CI pending | `test/requirements/{schema,read}.test.ts` | The symlink and junction cases are skipped where symbolic links cannot be created. |
+| Coverage: uncovered, unknown, unproved and placeholder are each a named problem with a repair; a skeleton cannot pass | covered | `test/requirements/{coverage,check,cli}.test.ts` | "Proved" means a covering slice names a required check. It does not mean that check tests the requirement. |
+| Approval is signed, bound to the exact content and the project, and stale on any content edit (not on whitespace or key order); forged, unsigned, wrong-project, wrong-digest and key-unrecorded records approve nothing | covered | `test/requirements/{ledger,evidence,cli,enforce-cli}.test.ts` | Signed with the plan-approval key: same N9 and N10 limits. |
+| Enforcement: `run` and `resume` refuse before the prompt (exit 1, work changed: no, no workspace, no maker, no event); the controller refuses again and fails closed when evidence is omitted; guided and autonomous; plan approval independent in both directions; removing the opt-in stales the plan approval | covered | `test/requirements/{enforce-cli,controller,plan-validate}.test.ts` | A programmatic caller that supplies forged "approved" evidence is trusted, exactly as for the boundary evidence; the CLI is the producer. |
+| Reporting: status line and `--json`, packet section and JSON block (inside the readiness digest), floor banner item and chips, doctor item | covered | `test/requirements/{status,packet,floor,doctor}.test.ts` | The floor visual check (`scripts/floor-visual-check.mjs`) uses its fixture, which does not opt in, so the new chips are not in its screenshots; they reuse the existing chip styles. |
+| What the ledger proves | partial by design | `docs/REQUIREMENTS.md` | It proves the owner approved the text and the coverage declarations. It does not prove that any check tests any requirement, that a statement is true or complete, or who was at the keyboard. |
+
+Mutation check (implementer, on the working tree, each restored afterwards; the named tests failed each time): the MAC payload ignoring the digest (1 test); any earlier approval counting, which removes the stale check (9); signature verification skipped (3); the controller check skipped (5); the uncovered check dropped (9); the unproved check dropped (4); the placeholder check dropped so a skeleton passes (2); the packet section dropped (5); the floor chip dropped (3).
+
 ## Counts
 
 Functional requirements AF-001..AF-036: covered 26 (AF-002, 004, 005, 006, 007, 008, 010, 011, 012, 015, 016, 017, 019, 020, 021, 022, 024, 025, 027, 029, 030, 031, 032, 033, 034, 035), partial 10 (AF-001, 003, 009, 013, 014, 018, 023, 026, 028, 036), not covered 0, not verifiable here 0. Total 36. Moved since the review (21 / 14 / 1 to 26 / 10 / 0, by the implementer): AF-002, 010, 022, 024, 035 to covered. Moved since the first pass (17 / 18 / 1): AF-015, 017, 029, 030, 031, 033 up to covered. AF-009 and AF-018 down to partial, because a known bypass of each is a documented limit (N12, N7).

@@ -4,9 +4,10 @@ import { readMap } from '../plan/index.ts';
 import { POLICY_FILE } from '../project/index.ts';
 import { inspectApprovalKey, openRunLogReadOnly } from '../store/index.ts';
 import type { FloorInputs } from '../floor/model.ts';
-import { signatureCheck } from './approvals.ts';
+import { signatureCheck, verifiedApprovals } from './approvals.ts';
 import { boundaryEvidenceFor } from './boundary.ts';
 import type { Io } from './io.ts';
+import { requirementsEvidenceFor } from './requirementsGate.ts';
 import { EVENT_LOG } from './project.ts';
 import type { ProjectCtx } from './project.ts';
 
@@ -29,6 +30,7 @@ export async function floorInputsFor(io: Io, ctx: ProjectCtx): Promise<FloorInpu
     signatureCheck: signatureCheck(ctx), boundary: boundaryEvidenceFor(io, ctx, events.value),
     approvalKey: key.ok ? key.value : { state: 'unreadable', reason: key.errors.join('; ') },
     runActive: reader.inspectWriterLock().state === 'held',
+    ...(mapResult.ok && mapResult.value.requirements ? { requirements: requirementsEvidenceFor(ctx, mapResult.value, verifiedApprovals(ctx, events.value, null)) } : {}),
     ...(!mapResult.ok && mapExists ? { mapProblem: mapResult.errors.join('; ') } : {}),
   };
 }

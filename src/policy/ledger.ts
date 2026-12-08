@@ -54,6 +54,25 @@ export function planApprovalPayload(r: PlanApprovalRecord): unknown {
   return { format: 'arcfactory.plan.approval/2', projectId: r.projectId, revision: r.revision, approver: r.approver, approvalId: r.approvalId, at: r.at, mapDigest: r.mapDigest };
 }
 
+/**
+ * A signed human approval of the exact CONTENT of the requirements (the ledger of what the software must do): which project, and the digest
+ * of the validated requirements (`requirements.requirementsDigest`). Deliberately not bound to a plan revision: re-planning slices must not
+ * force the owner to re-approve requirements whose text did not change. `requirements approve` records `{ ...record, approvalMac }` as a
+ * `requirements.approved` event.
+ */
+export interface RequirementsApprovalRecord {
+  projectId: string;
+  approver: string;
+  approvalId: string;
+  at: string;
+  requirementsDigest: string;
+}
+
+/** What a requirements approval's MAC covers: every field of the record, under a format tag different from the plan approval's. */
+export function requirementsApprovalPayload(r: RequirementsApprovalRecord): unknown {
+  return { format: 'arcfactory.requirements.approval/1', projectId: r.projectId, approver: r.approver, approvalId: r.approvalId, at: r.at, requirementsDigest: r.requirementsDigest };
+}
+
 export interface ForgedApproval {
   seq: number;
   runId: string;
@@ -73,6 +92,10 @@ export interface ApprovalLedger {
   planApprovals: PlanApprovalRecord[];
   /** `plan.approved` events that are unsigned, mis-signed or in the old format without a map digest. They count as absent. */
   forgedPlans: Array<{ seq: number; claims: string; reason: 'bad_signature' | 'key_unrecorded' }>;
+  /** Requirements approvals (`requirements.approved` events) whose signature verifies, with the event number that records each (for citations). */
+  requirementsApprovals: Array<RequirementsApprovalRecord & { seq: number }>;
+  /** `requirements.approved` events that are unsigned, mis-signed, incomplete or under an unrecorded key. They count as absent. */
+  forgedRequirements: Array<{ seq: number; claims: string; reason: 'bad_signature' | 'key_unrecorded' }>;
   /** Whether the key on disk is one `arcfactory init` recorded; null when the check did not say which key it uses. */
   keyTrust: KeyTrust | null;
   /** Why no approval is believed although the key may verify them (a key with no, or a different, creation record); null when there is none. */
@@ -92,6 +115,16 @@ function planRecordOf(d: Record<string, unknown>): PlanApprovalRecord | null {
   const { projectId, revision, approver, approvalId, at, mapDigest } = d;
   if (!isStr(projectId) || !Number.isInteger(revision) || !isStr(approver) || !isStr(approvalId) || !isStr(at) || !isStr(mapDigest)) return null;
   return { projectId, revision: revision as number, approver, approvalId, at, mapDigest };
+}
+
+function requirementsRecordOf(d: Record<string, unknown>): RequirementsApprovalRecord | null {
+  const { projectId, approver, approvalId, at, requirementsDigest } = d;
+  if (!isStr(projectId) || !isStr(approver) || !isStr(approvalId) || !isStr(at) || !isStr(requirementsDigest)) return null;
+  return { projectId, approver, approvalId, at, requirementsDigest };
+}
+
+function requirementsAsApproval(r: RequirementsApprovalRecord, runId: string): Approval {
+  return { id: r.approvalId, approver: r.approver, action: 'approve_requirements', target: r.projectId, scope: 'requirements', runId, grantedAt: r.at, expiresAt: r.at };
 }
 
 /** The check function is typed over `Approval`; a plan approval is shown to it in that shape (it verifies the MAC over the payload, not this). */
@@ -153,8 +186,20 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
     if (check && !check(planAsApproval(record, e.runId), d['approvalMac'], planApprovalPayload(record))) { forgedPlans.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
     planApprovals.push(record);
   }
+  const requirementsApprovals: ApprovalLedger['requirementsApprovals'] = [];
+  const forgedRequirements: ApprovalLedger['forgedRequirements'] = [];
+  for (const e of events) {
+    if (e.type !== 'requirements.approved') continue;
+    const d = e.data;
+    const record = requirementsRecordOf(d);
+    const claims = String(d['approvalId'] ?? 'unknown');
+    if (record === null) { if (check) forgedRequirements.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
+    if (keyProblem !== null) { forgedRequirements.push({ seq: e.seq, claims, reason: 'key_unrecorded' }); continue; }
+    if (check && !check(requirementsAsApproval(record, e.runId), d['approvalMac'], requirementsApprovalPayload(record))) { forgedRequirements.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
+    requirementsApprovals.push({ ...record, seq: e.seq });
+  }
   return {
-    approvals, forged, planApprovals, forgedPlans, keyTrust, keyProblem,
+    approvals, forged, planApprovals, forgedPlans, requirementsApprovals, forgedRequirements, keyTrust, keyProblem,
     isAuthentic: (a) => believed.has(canonicalJson(a)),
     settles(e) {
       if (!check) return true;

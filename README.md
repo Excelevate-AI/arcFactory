@@ -39,6 +39,7 @@ arcfactory init --project <id> --arcstack <version>
 arcfactory start "<goal>"
 arcfactory plan validate|show|approve|revise
 arcfactory plan promote-spike <spikeId> --evidence <path>... --map <file>
+arcfactory requirements init|check|show|approve
 arcfactory status [--json] [--source]
 arcfactory floor [--static] [--out <file>] [--open] [--port <n>]
 arcfactory run <sliceId> [--mode guided|autonomous] [--yes-risk]
@@ -69,6 +70,12 @@ Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. 
 `repositoryClass` is an optional recipe key (`"fictional"`, `"internal"`, `"client"` or `"public"`; anything else is refused). A refusal names the reason (`none`, `expired`, `digest_mismatch`, `failed`, `inconclusive`, `forged`, or `simulated`) and the repair `arcfactory boundary-check --yes-risk`. A receipt measured on a scripted test double satisfies only the injected test seam, never a configured real runner. `arcfactory status` always carries a `Boundary:` line, `arcfactory doctor` a read-only `boundary` item (a warning at most; it never blocks admission), and every proof packet states the boundary in plain words, `Boundary: NOT VERIFIED. The maker ran with the owner's user permissions; arcFactory did not measure containment (ADR-004).` when there is no current receipt.
 
 This is a check, not a boundary. A receipt is a measurement of one runner configuration on one machine at one time. A same-user maker that can read the approval key and append to the run log can still sign a passing receipt (N9), and a runner may behave differently when it is not being measured. N8, N9 and N10 stay open until an isolated runner profile exists (WP6); the two `todo` tests that record N8 and N9 stay `todo`, and N10 stays a detection-only test.
+
+## Requirements ledger (optional)
+
+A project can opt in to a requirements ledger: a file of stable ids (`FR-1`, `NFR-2`, `AC-3`) with one observable statement each, slices that declare which ids they `covers`, a coverage check, and a signed owner approval bound to the file's exact content. `arcfactory requirements init --write` makes a skeleton whose placeholders fail `requirements check` until you replace them; `check` lists every requirement that is uncovered, unknown, unproved or still a placeholder, each with its repair; `approve --as "<Name>"` signs the content (it needs a passing check and a typed `yes` or `--yes-risk`). Editing a requirement voids the approval; whitespace and key order do not. When the map opts in, `run` and `resume` start no maker (guided or autonomous) until the requirements are approved for their current content, in the CLI before the confirmation prompt and again in the controller; status, the proof packet, the floor and doctor all report it. A project that does not opt in is unchanged.
+
+The approval proves the owner approved the requirement text and which slices declare them. It does **not** prove that the checks test the requirement, and it is signed with the same key as plan approval, so it inherits N9 and N10. See [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md).
 
 ## The factory floor
 
@@ -128,6 +135,7 @@ None of this is a security boundary: the handbook and the skill are instructions
 | `src/adapters/claude-code`, `src/gate0` | Claude Code role adapter and the Gate 0 checklist and evidence report (unrun against the real pair) |
 | `src/release` | The release decision sheet (`arcfactory release`): a read-only view over the status model |
 | `src/floor` | The factory floor (`arcfactory floor`): a pure model, one renderer for a static file and a live loopback view, and the loopback server; see `docs/FLOOR.md` |
+| `src/requirements` | The optional requirements ledger: strict file validator, content digest, coverage analysis, safe reader, the evidence the CLI hands the controller; see `docs/REQUIREMENTS.md` |
 | `src/clean` | `arcfactory clean`: plan and remove one project's private footprint |
 | `src/adopt` | Adoption: static survey, check/guard proposals, enroll, handbook block, skill install (read-only or dry by default) |
 | `skills/arcfactory` | The skill text `arcfactory skill install` copies |

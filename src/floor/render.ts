@@ -96,6 +96,7 @@ function renderBanner(m: FloorModel): string {
     fact('Alpha: own repositories only', 'triangle', esc(b.alpha), 'Source: a fixed project rule (ADR-004), not read from the log.'),
     fact(b.plan.headline, b.plan.state === 'approved' ? 'check' : 'hourglass', esc(b.plan.detail), `Source: ${citeText(b.plan.cite)}`),
     fact(b.key.headline, b.key.state === 'recorded' ? 'check' : 'hourglass', esc(b.key.detail), `Source: ${citeText(b.key.cite)}`),
+    fact(b.requirements.headline, b.requirements.state === 'approved' ? 'check' : b.requirements.state === 'not_used' ? 'ring' : 'hourglass', esc(b.requirements.detail), `Source: ${citeText(b.requirements.cite)}`),
     '</ul>',
     '</section>',
   ].join('\n');
@@ -152,6 +153,7 @@ function renderCard(s: FloorSlice, level: 3 | 4 = 4): string {
     `<h${level} class="card__title" id="h-${esc(s.domId)}"><span class="card__id">${esc(s.id)}</span><span>${esc(s.title)}</span></h${level}>`,
     `<p class="state">${icon(s.icon)}<span>${esc(s.word)}</span>${s.stateCite.seqs.length ? ` <span class="state__src">${s.stateCite.seqs.map((q) => evLink(q)).join(', ')}</span>` : ''}</p>`,
     `<p class="meta">${s.attempt.n === 0 ? 'Not attempted yet' : `Attempt <strong>${s.attempt.n} of ${s.attempt.max}</strong>`}${s.candidate.head ? ` &middot; candidate <code>${esc(s.candidate.head)}</code> ${citeText(s.candidate.cite)}` : ''}</p>`,
+    s.covers ? `<ul class="chips" role="list" aria-label="Requirements covered by ${esc(s.id)}">${s.covers.map((id) => `<li><span class="chip tone-idle">${icon('dot')}<span>${esc(id)}</span></span></li>`).join('')}</ul>` : '',
     s.checks.length ? `<ul class="chips" role="list" aria-label="Check receipts for ${esc(s.id)}">${s.checks.map(renderChip).join('')}</ul>` : '',
     k.state === 'none' ? '' : `<p class="meta">Checker: <strong>${esc(k.word)}</strong>${counts ? ` (${esc(counts)})` : ''} ${k.cite.seqs.length ? `(${citeText(k.cite)})` : ''}</p>`,
     `<div class="waiting"><p><span class="waiting__label">Waiting on:</span> ${esc(w.text)} <span class="meta">(${citeText(w.cite)})</span></p>${

@@ -22,6 +22,7 @@ project (recipe load/validate/init)   AF-001,016              domain only
 controller (run engine)               AF-011,012,014,018-020,025,035   bridge, checks, packet, plan, policy, readiness, store, workspace
 recovery (inspect/resume/reconcile)   AF-023,024              controller, readiness, store, workspace
 status  (projection)                  AF-002,030              packet (sanitize), policy (approval ledger)
+requirements (optional ledger)        PR2 C                   policy (approval ledger type), packet (sanitize), adopt (`readCapped`), plan (`relevantCheckIds`), domain; evidence only: the CLI gathers it, `controller.admit` decides from the map whether it is required
 release (decision sheet)              AF-035                  status (the readiness projection), packet (sanitize), policy (`isNonHumanApprover`), domain; read-only, never decides or performs a release
 clean   (plan/execute removal)        NFR-07                  store (approval key path, read-only log, lock status), workspace (`removeWorkspace`, `gitRun`); refuses while the writer lock is held
 doctor  (runDoctor)                   AF-001                  project, checks (resolveSpawn); the state dir resolver is injected
@@ -33,6 +34,7 @@ demo    (synthetic, real controller)  AF-036                  labels simulated p
 
 Layering notes that differ from the original "domain only" rule:
 - `status` imports `packet.sanitize` (mask secrets, escape control characters) so no secret and no forged line reaches a status line, and `policy.readApprovalLedger`/`openWaiting` so it reads approvals the same way the CLI does. It reads events and the map only; it never calls the controller.
+- `requirements` is opt-in and evidence-only, like the boundary: `requirements/evidence.gatherRequirements` reads the file and the signed records and returns a state; `controller.admit` decides from `map.requirements` whether that state is required and fails closed when a caller supplies none. The signed record (`requirements.approved`, MAC format `arcfactory.requirements.approval/1`) covers the project and the content digest only, not a plan revision, so re-planning slices does not void approval of unchanged text. `map.requirements` and `slice.covers` are written into the map and digested only when present, so a map without them has the digest it always had (pinned in `test/requirements/map.test.ts`). What it proves and does not is in `docs/REQUIREMENTS.md`: the owner approved the text and the coverage declarations; the checks are not shown to test them.
 - `doctor` imports `project` (the recipe loader) and `checks` (`resolveSpawn`, to judge `.cmd` shims). It takes the state-dir resolver as a parameter instead of importing `store`.
 - `recovery` imports `controller` to continue a run after reconciling it; `inspectRun` reads through `store.openRunLogReadOnly` and never writes.
 - `bridge` imports `checks/spawn.ts` for the one shared `resolveSpawn`.

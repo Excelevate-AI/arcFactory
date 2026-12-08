@@ -13,6 +13,7 @@ import * as init from './commands/init.ts';
 import * as packet from './commands/packet.ts';
 import * as plan from './commands/plan.ts';
 import * as release from './commands/release.ts';
+import * as requirements from './commands/requirements.ts';
 import * as resume from './commands/resume.ts';
 import * as run from './commands/run.ts';
 import * as skill from './commands/skill.ts';
@@ -34,6 +35,7 @@ export const USAGE = [
   '  init [--project <id> --arcstack <version>] [--rotate-key]',
   '  start "<goal>"',
   '  plan validate|show|approve|revise',
+  '  requirements init|check|show|approve',
   '  status [--json] [--source]',
   '  floor [--static] [--out <file>] [--open] [--port <n>]',
   '  run <sliceId> [--mode guided|autonomous] [--yes-risk]',
@@ -48,7 +50,7 @@ export const USAGE = [
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, packet, plan, release, resume, run, skill, start, status, survey };
+const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, packet, plan, release, requirements, resume, run, skill, start, status, survey };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;

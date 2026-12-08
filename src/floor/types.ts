@@ -1,6 +1,7 @@
 import type { BoundaryEvidence } from '../boundary/enforce.ts';
 import type { KeyTrust } from '../domain/keyTrust.ts';
 import type { Iso, ProjectMap, ProjectPolicy, RunEvent, Size } from '../domain/types.ts';
+import type { RequirementsEvidence } from '../requirements/evidence.ts';
 import type { SignatureCheck } from '../policy/index.ts';
 import type { SourceTimes } from '../status/index.ts';
 import type { IconShape, Placement, StationInfo, Tone } from './stations.ts';
@@ -18,6 +19,8 @@ export interface FloorInputs {
   boundary?: BoundaryEvidence;
   /** `store.inspectApprovalKey`'s answer, or `unreadable` with the reason. Absent: the page says the key was not checked. */
   approvalKey?: KeyTrust | { state: 'unreadable'; reason: string };
+  /** `requirements/evidence.gatherRequirements` for the project. Only read when the map opts in; absent for a map that does, the page says "not checked". */
+  requirements?: RequirementsEvidence;
   /** Whether a live process holds the project's writer lock (`openRunLogReadOnly(...).inspectWriterLock()`). Absent: not known. */
   runActive?: boolean;
   /** The data are a labelled synthetic fixture (the demo). Every page then carries the same SIMULATED DEMO DATA line the packet carries. */
@@ -45,7 +48,7 @@ export interface AttemptView {
   cite: Cite;
 }
 
-export type WaitingKind = 'none' | 'dependency' | 'plan' | 'start' | 'resume' | 'approval' | 'gate' | 'decision' | 'review' | 'reconcile' | 'boundary' | 'owner';
+export type WaitingKind = 'none' | 'dependency' | 'plan' | 'start' | 'resume' | 'approval' | 'gate' | 'decision' | 'review' | 'reconcile' | 'boundary' | 'requirements' | 'owner';
 export interface WaitingOn { kind: WaitingKind; text: string; command: string | null; cite: Cite }
 
 export interface FloorSlice {
@@ -55,6 +58,8 @@ export interface FloorSlice {
   title: string;
   owner: string;
   dependsOn: string[];
+  /** The requirement ids the map says this slice covers. Present only for a slice that declares some. */
+  covers?: string[];
   risk: { size: Size | null; gates: string[]; triggers: string[] };
   state: string;
   word: string;
@@ -91,6 +96,8 @@ export interface FloorModel {
     alpha: string;
     plan: { state: 'approved' | 'proposal' | 'missing'; headline: string; detail: string; cite: Cite };
     key: { state: string; headline: string; detail: string; cite: Cite };
+    /** `not_used` when the map does not opt in. Otherwise the state of the signed approval of the requirements ledger. */
+    requirements: { state: 'not_used' | 'approved' | 'stale' | 'not_approved' | 'forged' | 'problems' | 'unreadable' | 'not_checked'; headline: string; detail: string; cite: Cite };
   };
   next: { idle: boolean; owner: string; sentence: string; command: string | null; why: string; cite: Cite };
   stations: readonly StationInfo[];

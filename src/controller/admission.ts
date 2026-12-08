@@ -1,5 +1,7 @@
 import { canLaunchMaker, buildBrief, planApprovalState } from '../plan/index.ts';
+import { relevantCheckIds } from '../plan/checks.ts';
 import { decideBoundary } from '../boundary/enforce.ts';
+import { decideRequirements } from '../requirements/evidence.ts';
 import { validateMap } from '../plan/index.ts';
 import { classifyRisk, requireDecision } from '../policy/index.ts';
 import type { RiskResult } from '../policy/index.ts';
@@ -24,12 +26,7 @@ export type Admission =
   | { ok: true; frozen: FrozenScope; risk: RiskResult }
   | { ok: false; stopReason: StopReason; reasons: string[]; decisions: Array<{ action: string; target: string; summary: string }> };
 
-/** Check ids the slice depends on: its own plus those that observe its acceptance items. */
-export function relevantCheckIds(slice: Slice, acceptance: readonly AcceptanceItem[]): string[] {
-  const ids = new Set(slice.checkIds);
-  for (const a of acceptance) if (slice.acceptanceIds.includes(a.id)) for (const c of a.checkIds) ids.add(c);
-  return [...ids];
-}
+export { relevantCheckIds };
 
 function scopeParts(deps: ControllerDeps, sliceId: string) {
   const slice = deps.map.slices.find((s) => s.id === sliceId);
@@ -68,6 +65,10 @@ export function admit(deps: ControllerDeps, sliceId: string, doneSliceIds: reado
   if (plan && !plan.approved) {
     return refuse('plan_not_approved', [`product plan revision ${map.revision} is not approved; drafting and research only`, `${plan.reason}; the owner approves it with "arcfactory plan approve --as <Name>"`]);
   }
+  // The requirements ledger (opt-in): a map that names a requirements file launches a maker only with a signed approval of its CURRENT content. Decided
+  // here from the map itself; the caller only supplies evidence, and supplying none is treated as having none.
+  const requirements = decideRequirements({ map, checks: policy.checks, evidence: deps.requirements });
+  if (!requirements.allowed) return refuse('requirements_not_approved', [requirements.error, requirements.repair]);
   // ADR-004 conditions 2 and 3: a run that needs a boundary receipt and cannot show one starts no maker. Decided here from the controller's own
   // mode and the policy's repository class; the caller only supplies evidence, and supplying none is treated as having none.
   const boundary = decideBoundary({ mode: deps.mode, repositoryClass: policy.repositoryClass, evidence: deps.boundary });

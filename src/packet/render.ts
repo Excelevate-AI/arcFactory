@@ -39,6 +39,22 @@ export function renderMarkdown(j: PacketJson): string {
     ['Source', j.boundary.source],
   ]));
 
+  if (j.requirements) {
+    const q = j.requirements;
+    L.push('## Requirements covered', '', escapeControl(q.line), '');
+    L.push(...table(['Field', 'Value'], [
+      ['State', q.state === 'approved' ? 'approved' : 'NOT APPROVED'],
+      ['Declared by this slice', q.declared.join(', ') || 'none'],
+      ['Approved by', q.approver ?? 'none'],
+      ['Requirements digest', q.digest ?? 'none'],
+      ['Approved at', q.approvedAt ?? 'none'],
+      ['Approval id', q.approvalId ?? 'none'],
+      ['File', q.path ?? 'none'],
+      ['Source', q.source],
+    ]));
+    if (q.covered.length) L.push(...table(['Requirement', 'Kind', 'Text', 'Source'], q.covered.map((c) => [c.id, c.kind, c.text, q.source])));
+  }
+
   L.push('## Outcome and candidate identity', '');
   L.push(...table(['Field', 'Value', 'Source', 'State'], [
     ['Project', j.projectId, '', ''],

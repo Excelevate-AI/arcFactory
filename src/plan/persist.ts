@@ -139,6 +139,11 @@ export function renderMapMarkdown(map: ProjectMap): string {
   for (const s of map.slices) {
     out.push(`| ${cell(s.id)} | ${cell(s.title)} | ${cell(list(s.dependsOn))} | ${cell(list(s.acceptanceIds))} | ${cell(s.owner)} | ${cell(list(s.allowedPaths))} |`);
   }
+  if (map.requirements) {
+    out.push('', '## Requirements ledger', '', `Requirements file: ${cell(map.requirements.file)} (approved separately: "arcfactory requirements approve")`, '');
+    out.push('| Slice | Covers |', '| --- | --- |');
+    for (const s of map.slices) out.push(`| ${cell(s.id)} | ${cell(list(s.covers ?? []))} |`);
+  }
   out.push('');
   return out.join('\n');
 }

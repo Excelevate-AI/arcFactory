@@ -1,7 +1,7 @@
 import { redactInto } from './redact.ts';
 import type { RedactTally } from './redact.ts';
 import type {
-  AcceptanceRow, BoundaryRow, BuildPacketInput, CheckerRow, EvidenceState, PacketJson, ReceiptRow, SourceRef, SourceRow, SourceState,
+  AcceptanceRow, BoundaryRow, BuildPacketInput, CheckerRow, EvidenceState, PacketJson, ReceiptRow, RequirementsRow, SourceRef, SourceRow, SourceState,
 } from './types.ts';
 
 export const READY_LINE = 'READY FOR OWNER REVIEW (not accepted, not merged, not deployed)';
@@ -50,6 +50,31 @@ function boundaryRow(input: BuildPacketInput, sourceOf: (kind: SourceRef['kind']
   };
 }
 
+export const REQUIREMENTS_NOT_APPROVED_LINE = 'Requirements: NOT APPROVED. No signed owner approval of the requirements ledger is recorded for this packet.';
+export const REQUIREMENTS_LIMIT_LINE = 'The approval covers the requirement text and which slices declare them. It does not prove that the checks test the requirement.';
+
+/** The requirements row, for a map that opts in. The ids come from the slice; the text only from an approved ledger. */
+function requirementsRow(input: BuildPacketInput, sourceOf: (kind: SourceRef['kind']) => string): RequirementsRow {
+  const declared = [...(input.slice.covers ?? [])];
+  const r = input.requirements;
+  if (r === undefined || !r.approved) {
+    return {
+      state: 'not_approved', line: REQUIREMENTS_NOT_APPROVED_LINE, declared, covered: [], path: input.map.requirements?.file ?? null, digest: null,
+      approver: null, approvalId: null, approvedAt: null, source: 'no current requirements.approved event',
+    };
+  }
+  const covered = declared.flatMap((id) => {
+    const found = r.requirements.find((x) => x.id === id);
+    return found ? [{ id: found.id, kind: found.kind, text: found.text }] : [];
+  });
+  return {
+    state: 'approved',
+    line: `Requirements: approved by ${r.approver} for ledger ${r.digest.slice(0, 12)}; this slice declares ${declared.length} of ${r.requirements.length}. ${REQUIREMENTS_LIMIT_LINE}`,
+    declared, covered, path: r.path, digest: r.digest.slice(0, 12), approver: r.approver, approvalId: r.approvalId, approvedAt: r.at,
+    source: sourceOf('event'),
+  };
+}
+
 /** Build the single validated model both renderings come from. Every string is redacted once, here. */
 export function buildModel(input: BuildPacketInput): Model {
   const { map, slice, candidate, policy } = input;
@@ -64,6 +89,8 @@ export function buildModel(input: BuildPacketInput): Model {
   const states = input.sources.map((s) => ({ s, state: sourceState(s, input) }));
   const stateOfKind = (kind: SourceRef['kind']) => worst(states.filter((x) => x.s.kind === kind).map((x) => x.state));
   const refsOfKind = (kind: SourceRef['kind']) => input.sources.filter((s) => s.kind === kind).map(label).join(', ') || 'none recorded';
+  // Event sources are cited by the kind of event, so the boundary receipt and the requirements approval each name their own.
+  const eventRef = (prefix: string) => () => input.sources.filter((s) => s.kind === 'event' && s.ref.startsWith(`${prefix} `)).map(label).join(', ') || 'none recorded';
   for (const { s, state } of states) {
     if (state === 'UNAVAILABLE' || state === 'STALE') reasons.push(`source ${label(s)} is ${state}`);
   }
@@ -152,7 +179,8 @@ export function buildModel(input: BuildPacketInput): Model {
     checksObservedAt: observed.length ? observed[observed.length - 1]! : null,
     sourcesCheckedAt: checked.length ? checked[checked.length - 1]! : null,
     acceptance, receipts, checker,
-    boundary: boundaryRow(input, refsOfKind),
+    boundary: boundaryRow(input, eventRef('boundary.receipt')),
+    ...(input.map.requirements ? { requirements: requirementsRow(input, eventRef('requirements.approved')) } : {}),
     knownGaps: [...input.knownGaps],
     pendingApprovals: input.pendingApprovals.map((a) => ({ action: a.action, target: a.target })),
     reproduction: [...input.reproduction],

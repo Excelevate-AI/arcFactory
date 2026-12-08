@@ -46,7 +46,7 @@ function approveCommandFor(events: readonly RunEvent[], seq: number | undefined)
   return e && e.type === 'approval.waiting' ? waitingFor(e).command : null;
 }
 
-function bannerOf(i: FloorInputs, status: StatusModel, events: readonly RunEvent[]): FloorModel['banner'] {
+function bannerOf(i: FloorInputs, status: StatusModel, events: readonly RunEvent[], lastApprovalSeq: number | undefined): FloorModel['banner'] {
   const b = i.boundary;
   const verified = b?.verified === true;
   const simulatedRunner = b?.verified === true && b.simulated;
@@ -78,7 +78,40 @@ function bannerOf(i: FloorInputs, status: StatusModel, events: readonly RunEvent
         : k.state === 'unreadable'
           ? { state: 'unreadable', headline: 'Approval key unreadable', detail: clean(k.reason), cite: cite([], 'absence') }
           : { state: k.state, headline: 'Approval key NOT trusted', detail: `${clean(k.reason)}. Approvals cannot be verified.`, cite: cite([], 'absence') };
-  return { boundary, gate4: GATE4_SENTENCE, alpha: ALPHA_SENTENCE, plan, key };
+  return { boundary, gate4: GATE4_SENTENCE, alpha: ALPHA_SENTENCE, plan, key, requirements: requirementsBanner(status, lastApprovalSeq) };
+}
+
+const REQ_LIMIT = 'It records that the owner approved the requirement text and which slices declare them; it does not prove the checks test the requirement.';
+
+/** The ledger's banner item, from the status model's own view (so the page and `status` agree). Never invents an event: only an approval the log holds is cited. */
+function requirementsBanner(status: StatusModel, lastApprovalSeq: number | undefined): FloorModel['banner']['requirements'] {
+  const r = status.requirements;
+  if (r === undefined) {
+    return { state: 'not_used', headline: 'Requirements ledger not used', detail: 'This project map does not opt in to a requirements ledger, so no requirement is tracked, covered or approved.', cite: cite([], 'map') };
+  }
+  const path = clean(r.path);
+  switch (r.state) {
+    case 'approved': {
+      const n = r.counts;
+      return {
+        state: 'approved', headline: `Requirements approved by ${clean(r.approver ?? 'unknown')}`,
+        detail: `Signed by ${clean(r.approver ?? 'unknown')} for ledger ${r.digest ?? '-'}: ${n ? `${n.requirements} requirement${n.requirements === 1 ? '' : 's'}, ${n.covered} covered, ${n.proved} proved. ` : ''}${REQ_LIMIT}`,
+        cite: cite([seqOfSource(r.source)]),
+      };
+    }
+    case 'stale':
+      return { state: 'stale', headline: 'Requirements approval is STALE', detail: `${path} changed since it was approved, so the approval no longer counts. Review it and approve it again.`, cite: lastApprovalSeq === undefined ? cite([], 'absence') : cite([lastApprovalSeq]) };
+    case 'not_approved':
+      return { state: 'not_approved', headline: 'Requirements NOT APPROVED', detail: `${path} has no signed approval, so no maker may start until the owner approves it.`, cite: cite([], 'absence') };
+    case 'forged':
+      return { state: 'forged', headline: 'Requirements approval did not verify', detail: `${clean(r.line)} The record was ignored, so nothing is approved.`, cite: cite([], 'absence') };
+    case 'problems':
+      return { state: 'problems', headline: 'Requirements ledger has problems', detail: `${path} must pass the requirements check before it can be approved.`, cite: cite([], 'absence') };
+    case 'unreadable':
+      return { state: 'unreadable', headline: 'Requirements file cannot be used', detail: `${path} is missing, unreadable or invalid, so nothing is approved.`, cite: cite([], 'absence') };
+    case 'not_checked':
+      return { state: 'not_checked', headline: 'Requirements not checked', detail: 'This view was not given the requirements evidence, so it says nothing about approval.', cite: cite([], 'absence') };
+  }
 }
 
 function whyFor(status: StatusModel, slices: readonly FloorSlice[]): string {
@@ -99,8 +132,11 @@ export function buildFloorModel(inputs: FloorInputs): FloorModel {
   const status = projectStatus({
     map, policy, events: moot.size === 0 ? events : events.filter((e) => !moot.has(e.seq)), now: inputs.now, ...(inputs.sourceTimes ? { sourceTimes: inputs.sourceTimes } : {}),
     ...(inputs.signatureCheck ? { signatureCheck: inputs.signatureCheck } : {}), ...(inputs.boundary ? { boundary: inputs.boundary } : {}),
+    ...(inputs.requirements ? { requirements: inputs.requirements } : {}),
   });
-  const ctx: SliceContext = { inputs, events, map, policy, planApproved };
+  const lastApproval = map ? ledger.requirementsApprovals.filter((r) => r.projectId === map.projectId).at(-1) : undefined;
+  const requirements = status.requirements === undefined ? { used: false, approved: false, state: 'not_used' } : { used: true, approved: status.requirements.state === 'approved', state: status.requirements.state };
+  const ctx: SliceContext = { inputs, events, map, policy, planApproved, requirements };
 
   // Slices: those with a run first (their own log decides), then the rest against the done set, then ids the log names but the map does not.
   const taken = new Set<string>();
@@ -137,9 +173,9 @@ export function buildFloorModel(inputs: FloorInputs): FloorModel {
     };
 
   // Evidence before opinion: the Log lists exactly the events that something on the page cites.
-  const banner = bannerOf(inputs, status, events);
+  const banner = bannerOf(inputs, status, events, lastApproval?.seq);
   const cited = new Set<number>([
-    ...slices.flatMap((s) => s.cites), ...next.cite.seqs, ...banner.boundary.cite.seqs, ...banner.plan.cite.seqs, ...banner.key.cite.seqs,
+    ...slices.flatMap((s) => s.cites), ...next.cite.seqs, ...banner.boundary.cite.seqs, ...banner.plan.cite.seqs, ...banner.key.cite.seqs, ...banner.requirements.cite.seqs,
   ]);
   const bySeq = new Map(events.map((e) => [e.seq, e] as const));
   const log = [...cited].sort((a, b) => a - b).flatMap((seq) => {

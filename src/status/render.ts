@@ -50,12 +50,17 @@ export function renderStatus(model: StatusModel, opts: RenderOptions = {}): stri
   line(`[source: ${model.outcome.source}]`);
   line(model.boundary.line);
   line(`[source: ${model.boundary.source}]`);
+  if (model.requirements) {
+    line(model.requirements.line);
+    line(model.requirements.key);
+    line(`[source: ${model.requirements.source}]`);
+  }
 
   heading('2. SLICES');
   const cur = model.slices.current;
-  line(cur ? `Current: ${cur.id} ${cur.title} (${cur.label}${cur.run === 'running' ? '' : `, run ${cur.run.replace('_', ' ')}`})` : 'Current: none');
+  line(cur ? `Current: ${cur.id} ${cur.title} (${cur.label}${cur.run === 'running' ? '' : `, run ${cur.run.replace('_', ' ')}`})${cur.covers ? ` [covers ${cur.covers.join(', ')}]` : ''}` : 'Current: none');
   const nx = model.slices.next;
-  line(nx ? `Next ready: ${nx.id} ${nx.title}${nx.blockedBy ? ` (cannot start: ${nx.blockedBy})` : ''}` : 'Next ready: none');
+  line(nx ? `Next ready: ${nx.id} ${nx.title}${nx.covers ? ` [covers ${nx.covers.join(', ')}]` : ''}${nx.blockedBy ? ` (cannot start: ${nx.blockedBy})` : ''}` : 'Next ready: none');
 
   heading('3. CANDIDATE');
   const c = model.candidate;
