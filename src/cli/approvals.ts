@@ -1,26 +1,50 @@
 import type { Approval, ProjectMap, RunEvent } from '../domain/types.ts';
 import { planApprovalState } from '../plan/index.ts';
-import { approvalSignedPayload, readApprovalLedger } from '../policy/index.ts';
-import type { ApprovalLedger } from '../policy/index.ts';
-import { openApprovalSigner, openApprovalVerifier } from '../store/index.ts';
+import { approvalSignedPayload, readApprovalLedger, signatureCheckFor } from '../policy/index.ts';
+import type { ApprovalLedger, SignatureCheck } from '../policy/index.ts';
+import { approvalKeyFile, inspectApprovalKey, openApprovalSigner, openApprovalVerifier } from '../store/index.ts';
 import type { ApprovalSigner, RunStore } from '../store/index.ts';
 import { reportFailure } from './errors.ts';
 import type { Io } from './io.ts';
 import type { ProjectCtx } from './project.ts';
 
-/** The signer for this project's approvals; creates the key on first use. Prints the failure and returns null otherwise. */
-export function signerFor(io: Io, ctx: ProjectCtx, stage: string): ApprovalSigner | null {
-  const s = openApprovalSigner({ stateDir: ctx.stateDir });
-  if (s.ok) return s.value;
-  reportFailure(io, { error: s.errors.join('; '), stage, workChanged: 'no', next: 'Fix or move aside the approval key named above, then run the command again; nothing was recorded.' });
-  return null;
+/** A signer for a key `arcfactory init` recorded, with what the owner sees at confirmation so a surprise key is noticeable (N10). */
+export interface KeyedSigner {
+  signer: ApprovalSigner;
+  fingerprint: string;
+  createdAt: string;
+  /** One line for the confirmation text: the key's fingerprint and when arcFactory created it. Never the key. */
+  line: string;
 }
 
-/** Signature check for reading approvals back: never creates a key. A key that cannot be read verifies nothing (fail closed). */
-export function signatureCheck(ctx: ProjectCtx): (approval: Approval, mac: unknown, signed?: unknown) => boolean {
+/**
+ * The signer for this project's approvals. It never creates the key (N10): `arcfactory init` is the only creator. With no key, or a key
+ * no creation record names (or one replaced since), it prints the NFR-08 failure with the repair and returns null; nothing is recorded.
+ */
+export function signerFor(io: Io, ctx: ProjectCtx, stage: string): KeyedSigner | null {
+  const refuse = (error: string, next: string): null => { reportFailure(io, { error, stage, workChanged: 'no', next }); return null; };
+  const trust = inspectApprovalKey({ stateDir: ctx.stateDir });
+  if (!trust.ok) return refuse(trust.errors.join('; '), 'Fix or move aside the approval key named above (or run "arcfactory init --rotate-key"), then run the command again; nothing was recorded.');
+  const t = trust.value;
+  if (t.state === 'none') {
+    return refuse(`this project has no approval key (${approvalKeyFile({ stateDir: ctx.stateDir })})`, 'Run "arcfactory init" once to create and record the approval key, then run the command again; nothing was recorded.');
+  }
+  if (t.state !== 'recorded') {
+    return refuse(t.reason, 'Run "arcfactory init --rotate-key" to move that key aside (renamed, never deleted) and start a recorded one; approvals signed by the old key will then read as unverifiable. Nothing was recorded.');
+  }
+  const s = openApprovalSigner({ stateDir: ctx.stateDir });
+  if (!s.ok) return refuse(s.errors.join('; '), 'Fix or move aside the approval key named above, then run the command again; nothing was recorded.');
+  return { signer: s.value, fingerprint: t.fingerprint, createdAt: t.createdAt, line: `Approval key: ${t.fingerprint}, created by arcfactory init at ${t.createdAt}.` };
+}
+
+/** Signature check for reading approvals back: never creates a key. A key that cannot be read verifies nothing (fail closed). Carries the key fingerprint, so the ledger also demands its creation record. */
+export function signatureCheck(ctx: ProjectCtx): SignatureCheck {
   const v = openApprovalVerifier({ stateDir: ctx.stateDir });
   // With no `signed` payload the check fails closed: an approval alone is no longer what the MAC covers (N11).
-  return v.ok ? (_a, mac, signed) => signed !== undefined && v.value.verify(signed, mac) : () => false;
+  if (v.ok) return signatureCheckFor(v.value);
+  const closed: SignatureCheck = () => false;
+  closed.keyFingerprint = null;
+  return closed;
 }
 
 /**
@@ -31,12 +55,15 @@ export function signatureCheck(ctx: ProjectCtx): (approval: Approval, mac: unkno
 export function verifiedApprovals(ctx: ProjectCtx, events: readonly RunEvent[], store: RunStore | null): ApprovalLedger {
   const ledger = readApprovalLedger(events, signatureCheck(ctx));
   if (store) {
-    const reported = new Set(events.filter((e) => e.type === 'approval.refused' && e.data['reason'] === 'bad_signature').map((e) => e.data['forgedSeq']));
+    const reported = new Set(events.filter((e) => e.type === 'approval.refused' && (e.data['reason'] === 'bad_signature' || e.data['reason'] === 'key_unrecorded')).map((e) => e.data['forgedSeq']));
     for (const f of ledger.forged) {
       if (reported.has(f.seq)) continue;
       store.append({
         type: 'approval.refused', runId: f.runId, ...(f.sliceId ? { sliceId: f.sliceId } : {}),
-        data: { id: `forged-${f.seq}`, reason: 'bad_signature', forgedSeq: f.seq, claims: f.claims, note: 'an approval.granted event without a valid signature was ignored' },
+        data: {
+          id: `forged-${f.seq}`, reason: f.reason, forgedSeq: f.seq, claims: f.claims,
+          note: f.reason === 'key_unrecorded' ? `an approval.granted event was ignored: ${ledger.keyProblem ?? 'the approval key has no creation record'}` : 'an approval.granted event without a valid signature was ignored',
+        },
       });
     }
   }

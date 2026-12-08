@@ -1,6 +1,7 @@
-// Child for the key-creation race: opens the signer for the same state dir and prints the MAC of a fixed value.
-import { openApprovalSigner } from '../../src/store/index.ts';
+// Child for the key-creation race: runs the explicit `init` key step for the same state dir and prints its outcome and the key's fingerprint.
+import { initApprovalKey } from '../../src/store/index.ts';
+import { systemClock } from '../../src/domain/types.ts';
 
-const cfg = JSON.parse(process.env['ARCF_CHILD'] ?? '{}') as { stateDir: string; keysDir: string };
-const s = openApprovalSigner({ stateDir: cfg.stateDir, keysDir: cfg.keysDir });
-process.stdout.write(s.ok ? s.value.sign({ probe: 1 }) : `ERROR ${s.errors.join(';')}`);
+const cfg = JSON.parse(process.env['ARCF_CHILD'] ?? '{}') as { stateDir: string; keysDir?: string };
+const r = initApprovalKey({ stateDir: cfg.stateDir, ...(cfg.keysDir ? { keysDir: cfg.keysDir } : {}), clock: systemClock });
+process.stdout.write(r.ok ? `${r.value.kind} ${r.value.fingerprint ?? ''}` : `ERROR ${r.errors.join(';')}`);

@@ -154,18 +154,21 @@ export async function run(args: string[], io: Io): Promise<number> {
   }
 
   const target = join(destAbs, `${staged.sliceId}-${head7}`);
+  // Recording a new approval signs it, so the key must be one init recorded before anything is confirmed or written.
+  const keyed = approval ? null : signerFor(io, ctx, 'export');
+  if (!approval && !keyed) return 1;
   const confirmed = await confirmAction(io, [
     `Export proof packet for slice ${staged.sliceId} (candidate ${head7}) to ${shown(ctx.repoRoot, target)}`,
     ...manifestLines(manifest),
     approval ? `Approval: ${approval.id} by ${approval.approver}, valid until ${approval.expiresAt}.` : `Approval to record now: ${who}, valid for ${p.values.expires ?? '1h'}, for this destination and candidate only.`,
+    ...(keyed ? [keyed.line] : []),
   ], { yes: p.values.yes === true, question: 'Write these files?' });
   if (confirmed !== 'confirmed') {
     return refuse('export was not confirmed; nothing was written',
       confirmed === 'no_terminal' ? 'Run it on a terminal and type "yes", or add --yes.' : 'Run the command again and type "yes" when you mean it.');
   }
-  if (!approval) {
-    const signer = signerFor(io, ctx, 'export');
-    if (!signer) return 1;
+  if (!approval && keyed) {
+    const signer = keyed.signer;
     const made: Approval = { id: newId(io, 'approval'), approver: who!, action: 'export_packet', target: destAbs, scope: sliceScope, candidateHead: staged.head, planRevision: mapResult.value.revision, runId: staged.runId, grantedAt: now, expiresAt: new Date(Date.parse(now) + ttl).toISOString() };
     const waitingItem = events.find((e) => e.type === 'approval.waiting' && e.data['action'] === 'export_packet' && e.data['target'] === destAbs && e.data['candidateHead'] === staged.head);
     store.append({ type: 'approval.granted', runId: staged.runId, sliceId: staged.sliceId, data: signedGrant(signer, { id: String(waitingItem?.data['id'] ?? made.id), approvalId: made.id, action: made.action, target: made.target, candidateHead: staged.head, approval: made }) });

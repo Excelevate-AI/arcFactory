@@ -113,19 +113,22 @@ async function approve(args: string[], io: Io): Promise<number> {
   const trial = completing ? { ok: true as const, value: map } : approveMap(map, grant, records);
   if (!trial.ok) return refuse(trial.errors.join('; '), 'Fix the problem above (an owner named on a slice must approve; a changed map needs "arcfactory plan validate").');
 
+  // The key is checked before anything is shown or written: no key (or one init did not record) stops the approval with nothing recorded.
+  const keyed = signerFor(io, ctx, 'plan');
+  if (!keyed) return 1;
   const owners = [...new Set(map.slices.map((s) => s.owner))];
   const confirmed = await confirmAction(io, [
     completing ? `Sign the approval of plan revision ${map.revision} of ${map.projectId} by ${who} that ${MAP_FILE} already names (an interrupted approval, or an older arcFactory's; the signed record is what is missing).` : `Approve plan revision ${map.revision} of ${map.projectId} as ${who}.`,
     `Owners named on this map: ${owners.join(', ')}.`,
     `Outcome: ${map.outcome}`,
     `Slices: ${map.slices.map((s) => s.id).join(', ')}. A later change creates a new revision and voids this approval.`,
+    keyed.line,
   ], { yes: p.values.yes === true, question: `Approve revision ${map.revision}?` });
   if (confirmed !== 'confirmed') {
     return refuse(`approval of revision ${map.revision} was not confirmed; nothing was recorded`,
       confirmed === 'no_terminal' ? 'Run it on a terminal and type "yes", or add --yes if you are the approver.' : 'Run the command again and type "yes" when you mean it.');
   }
-  const signer = signerFor(io, ctx, 'plan');
-  if (!signer) return 1;
+  const signer = keyed.signer;
   const warnings: string[] = [];
   const written = await writeMap(ctx.repoRoot, trial.value, { onWarning: (w) => warnings.push(w), ...(io.crashAt ? { crashAt: io.crashAt } : {}) });
   if (!written.ok) return reportFailure(io, { error: `approval not written: ${written.errors.join('; ')}`, stage: 'plan', workChanged: 'unknown', next: `Check ${MAP_FILE}, then run "arcfactory plan show".` });

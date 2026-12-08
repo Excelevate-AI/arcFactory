@@ -15,6 +15,7 @@ import { main } from '../../src/cli/main.ts';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { rmRetry } from '../rm-retry.ts';
+import { initApprovalKey, projectStateDir } from '../../src/store/index.ts';
 
 export const NOW = '2026-12-06T10:00:00.000Z';
 
@@ -50,6 +51,11 @@ export interface HarnessOptions {
   platform?: string;
   /** Pin the repository's object format; default is git's own (and GIT_DEFAULT_HASH). */
   objectFormat?: 'sha1' | 'sha256';
+  /**
+   * The owner has run `arcfactory init` for project `proj-cli` (the id `recipeJson` uses): its approval key exists and is recorded (N10).
+   * Default true, because most tests approve something; `false` is the fresh project that has never run init.
+   */
+  key?: boolean;
 }
 
 /** Runner that fails the test if anything invokes it (NFR-02: local commands make no model call). */
@@ -90,7 +96,7 @@ export function makeHarness(o: HarnessOptions = {}): Harness {
       probeSh: async () => '/bin/sh',
     },
   };
-  return {
+  const harness: Harness = {
     repo, stateRoot, io, out, err, clock, answers, calls,
     write(rel, text) { const p = join(repo.root, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); },
     async run(...argv) {
@@ -100,6 +106,8 @@ export function makeHarness(o: HarnessOptions = {}): Harness {
     },
     cleanup() { repo.cleanup(); rmRetry(stateRoot); },
   };
+  if (o.key !== false) initApprovalKeyFor(harness);
+  return harness;
 }
 
 /** A valid recipe whose single required check runs the real node binary. */
@@ -147,8 +155,24 @@ export function exportProject(h: Harness): string {
   return dest;
 }
 
-export function withRun(o: Pick<HarnessOptions, 'objectFormat'> = {}) {
+export function withRun(o: Pick<HarnessOptions, 'objectFormat' | 'key'> = {}) {
   const r = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });
   return makeHarness({ runner: r.runner, ...o });
 }
 
+
+/** The project's private state directory for this harness (the recipe's project id, default `proj-cli`). */
+export function stateDirFor(h: Harness, projectId = 'proj-cli'): string {
+  const d = projectStateDir({ projectId, repoRoot: h.repo.root, env: h.io.env, platform: h.io.platform });
+  if (!d.ok) throw new Error(d.errors.join('; '));
+  return d.value;
+}
+
+/**
+ * The owner's explicit key step (N10), for tests that approve things: exactly what `arcfactory init` does for the key (create it,
+ * record its fingerprint in the run log). Nothing else in the CLI creates an approval key, so a test that signs must call this first.
+ */
+export function initApprovalKeyFor(h: Harness, projectId = 'proj-cli'): void {
+  const r = initApprovalKey({ stateDir: stateDirFor(h, projectId), clock: h.clock });
+  if (!r.ok || (r.value.kind !== 'created' && r.value.kind !== 'unchanged')) throw new Error(`test key not created: ${r.ok ? r.value.kind : r.errors.join('; ')}`);
+}

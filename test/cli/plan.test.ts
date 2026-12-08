@@ -74,7 +74,7 @@ test('plan approve --yes approves the exact revision, prints revision and owner,
     assert.ok(store.ok);
     const events = store.value.read();
     assert.ok(events.ok);
-    assert.deepEqual(events.value.map((e) => [e.type, e.data['revision'], e.data['approver']]), [['plan.approved', 1, 'richard']]);
+    assert.deepEqual(events.value.map((e) => [e.type, e.data['revision'], e.data['approver']]), [['key.created', undefined, undefined], ['plan.approved', 1, 'richard']], 'the key record init wrote, then the approval');
     const again = await h.run('plan', 'approve', '--as', 'richard', '--yes');
     assert.equal(again.code, 1);
     assert.match(again.err, /revision 1 is already approved by richard/);

@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { planApprovalPayload } from '../../src/policy/index.ts';
 import { approvalRecordFor } from '../../src/plan/index.ts';
-import { openApprovalSigner, openRunStore, projectStateDir } from '../../src/store/index.ts';
+import { createApprovalKey, openApprovalSigner, openRunStore, projectStateDir } from '../../src/store/index.ts';
 import { checkerPasses, GOOD_FILES, makerWrites, roles, UNIT_SCRIPT } from '../controller/harness.ts';
 import type { ProjectMap } from '../../src/domain/types.ts';
 import { makeHarness, mapObject, recipeJson } from './helpers.ts';
@@ -160,7 +160,9 @@ test('N12: a tampered record (a real signature moved onto different content) app
 test('N12: a record signed with another project\'s key approves nothing, however well formed', async () => {
   const { r, h } = setup(product({ approval: HAND_WRITTEN }));
   try {
-    const other = openApprovalSigner({ stateDir: join(h.stateRoot, 'projects', 'some-other-project') });
+    const otherState = join(h.stateRoot, 'projects', 'some-other-project');
+    assert.ok(createApprovalKey({ stateDir: otherState }).ok);
+    const other = openApprovalSigner({ stateDir: otherState });
     assert.ok(other.ok);
     const map = readMapFile(h) as unknown as ProjectMap;
     const record = approvalRecordFor(map, HAND_WRITTEN);

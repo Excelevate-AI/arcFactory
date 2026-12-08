@@ -72,8 +72,8 @@ export function runnerOf(maker: (inv: Invocation) => unknown, checker: (inv: Inv
 export const DONE = (c: MakerCtx) => { writeIn(c.dir, 'src/feature/done.txt', 'done\n'); };
 
 /** Harness whose recipe check passes only when src/feature/done.txt says done, plus an approved export destination. */
-export function cliProject(maker: (inv: Invocation) => unknown, over: { recipe?: Record<string, unknown>; map?: Record<string, unknown>; checker?: (inv: Invocation) => unknown; export?: boolean } = {}): Harness {
-  const h = makeHarness({ runner: runnerOf(maker, over.checker) });
+export function cliProject(maker: (inv: Invocation) => unknown, over: { recipe?: Record<string, unknown>; map?: Record<string, unknown>; checker?: (inv: Invocation) => unknown; export?: boolean; key?: boolean } = {}): Harness {
+  const h = makeHarness({ runner: runnerOf(maker, over.checker), ...(over.key === false ? { key: false } : {}) });
   const dest = pjoin(h.repo.root, 'docs', 'arcfactory', 'packets');
   h.write('.arcfactory/project.json', recipeJson({
     checks: [{ id: 'unit', kind: 'test', command: process.execPath, args: ['-e', UNIT_SCRIPT], timeoutMs: 20000, required: true }],

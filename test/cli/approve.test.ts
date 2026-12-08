@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openRunStore, projectStateDir } from '../../src/store/index.ts';
 import type { Harness } from './helpers.ts';
-import { exportProject, withRun } from './helpers.ts';
+import { exportProject, initApprovalKeyFor, withRun } from './helpers.ts';
 
 function store(h: Harness) {
   const dir = projectStateDir({ projectId: 'proj-cli', repoRoot: h.repo.root, env: h.io.env, platform: h.io.platform });
@@ -99,12 +99,15 @@ function stateDirOf(h: Harness): string {
 }
 
 test('approve signs what it records; the key sits outside the state dir; an approval altered after signing, or appended unsigned, does not export', async () => {
-  const h = withRun();
+  const h = withRun({ key: false });
   try {
     const dest = exportProject(h);
     await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
     const stateDir = stateDirOf(h);
-    assert.equal(existsSync(approvalKeyFile({ stateDir })), false, 'no key until something is signed');
+    assert.equal(existsSync(approvalKeyFile({ stateDir })), false, 'no key until the owner runs init');
+    assert.equal((await h.run('approve', 't-decision-1', '--as', 'richard', '--yes')).code, 1, 'approving does not create it');
+    assert.equal(existsSync(approvalKeyFile({ stateDir })), false, 'no signing path creates the key');
+    initApprovalKeyFor(h);
     assert.equal((await h.run('approve', 't-decision-1', '--as', 'richard', '--yes')).code, 0);
     const keyFile = approvalKeyFile({ stateDir });
     assert.ok(existsSync(keyFile));

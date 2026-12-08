@@ -131,8 +131,10 @@ export function projectStatus(input: StatusInput): StatusModel {
   })();
 
   // ---- 5. waiting decisions
-  for (const f of ledger.forgedPlans) warnings.push(`event ${f.seq} plan.approved ignored: bad_signature (not signed by this machine for the current format; it approves nothing)`);
-  for (const f of ledger.forged) warnings.push(`event ${f.seq} approval.granted ignored: bad_signature (not signed by this machine; it settles nothing and is not an approval)`);
+  // N10: a key nobody recorded (or one replaced after init) makes every approval unverifiable; say why once, with the repair.
+  if (ledger.keyProblem !== null) warnings.push(`approvals cannot be verified: ${ledger.keyProblem}. Run "arcfactory init --rotate-key" to move that key aside and start a recorded one; approvals signed by the old key stay unverifiable.`);
+  for (const f of ledger.forgedPlans) warnings.push(`event ${f.seq} plan.approved ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine for the current format'}; it approves nothing)`);
+  for (const f of ledger.forged) warnings.push(`event ${f.seq} approval.granted ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine'}; it settles nothing and is not an approval)`);
   const waiting: StatusModel['waiting'] = [];
   for (const e of openWaiting(events, ledger)) {
     const d = e.data as Data;

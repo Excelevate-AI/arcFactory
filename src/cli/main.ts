@@ -20,7 +20,7 @@ export const USAGE = [
   'commands:',
   '  doctor [--json]',
   '  gate0 [--live --yes-risk] [--arcstack-version <pin>] [--out <dir>]',
-  '  init --project <id> --arcstack <version>',
+  '  init [--project <id> --arcstack <version>] [--rotate-key]',
   '  start "<goal>"',
   '  plan validate|show|approve|revise',
   '  status [--json] [--source]',

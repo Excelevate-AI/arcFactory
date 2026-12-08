@@ -12,7 +12,7 @@ import { workspaceDirFor } from '../../src/controller/maker.ts';
 import { execRunner } from '../../src/bridge/index.ts';
 import { redact, sanitize } from '../../src/packet/index.ts';
 import { materializeHead, verifyMaterialized, removeMaterialized } from '../../src/workspace/index.ts';
-import { openApprovalSigner, openApprovalVerifier, approvalKeyFile, openRunStore, projectStateDir } from '../../src/store/index.ts';
+import { openApprovalSigner, openApprovalVerifier, approvalKeyFile, createApprovalKey, openRunStore, projectStateDir } from '../../src/store/index.ts';
 import { readApprovalLedger, verifyApproval } from '../../src/policy/index.ts';
 import type { Approval, RunEvent } from '../../src/domain/types.ts';
 import { checkerPasses, makeProject, makerWrites, roles, resultFor, basePolicy, baseMap, baseSlice, GOOD_FILES } from '../controller/harness.ts';
@@ -189,6 +189,7 @@ function ledgerFixture() {
   const keys = tmp('arcf-keys-');
   const state = join(tmp('arcf-state-'), 'projects', 'p-1');
   mkdirSync(state, { recursive: true });
+  assert.ok(createApprovalKey({ stateDir: state, keysDir: keys }).ok, 'the explicit creation step');
   const signer = openApprovalSigner({ stateDir: state, keysDir: keys });
   assert.ok(signer.ok);
   const approval: Approval = { id: 'a1', approver: 'richard', action: 'export_packet', target: '/r/out', scope: 'slice:S1', candidateHead: 'c'.repeat(40), planRevision: 1, runId: 'run-1', grantedAt: T0, expiresAt: '2026-12-07T10:00:00.000Z' };
@@ -262,7 +263,7 @@ test('HOLDS: a different, malformed or missing key reads every earlier approval 
   } finally { f.cleanup(); }
 });
 
-test('HOLDS: eight processes racing to create the approval key end with one key and the same MAC', async () => {
+test('HOLDS: eight processes racing `init` for the approval key end with one key, one creation record and the same fingerprint', async () => {
   const keys = tmp('arcf-keys-');
   const state = join(tmp('arcf-state-'), 'projects', 'p-race');
   mkdirSync(state, { recursive: true });
@@ -271,9 +272,16 @@ test('HOLDS: eight processes racing to create the approval key end with one key 
       const c = spawn(process.execPath, [join(HERE, 'key-race-child.ts')], { env: { ...process.env, ARCF_CHILD: JSON.stringify({ stateDir: state, keysDir: keys }) } });
       let o = ''; c.stdout.on('data', (d) => { o += d; }); c.on('error', reject); c.on('close', () => resolve(o));
     })));
-    assert.ok(outs.every((o) => /^v2:[0-9a-f]{64}$/.test(o)), outs.join(' | '));
-    assert.equal(new Set(outs).size, 1, 'every racer signed with the same key');
+    const parsed = outs.map((o) => o.split(' '));
+    assert.ok(parsed.every(([kind, fp]) => ['created', 'unchanged', 'refused'].includes(kind!) && /^[0-9a-f]{16}$/.test(fp ?? '')), outs.join(' | '));
+    assert.equal(parsed.filter(([kind]) => kind === 'created').length, 1, 'exactly one racer created it');
+    assert.equal(new Set(parsed.map(([, fp]) => fp)).size, 1, 'every racer reports the same key');
     assert.equal(readdirSync(keys).length, 1);
+    const log = openRunStore(state, { now: () => new Date(T0) });
+    assert.ok(log.ok);
+    const events = log.value.read();
+    assert.ok(events.ok);
+    assert.equal(events.value.filter((e) => e.type === 'key.created').length, 1);
   } finally { rm(keys); rm(dirname(dirname(state))); }
 });
 

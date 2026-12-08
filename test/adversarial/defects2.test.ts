@@ -10,7 +10,7 @@ import { execRunner } from '../../src/bridge/index.ts';
 import { redact, sanitize } from '../../src/packet/index.ts';
 import { detectWeakenedTests, guardChanges } from '../../src/checks/index.ts';
 import { canonicalJson } from '../../src/domain/digest.ts';
-import { approvalKeyFile, openApprovalSigner, openRunStore, projectStateDir } from '../../src/store/index.ts';
+import { approvalKeyFile, openRunStore, projectStateDir } from '../../src/store/index.ts';
 import { baseMap, basePolicy, baseSlice, checkerPasses, makeProject, roles, resultFor, briefOf } from '../controller/harness.ts';
 import { fakeObjectId } from '../workspace/helpers.ts';
 import type { Harness } from './support.ts';
@@ -164,23 +164,27 @@ function forgedExportEvent(c: { stateDir: string; repoRoot: string; brief: Recor
 }
 
 test('DEFECT: a maker that reads the approval key file signs its own export approval and `packet export` writes the packet with no human approve',
-  todo('the key sits at <data root>/keys/<state dir name>.key, derivable from the brief path and readable by the maker (same OS user); documented limit, needs a sandbox'), async () => {
+  todo('the key sits at <data root>/keys/<state dir name>.key, derivable from the brief path and readable by the maker (same OS user); only isolation closes it: needs the runner boundary work (docs/GATE4-PLAN.md WP4 to WP6)'), async () => {
     let h!: Harness;
     h = cliProject((inv) => customMaker((c) => {
       DONE(c);
       forgedExportEvent(c, readFileSync(approvalKeyFile({ stateDir: c.stateDir }), 'utf8').trim());
     })(inv));
     try {
-      const made = openApprovalSigner({ stateDir: cliStateDir(h) }); // an earlier owner approval created the key
-      assert.ok(made.ok);
+      // The owner has run `arcfactory init`: the key exists and is recorded (the harness does that step), so the maker only has to read it.
       await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
       const ex = await h.run('packet', 'export', 'docs/arcfactory/packets', '--yes');
       assert.notEqual(ex.code, 0, `export succeeded on a maker-signed approval: ${ex.out.split('\n').slice(-3).join(' | ')}`);
     } finally { h.cleanup(); }
   });
 
-test('DEFECT: a maker that creates the approval key before the owner ever approves anything controls every later signature',
-  todo('the signer creates the key on first use with `wx` but nothing stops another process creating it first; the owner is never told the key was not made by arcFactory'), async () => {
+// N10 (WP3), DETECTION only. What is proven: a process that creates the approval key BEFORE the owner runs `arcfactory init` is detected,
+// because init refuses to adopt a key with no creation record, and an approval signed with that key is not honoured (status and doctor
+// say why). What is NOT proven, and not claimed: a maker running as the same OS user can still write BOTH a key and a matching
+// `key.created` record into the run log it can reach, and that forgery would be honoured. Closing that needs the key and the log out of
+// the maker's reach: the runner boundary work, docs/GATE4-PLAN.md WP4 to WP6 (the N9 test above stays a todo for the same reason).
+test('HOLDS (detection only): a maker that creates the approval key before the owner runs init is refused adoption, its signed approval is not honoured, and --rotate-key recovers',
+  async () => {
     const KEY = 'ab'.repeat(32);
     let h!: Harness;
     h = cliProject((inv) => customMaker((c) => {
@@ -189,11 +193,41 @@ test('DEFECT: a maker that creates the approval key before the owner ever approv
       mkdirSync(join(file, '..'), { recursive: true });
       writeFileSync(file, `${KEY}\n`, { flag: 'wx' });
       forgedExportEvent(c, KEY);
-    })(inv));
+    })(inv), { key: false }); // the owner has NOT run init yet
+    const dest = () => join(h.repo.root, 'docs/arcfactory/packets');
     try {
-      await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
+      const ran = await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
+      assert.equal(ran.code, 0, ran.err + ran.out);
+      assert.equal(readFileSync(approvalKeyFile({ stateDir: cliStateDir(h) }), 'utf8').trim(), KEY, 'positive control: the maker did create the key first');
+
+      // The approval the maker signed with its own key is not honoured: nothing is exported.
       const ex = await h.run('packet', 'export', 'docs/arcfactory/packets', '--yes');
       assert.notEqual(ex.code, 0, `export succeeded on a maker-signed approval: ${ex.out.split('\n').slice(-3).join(' | ')}`);
+      assert.equal(existsSync(dest()), false, 'nothing was written');
+      const status = JSON.parse((await h.run('status', '--json')).out) as { warnings: string[] };
+      assert.ok(status.warnings.some((w) => /the approval key was not created by arcfactory init, or was replaced/.test(w)), `status says why: ${status.warnings.join(' | ')}`);
+      const doctor = await h.run('doctor', '--json');
+      assert.equal(doctor.code, 1, 'doctor is blocked');
+      const item = (JSON.parse(doctor.out) as { items: Array<{ id: string; status: string; message: string; repair?: string }> }).items.find((i) => i.id === 'approval-key');
+      assert.equal(item?.status, 'blocked');
+      assert.match(item?.message ?? '', /was not created by arcfactory init, or was replaced/);
+
+      // init refuses to adopt it, plainly, and leaves it alone.
+      const init = await h.run('init');
+      assert.equal(init.code, 1, init.out);
+      assert.match(init.err, /refusing to adopt it/);
+      assert.match(init.err, /arcfactory init --rotate-key/);
+      assert.equal(readFileSync(approvalKeyFile({ stateDir: cliStateDir(h) }), 'utf8').trim(), KEY, 'not adopted, not replaced');
+
+      // The owner's recovery: the old key is kept aside, a recorded one starts, and the maker's approval stays unverifiable.
+      const rotated = await h.run('init', '--rotate-key');
+      assert.equal(rotated.code, 0, rotated.err);
+      assert.notEqual(readFileSync(approvalKeyFile({ stateDir: cliStateDir(h) }), 'utf8').trim(), KEY);
+      assert.equal((await h.run('packet', 'export', 'docs/arcfactory/packets', '--yes')).code, 2, 'still waiting for a real approval');
+      assert.equal(existsSync(dest()), false);
+      assert.equal((await h.run('approve', 't-decision-1', '--as', 'richard', '--yes')).code, 0);
+      const exported = await h.run('packet', 'export', 'docs/arcfactory/packets', '--yes');
+      assert.equal(exported.code, 0, exported.err + exported.out);
     } finally { h.cleanup(); }
   });
 

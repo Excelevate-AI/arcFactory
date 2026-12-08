@@ -18,8 +18,8 @@ Design limits that hold today and that no test can wish away. `docs/DESIGN.md`, 
 - The HMAC proves the signer had the key. It does not prove who was at the keyboard. It now covers the whole recorded event payload (the waiting id, target and head, not only the approval object), stops a process that can only append to the log, and stops replay across runs, heads, targets and expiry. It does not stop a same-user process that can read or pre-create the key (N9, N10).
 - The staged packet is exported only if its digest matches the `packet.generated` event in the log. A process that can also rewrite the private log defeats that. This is the same trust-domain limit as N9 and N10.
 - The `pre-push` hook, `protocol.allow` and `GIT_ALLOW_PROTOCOL` live in config and environment the maker controls (N8).
-- Checker independence is a context id reported by the runner. The guard-review acknowledgement is the digest the controller put in the brief, echoed back. It proves the checker was handed the flags, not that anyone looked (N7).
-- The plan gate reads the approval from the repo file `map.json`. The signed `plan.approved` record is evidence only (N12).
+- Checker independence is a context id reported by the runner. For a guard-flagged candidate the checker must now quote real lines of each flagged path's diff and report a per-run review canary (N7, reframed); the digest echo is only an acknowledgement. This shows the checker read its brief. It does not show the change was understood, and a same-user maker can read the brief.
+- Plan approval is the signed `plan.approved` record for the exact revision and content digest; the `approval` block in `map.json` is display only (N12, closed). Forging a record needs the signing key (N9).
 - `--as <name>` is an assertion. The approver check is token based and refuses agent-like names. It cannot know a name is a person.
 - Only approvals are signed. Labels, receipts and other events are trusted as written. The log detects reordering (a sequence error, exit 1) but not truncation at the tail.
 
@@ -31,7 +31,7 @@ Design limits that hold today and that no test can wish away. `docs/DESIGN.md`, 
 | Everything outside `test/adversarial/` | 870 | pass |
 | `test/adversarial/holds-*.test.ts` and `holds2.test.ts` | 92 `HOLDS:` tests (69 first pass, 23 second pass) | pass |
 | `test/adversarial/defects.test.ts` | 34 first-pass `DEFECT:` tests | ordinary tests, all pass (D1 to D20 fixed) |
-| `test/adversarial/defects2.test.ts` | 18 second-pass `DEFECT:` tests | 13 are now ordinary tests and pass (fixed). 5 are marked `{ todo }` and fail today (documented limits N7, N8, N9, N10, N12). |
+| `test/adversarial/defects2.test.ts` | 18 second-pass `DEFECT:` tests | 16 are now ordinary tests and pass (N7 reframed, N10 detection, N12 fixed). 2 are marked `{ todo }` and fail today (documented limits N8 and N9). |
 
 Mutation spot-check (done on a scratch copy, not in the repository): removing the head-mismatch check, the checker-independence check, the non-human approver check or the scope check each fails the HOLDS tests (4, 1, 3 and 2 tests respectively). The pre-existing suites also catch each, but with 1, 1, 4 and 1 tests.
 
@@ -97,12 +97,12 @@ Each has a test in `test/adversarial/defects2.test.ts`. IDs are for this documen
 | ID | Severity | Limit | Why it stays | Test (title prefix) |
 |---|---|---|---|---|
 | N9 | HIGH | A maker that reads the approval key signs its own export approval and `packet export` writes the packet. | The key is a file the same OS user can read, at a path derivable from the brief. Needs key custody outside the maker's reach (keystore, separate user, other machine, signed commits). | `DEFECT: a maker that reads the approval key file signs` |
-| N10 | HIGH | A maker that creates the key first controls later signatures, and the owner is never told. | Same cause. Also needs a way to tell the owner the key was not made by arcFactory. | `DEFECT: a maker that creates the approval key before` |
+| N10 | HIGH | A maker that creates the key first controls later signatures, and the owner is never told. | **Detectable (WP3).** The key is created only by `arcfactory init` with a fingerprint record; a key without a matching record is not honoured, `init` refuses to adopt it, `doctor` and `status` say so, `--rotate-key` recovers. A same-user maker could still forge key and record; that needs the runner boundary. | `HOLDS (detection only): ... pre-creates the approval key` |
 | N8 | MEDIUM | A maker with a cleaned environment and its own `git` pushes to a bare repository and the run is ready. | The `pre-push` hook, `protocol.allow` and `GIT_ALLOW_PROTOCOL` are config and env the maker controls, and a push by path leaves no local trace. Needs a sandbox without network or filesystem reach outside the worktree. | `DEFECT: a maker that runs its own git with a cleaned environment` |
-| N7 | LOW | A checker echoes the guard-review digest and reports nothing, and a skipped test becomes ready. | The digest is in the brief the checker reads. Needs per-flag findings the owner reads, or a human review. | `DEFECT: a checker echoes the guard-review digest` |
-| N12 | LOW | A hand-written `approval` block in `map.json` launches a Product maker. | The gate reads the approval from the repo file. The signed `plan.approved` record is evidence only. Needs signed plan commits or a record verified against a key the maker cannot write. | `DEFECT: a hand-written approval block in map.json` |
+| N7 | LOW | A checker echoes the guard-review digest and reports nothing, and a skipped test becomes ready. | **Reframed and strengthened (WP2).** The checker must quote real lines of each flagged path's diff and report a per-run canary shown only in its brief; the digest is an acknowledgement. Residual: a checker is advisory, a same-user maker can read the brief, the human gate is the control. | `HOLDS (N7, reframed)` |
+| N12 | LOW | A hand-written `approval` block in `map.json` launches a Product maker. | **Closed (WP1).** Admission needs the signed `plan.approved` record for the exact revision and content digest. Residual: forging a record needs the key (N9). | `HOLDS: a hand-written approval block in map.json does not launch a Product maker`, `test/cli/plan-gate.test.ts` |
 
-Two of the five (N9, N10) are HIGH. All five assume a process running as the owner. None can be closed in `src/` without containment that V1 does not have.
+After the first Gate 4 milestone (`docs/GATE4-PLAN.md` M1): N12 is closed, N7 is reframed and checkable, N10 is detectable. Two remain open and are HIGH or equivalent: N9 (the approval key is readable by a same-user maker) and N8 (a maker's own git can push by path). Closing N9, N8 and finishing N10 needs containment that V1 does not have; the plan is a verified isolated maker runner.
 
 Attacks on the fixes that held (the `HOLDS:` tests in `test/adversarial/holds2.test.ts`):
 
@@ -208,7 +208,7 @@ Status key: `covered` means a named test fails if the behaviour is removed. `par
 | 1 Planning | partial | `test/plan/*`, `test/cli/{start,plan}.test.ts`. No end-to-end planner with real arcStack. |
 | 2 Execution | partial | Controller tests with one feature-style fixture. Guided mode produces evidence (D4 fixed). No fix, restructuring or multi-slice Product fixtures. |
 | 3 Recovery | partial | Fault injection at the workspace, check, checker and packet boundaries, a torn log, gate resume after a crash (`test/recovery/gate-resume.test.ts`). Injected since: a hard kill during `plan approve` (`test/cli/plan-crash.test.ts`). Not injected: key loss between approval and use. |
-| 4 Boundary | partial | The review is done. Held: 92 attack tests. Fixed: all 23 first-pass defects and 13 of 18 second-pass findings, each with an enforcing test. The boundary holds against a maker confined to its worktree and run log. It does not hold against a maker with the owner's privileges, and no V1 layer claims to. Five documented limits remain as failing `todo` tests: N9 and N10 (approval key, HIGH), N8 (push with own git), N7 (echoed digest), N12 (plan file). Closing them needs the runtime sandbox (Gate 0). Gate 4 should not be called met until that containment exists or the owner accepts these limits in writing. |
+| 4 Boundary | partial | The review is done. Held: 92+ attack tests. Fixed: all 23 first-pass defects and 16 of 18 second-pass findings, each with an enforcing test. The boundary holds against a maker confined to its worktree and run log. It does not hold against a maker with the owner's privileges, and no V1 layer claims to. Two documented limits remain as failing `todo` tests: N9 (approval key readable, HIGH) and N8 (push with own git); N10 is detectable but not closed. Closing them needs an isolated maker runner whose boundary arcFactory verifies (`docs/GATE4-PLAN.md` WP4 to WP6). Gate 4 should not be called met until that containment exists or the owner accepts these limits in writing. |
 | 5 Team readback | not verifiable here | Human. |
 | 6 Distribution | not verifiable here | Clean Windows quickstart and owner approval of any public release. |
 
@@ -220,6 +220,6 @@ Non-functional NFR-01..NFR-09: covered 3 (NFR-02, 04, 07), partial 4 (NFR-01, 03
 
 Release gates 0-6: covered 0, partial 4 (1, 2, 3, 4), not met 0, not verifiable here 3 (0, 5, 6). Gate 4 moved from not met to partial.
 
-Defects: first pass 23 reported (D1a to D20), all 23 fixed. Second pass 18 reported (N1 to N18), 13 fixed, 5 documented limits (N7, N8, N9, N10, N12) with 5 `todo` tests that fail today.
+Defects: first pass 23 reported (D1a to D20), all 23 fixed. Second pass 18 reported (N1 to N18), 16 fixed or reframed, 2 documented limits (N8, N9) with 2 `todo` tests that fail today; N10 is detectable, not closed.
 
 Still unverifiable in this repository: real Claude Code and arcStack (Gate 0), real Windows 11 and Windows symlink behaviour (NFR-01, NFR-06, Windows path rules beyond what `windows-latest` CI exercises), human readback and timing (NFR-05, NFR-09, Gate 5), and public release approval (Gate 6).

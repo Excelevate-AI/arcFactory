@@ -143,3 +143,72 @@ test('N12: plan records never leak into approvals or settle waiting items', () =
   assert.deepEqual(ledger.approvals, []);
   assert.deepEqual(ledger.forged, []);
 });
+
+// ---- N10: the key must be one arcfactory init recorded ----------------------------------------------------------------
+import { signatureCheckFor } from '../../src/policy/index.ts';
+
+const FP = 'a1b2c3d4e5f60718';
+const keyedPlan: PlanApprovalRecord = { projectId: 'p', revision: 1, approver: 'richard', approvalId: 'pa1', at: 't0', mapDigest: 'd'.repeat(64) };
+/** A verifier that accepts exactly the MAC `ok` over anything, with a stated key fingerprint. */
+const verifierWith = (fingerprint: string | null) => ({ fingerprint, verify: (_v: unknown, mac: unknown) => fingerprint !== null && mac === 'ok' });
+const created = (fingerprint: string, over: Partial<RunEvent> = {}) => ev('key.created', { fingerprint, createdBy: 'arcfactory', createdAt: '2026-12-06T10:00:00.000Z' }, { runId: 'project-key', ...over });
+const signedEvents = () => [
+  ev('approval.granted', { id: 'w1', approvalId: 'a1', approval: approval('a1'), approvalMac: 'ok' }),
+  ev('plan.approved', { ...keyedPlan, approvalMac: 'ok' }),
+];
+
+test('N10: a signed approval and a signed plan approval count when the key fingerprint equals a key.created record', () => {
+  seq = 0;
+  const events = [created(FP), ...signedEvents()];
+  const ledger = readApprovalLedger(events, signatureCheckFor(verifierWith(FP)));
+  assert.equal(ledger.approvals.length, 1);
+  assert.equal(ledger.planApprovals.length, 1);
+  assert.equal(ledger.keyProblem, null);
+  assert.deepEqual(ledger.keyTrust, { state: 'recorded', fingerprint: FP, createdAt: '2026-12-06T10:00:00.000Z' });
+});
+
+test('N10: a key with no creation record makes every signed approval unverifiable, with the precise reason', () => {
+  seq = 0;
+  const events = signedEvents();
+  const ledger = readApprovalLedger(events, signatureCheckFor(verifierWith(FP)));
+  assert.deepEqual(ledger.approvals, []);
+  assert.deepEqual(ledger.planApprovals, []);
+  assert.deepEqual(ledger.forged.map((f) => f.reason), ['key_unrecorded']);
+  assert.equal(ledger.forgedPlans.length, 1);
+  assert.match(ledger.keyProblem ?? '', /the approval key was not created by arcfactory init, or was replaced/);
+  assert.equal(ledger.settles(events[0]!), false, 'such an approval settles nothing');
+  assert.equal(ledger.isAuthentic(approval('a1')), false);
+});
+
+test('N10: a key whose fingerprint differs from every creation record is refused as replaced, even though its signatures verify', () => {
+  seq = 0;
+  const events = [created('0000000000000000'), ...signedEvents()];
+  const ledger = readApprovalLedger(events, signatureCheckFor(verifierWith(FP)));
+  assert.deepEqual(ledger.approvals, []);
+  assert.deepEqual(ledger.planApprovals, []);
+  assert.equal(ledger.keyTrust?.state, 'replaced');
+  assert.match(ledger.keyProblem ?? '', /was not created by arcfactory init, or was replaced/);
+});
+
+test('N10: a creation record that does not say arcfactory made it, or is malformed, does not count', () => {
+  seq = 0;
+  for (const data of [{ fingerprint: FP, createdBy: 'someone' }, { fingerprint: FP }, { fingerprint: 'zz' }, { createdBy: 'arcfactory' }]) {
+    const events = [ev('key.created', data), ...signedEvents()];
+    assert.equal(readApprovalLedger(events, signatureCheckFor(verifierWith(FP))).approvals.length, 0, JSON.stringify(data));
+  }
+});
+
+test('N10: with no key at all there is no key problem to report and nothing verifies', () => {
+  seq = 0;
+  const ledger = readApprovalLedger(signedEvents(), signatureCheckFor(verifierWith(null)));
+  assert.equal(ledger.approvals.length, 0);
+  assert.equal(ledger.keyProblem, null);
+});
+
+test('a plain signature check (library callers) carries no key requirement', () => {
+  seq = 0;
+  const ledger = readApprovalLedger(signedEvents().slice(0, 1), (a, mac) => mac === 'ok' && a.id === 'a1');
+  assert.equal(ledger.approvals.length, 1);
+  assert.equal(ledger.keyTrust, null);
+  assert.equal(ledger.keyProblem, null);
+});

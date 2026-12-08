@@ -35,7 +35,7 @@ test('status with a map but no run state says so and still shows the outcome and
 });
 
 test('status --json is the status model and reads the private run log', async () => {
-  const h = makeHarness();
+  const h = makeHarness({ key: false });
   try {
     project(h);
     const dir = projectStateDir({ projectId: 'proj-cli', repoRoot: h.repo.root, env: h.io.env, platform: h.io.platform });

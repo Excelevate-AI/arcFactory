@@ -1,13 +1,28 @@
 import path from 'node:path';
 import type { Approval, RunEvent } from '../domain/types.ts';
 import { canonicalJson } from '../domain/digest.ts';
+import { approvalKeyTrust } from '../domain/keyTrust.ts';
+import type { KeyTrust } from '../domain/keyTrust.ts';
 
 /**
  * Checks one approval event against its recorded signature. Supplied by whoever owns the key (the store); policy never sees it.
  * `signed` is what the MAC must cover: the WHOLE event payload (`approvalSignedPayload`), not just the approval object, so the
  * waiting id the event settles (`data.id`), `approvalId`, action, target and candidateHead cannot be edited or copied onto another item.
+ *
+ * `keyFingerprint` (N10) is the fingerprint of the key the check verifies with (null: no key). When it is present the ledger also
+ * requires a `key.created` record for exactly that fingerprint before it believes ANY approval; a plain function carries no such requirement.
  */
-export type SignatureCheck = (approval: Approval, mac: unknown, signed?: unknown) => boolean;
+export interface SignatureCheck {
+  (approval: Approval, mac: unknown, signed?: unknown): boolean;
+  keyFingerprint?: string | null;
+}
+
+/** The check the CLI and the demo hand to the ledger: the key's MAC verification plus the key's fingerprint, so a key nobody recorded is refused. */
+export function signatureCheckFor(verifier: { verify(value: unknown, mac: unknown): boolean; fingerprint: string | null }): SignatureCheck {
+  const check: SignatureCheck = (_approval, mac, signed) => signed !== undefined && verifier.verify(signed, mac);
+  check.keyFingerprint = verifier.fingerprint;
+  return check;
+}
 
 /**
  * The value an `approval.granted` event's MAC covers (N11): every field of `data` except the MAC itself, under a format tag.
@@ -45,7 +60,8 @@ export interface ForgedApproval {
   sliceId?: string;
   /** The waiting-item id or approval id the event claimed to settle. */
   claims: string;
-  reason: 'bad_signature';
+  /** `bad_signature`: the MAC does not verify. `key_unrecorded`: the key itself is not one `arcfactory init` recorded (N10), so no MAC under it is believed. */
+  reason: 'bad_signature' | 'key_unrecorded';
 }
 
 export interface ApprovalLedger {
@@ -56,7 +72,11 @@ export interface ApprovalLedger {
   /** Plan approvals (`plan.approved` events) whose signature verifies, or all complete ones when no check was given. */
   planApprovals: PlanApprovalRecord[];
   /** `plan.approved` events that are unsigned, mis-signed or in the old format without a map digest. They count as absent. */
-  forgedPlans: Array<{ seq: number; claims: string }>;
+  forgedPlans: Array<{ seq: number; claims: string; reason: 'bad_signature' | 'key_unrecorded' }>;
+  /** Whether the key on disk is one `arcfactory init` recorded; null when the check did not say which key it uses. */
+  keyTrust: KeyTrust | null;
+  /** Why no approval is believed although the key may verify them (a key with no, or a different, creation record); null when there is none. */
+  keyProblem: string | null;
   /** Whether this `approval.granted` event may settle a waiting item. */
   settles(e: RunEvent): boolean;
   /**
@@ -94,15 +114,19 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
   const forged: ForgedApproval[] = [];
   const authenticIds = new Set<string>();
   const verdict = new Map<number, boolean>();
-  const note = (e: RunEvent, claims: string): void => {
-    forged.push({ seq: e.seq, runId: e.runId, ...(e.sliceId ? { sliceId: e.sliceId } : {}), claims, reason: 'bad_signature' });
+  const note = (e: RunEvent, claims: string, reason: ForgedApproval['reason'] = 'bad_signature'): void => {
+    forged.push({ seq: e.seq, runId: e.runId, ...(e.sliceId ? { sliceId: e.sliceId } : {}), claims, reason });
   };
+  // N10: with a keyed check, a key that has no creation record (or a different one) makes every approval unverifiable.
+  const keyTrust = check && check.keyFingerprint !== undefined ? approvalKeyTrust(events, check.keyFingerprint) : null;
+  const keyProblem = keyTrust !== null && (keyTrust.state === 'unrecorded' || keyTrust.state === 'replaced') ? keyTrust.reason : null;
 
   for (const e of events) {
     if (e.type !== 'approval.granted') continue;
     const a = e.data['approval'] as Partial<Approval> | undefined;
     if (a === undefined || a === null) continue;
     if (!wellFormed(a)) { verdict.set(e.seq, false); note(e, String(e.data['id'] ?? 'unknown')); continue; }
+    if (keyProblem !== null) { verdict.set(e.seq, false); note(e, a.id, 'key_unrecorded'); continue; }
     if (check && !check(a, e.data['approvalMac'], approvalSignedPayload(e.data))) { verdict.set(e.seq, false); note(e, a.id); continue; }
     verdict.set(e.seq, true);
     approvals.push(a);
@@ -117,19 +141,20 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
   }
   const believed = new Set(approvals.map((a) => canonicalJson(a)));
   const planApprovals: PlanApprovalRecord[] = [];
-  const forgedPlans: Array<{ seq: number; claims: string }> = [];
+  const forgedPlans: ApprovalLedger['forgedPlans'] = [];
   for (const e of events) {
     if (e.type !== 'plan.approved') continue;
     const d = e.data;
     const record = planRecordOf(d);
     const claims = String(d['approvalId'] ?? 'unknown');
     // The record must be complete (an old-format one has no digest) and, when a check is supplied, its MAC must cover all of it.
-    if (record === null) { if (check) forgedPlans.push({ seq: e.seq, claims }); continue; }
-    if (check && !check(planAsApproval(record, e.runId), d['approvalMac'], planApprovalPayload(record))) { forgedPlans.push({ seq: e.seq, claims }); continue; }
+    if (record === null) { if (check) forgedPlans.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
+    if (keyProblem !== null) { forgedPlans.push({ seq: e.seq, claims, reason: 'key_unrecorded' }); continue; }
+    if (check && !check(planAsApproval(record, e.runId), d['approvalMac'], planApprovalPayload(record))) { forgedPlans.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
     planApprovals.push(record);
   }
   return {
-    approvals, forged, planApprovals, forgedPlans,
+    approvals, forged, planApprovals, forgedPlans, keyTrust, keyProblem,
     isAuthentic: (a) => believed.has(canonicalJson(a)),
     settles(e) {
       if (!check) return true;

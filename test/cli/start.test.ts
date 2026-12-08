@@ -24,7 +24,7 @@ test('start without a definition of done waits for that exact decision and write
 });
 
 test('start writes a brief proposal with sourced assumptions, an unresolved route, and no invented plan', async () => {
-  const h = makeHarness();
+  const h = makeHarness({ key: false });
   try {
     h.write('.arcfactory/project.json', recipeJson());
     const r = await h.run('start', GOAL, '--done', 'GET /health returns 200', '--constraint', 'no new dependencies', '--assume', 'service listens on port 8080');

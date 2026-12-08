@@ -1,4 +1,5 @@
 import { loadPolicy } from '../project/index.ts';
+import { approvalKeyItem } from './approvalKey.ts';
 import { projectItems } from './project.ts';
 import { arcstackItem, claudeItem, gitItems, nodeItem, nodeOnPathItem, shItem } from './runtime.ts';
 import { stateItem } from './state.ts';
@@ -27,6 +28,11 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       id: 'state-dir', stage: 'state', status: 'warn',
       message: 'State directory not checked: it is project-scoped and the project recipe is not readable.',
     });
+
+  if (policy.ok) {
+    const key = approvalKeyItem(opts.stateDirResolver({ projectId: policy.value.projectId, repoRoot: opts.repoRoot }));
+    if (key) items.push(key);
+  }
 
   if (platform === 'win32') items.push(await shItem(probes, env));
   items.push(...projectItems(opts.repoRoot, policy, { env, platform }));

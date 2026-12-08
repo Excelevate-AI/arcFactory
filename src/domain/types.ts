@@ -213,7 +213,7 @@ export type EventType =
   | 'approval.granted' | 'approval.refused' | 'approval.waiting'
   | 'decision.queued' | 'assumption.recorded'
   | 'packet.generated' | 'packet.exported' | 'release.presented'
-  | 'lock.acquired' | 'lock.released' | 'note';
+  | 'lock.acquired' | 'lock.released' | 'key.created' | 'note';
 
 /** One line of the private, append-only run log (ADR-001). */
 export interface RunEvent {
@@ -251,4 +251,9 @@ export interface EventDataShapes {
   /** Resolution: approval.granted / approval.refused with the same `id`, or any event with `data.resolves = id`. */
   'approval.granted': { id: string; approvalId?: string };
   'approval.refused': { id: string; reason?: string };
+  /**
+   * arcFactory (`arcfactory init`) created the project's approval key. `fingerprint` is the first 16 hex characters of SHA-256 over
+   * the raw key bytes, never the key. The ledger honours approvals only while the key on disk has a fingerprint recorded here (N10).
+   */
+  'key.created': { fingerprint: string; createdBy: 'arcfactory'; createdAt: Iso; rotatedFrom?: string };
 }

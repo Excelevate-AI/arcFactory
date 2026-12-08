@@ -81,11 +81,12 @@ export async function run(args: string[], io: Io): Promise<number> {
   const valid = verifyApproval(approval, request, { now, runId: item.runId, ...(candidateHead ? { candidateHead } : {}), planRevision: approval.planRevision! });
   if (!valid.ok) return refuse(valid.errors.join('; '), 'Fix the problem above and run the command again.');
 
-  const signer = signerFor(io, ctx, 'approve');
-  if (!signer) return 1;
+  const keyed = signerFor(io, ctx, 'approve');
+  if (!keyed) return 1;
   const confirmed = await confirmAction(io, [
     `Approve ${action} on ${target}, scope ${scope}${candidateHead ? `, candidate ${candidateHead}` : ''}, plan revision ${approval.planRevision}, run ${item.runId}.`,
     `Approver: ${who}. Valid until ${approval.expiresAt}. It does not authorise anything else: not merge, not deploy.`,
+    keyed.line,
   ], { yes: p.values.yes === true, question: 'Record this approval?' });
   if (confirmed !== 'confirmed') {
     return refuse(`approval of ${waitingId} was not confirmed; nothing was recorded`,
@@ -93,7 +94,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   }
   store.append({
     type: 'approval.granted', runId: item.runId, ...(item.sliceId ? { sliceId: item.sliceId } : {}),
-    data: signedGrant(signer, { id: waitingId, approvalId: approval.id, action, target, ...(candidateHead ? { candidateHead } : {}), approval }),
+    data: signedGrant(keyed.signer, { id: waitingId, approvalId: approval.id, action, target, ...(candidateHead ? { candidateHead } : {}), approval }),
   });
   io.stdout.write(`approved: ${waitingId} by ${who} until ${approval.expiresAt}\n`);
   return 0;

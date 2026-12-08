@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { approvalKeyFile, openRunStore, projectStateDir } from '../../src/store/index.ts';
 import { git } from '../workspace/helpers.ts';
-import { exportProject, makeHarness, withRun } from './helpers.ts';
+import { exportProject, initApprovalKeyFor, makeHarness, withRun } from './helpers.ts';
 import type { Harness } from './helpers.ts';
 
 function stateDirOf(h: Harness): string {
@@ -49,8 +49,9 @@ test('NFR-07: clean without --yes on a pipe prints exactly what it would remove 
 
 test('NFR-07: clean --yes removes this project\'s state, workspaces, staged packets and key, and leaves the repository\'s own files and another project untouched', async () => {
   const a = withRun();
-  const b = withRun();
+  const b = withRun({ key: false });
   b.io.env = { ...b.io.env, XDG_STATE_HOME: a.stateRoot, HOME: a.stateRoot, LOCALAPPDATA: a.stateRoot }; // one shared data root, two projects
+  initApprovalKeyFor(b); // b's owner ran init under the shared root
   try {
     const ua = await usedProject(a);
     const ub = await usedProject(b);

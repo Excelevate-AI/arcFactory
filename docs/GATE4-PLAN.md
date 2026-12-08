@@ -1,6 +1,6 @@
 # Plan: close the five accepted limits and meet Gate 4
 
-**Status:** proposed, not started. **Replaces nothing yet:** ADR-004 stands until this plan's exit criteria are met, then it is superseded by an ADR-005.
+**Status:** M1 done (WP1 to WP3 built, verified in default and SHA-256 modes); M2 to M5 not started. **Replaces nothing yet:** ADR-004 stands until this plan's exit criteria are met, then it is superseded by an ADR-005.
 **Goal:** every one of N7, N8, N9, N10 and N12 is either closed in code with a green test, or closed *for a named maker runner profile* by an isolation boundary that arcFactory verifies and enforces, not assumes. Then Gate 4 can be re-graded.
 
 ## Where the limits really stand

@@ -8,7 +8,7 @@ import { readMap } from '../plan/index.ts';
 import { loadPolicy } from '../project/index.ts';
 import { openRunStore } from '../store/index.ts';
 import type { DemoRepoOptions } from './fixture.ts';
-import { approveDemoPlan, demoKeysDir } from './approval.ts';
+import { approveDemoPlan, demoKeysDir, initDemoKey } from './approval.ts';
 import { authSources, createDemoRepo } from './fixture.ts';
 import type { Step } from './roles.ts';
 import { checkerPasses, demoRunner, makerWrites } from './roles.ts';
@@ -17,7 +17,6 @@ import { readFileSync } from 'node:fs';
 import { projectStatus, renderStatus } from '../status/index.ts';
 import { approvalSignedPayload, openWaiting, readApprovalLedger, verifyApproval } from '../policy/index.ts';
 import { resumeRun } from '../recovery/index.ts';
-import { openApprovalSigner } from '../store/index.ts';
 import type { Approval } from '../domain/types.ts';
 import { DEMO_OWNER, SESSION_FILE, SESSION_SOURCE } from './fixture.ts';
 import type { DemoResult } from './types.ts';
@@ -86,8 +85,7 @@ export async function gatePath(dir: string, clock: Clock): Promise<DemoResult['g
   if (!opened.ok) throw new Error(opened.errors.join('; '));
   const store = opened.value;
   const keysDir = demoKeysDir(root);
-  const signer = openApprovalSigner({ stateDir, keysDir });
-  if (!signer.ok) throw new Error(signer.errors.join('; '));
+  const key = initDemoKey(stateDir, keysDir, clock);
   const calls = { maker: 0, checker: 0 };
   const counted = (role: 'maker' | 'checker', step: Step): Step => (inv) => { calls[role] += 1; return step(inv); };
   const runner = demoRunner({ makers: [counted('maker', makerWrites(SESSION_SOURCE, SESSION_FILE))], checkers: [counted('checker', checkerPasses())] });
@@ -97,7 +95,7 @@ export async function gatePath(dir: string, clock: Clock): Promise<DemoResult['g
   };
   const RUN = 'gate-path-run-1';
   const readEvents = (): RunEvent[] => { const e = store.read(); if (!e.ok) throw new Error(e.errors.join('; ')); return e.value; };
-  const check = (_a: Approval, mac: unknown, signed?: unknown): boolean => signed !== undefined && signer.value.verify(signed, mac);
+  const check = key.check;
   const waitingGates = (): RunEvent[] => openWaiting(readEvents(), readApprovalLedger(readEvents(), check)).filter((w) => String(w.data['action']).startsWith('gate:'));
 
   const first = await runSlice(deps, { sliceId: 'S5', runId: RUN });
@@ -109,7 +107,7 @@ export async function gatePath(dir: string, clock: Clock): Promise<DemoResult['g
 
   const grant = (waiting: string, approval: Approval): void => {
     const data = { id: waiting, approvalId: approval.id, action: approval.action, target: approval.target, ...(approval.candidateHead ? { candidateHead: approval.candidateHead } : {}), approval };
-    store.append({ type: 'approval.granted', runId: RUN, sliceId: 'S5', data: { ...data, approvalMac: signer.value.sign(approvalSignedPayload(data)) } });
+    store.append({ type: 'approval.granted', runId: RUN, sliceId: 'S5', data: { ...data, approvalMac: key.signer.sign(approvalSignedPayload(data)) } });
   };
   const at = clock.now();
   const approvalFor = (id: string, head: string): Approval => ({
