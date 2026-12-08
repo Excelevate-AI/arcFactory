@@ -5,6 +5,7 @@ import type {
   ProjectPolicy, Sha, SliceLabel, StopReason,
 } from '../domain/types.ts';
 import type { ReadinessResult } from '../readiness/index.ts';
+import type { PlanApprovalRecord } from '../policy/index.ts';
 
 /** The CI seam (a true external system). `result` returns the provider's raw, untrusted answer for a head. */
 export interface CiProvider {
@@ -59,6 +60,11 @@ export interface ControllerDeps {
    * `verifyApproval` rejects anything else as `bad_signature`. Omit only when the approvals come from trusted code.
    */
   isAuthentic?: (approval: Approval) => boolean;
+  /**
+   * The signed plan approvals the run log holds (`ApprovalLedger.planApprovals`). A Product map launches a maker only when one
+   * of these is for exactly this map revision and content (N12). Absent means none: the `approval` block in map.json is display only.
+   */
+  planApprovals?: readonly PlanApprovalRecord[];
   onDecisionQueued?(item: DecisionItem): void;
   hooks?: ControllerHooks;
 }

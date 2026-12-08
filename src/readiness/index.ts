@@ -14,9 +14,17 @@ export interface ReadinessInput {
   makerContextIds: string[];
   guardFlagged: boolean;
   guardReviewed: boolean;
+  /** Precise reasons the controller did not accept the checker's guard-review evidence (N7). Listed after the general reason. */
+  guardReviewProblems?: string[];
   scopeViolations: string[];
   openGates: string[];
   now: Iso;
+  /**
+   * Whether a signed plan approval matches this map revision and content (`plan.isApproved(map, ledger.planApprovals)`, N12).
+   * When given it alone decides the Product plan check. When omitted (the controller's judge, which runs only after admission
+   * verified the signed record for this frozen map), the display-only block in map.json is checked as before and can only add a refusal.
+   */
+  planApproved?: boolean;
 }
 
 export interface ReadinessResult {
@@ -45,7 +53,8 @@ export const REASONS = {
   checkerVerdict: (verdict: string) => `Checker verdict is ${verdict}.`,
   checkerFindings: (n: number) => `Checker result lists ${n} blocker/major finding(s).`,
   CHECKER_NOT_INDEPENDENT: 'Checker context was also used by the maker, so the review is not independent.',
-  GUARD_UNREVIEWED: 'Tests, CI or fixtures changed and the change has not been independently reviewed.',
+  GUARD_UNREVIEWED: 'Tests, CI or fixtures changed and the checker has not shown it read the change (the digest is only an acknowledgement; evidence for every flagged path and the review canary are required). A checker is advisory: the owner must review the flagged paths.',
+  guardReviewProblem: (problem: string) => `Guard review: ${problem}`,
   scopeViolations: (paths: string[]) => `Candidate changed paths outside the slice scope: ${paths.join(', ')}.`,
   gateOpen: (gate: string) => `Policy gate is open: ${gate}.`,
   NO_CHECKER_RESULT: 'No checker result exists for this candidate.',
@@ -99,7 +108,9 @@ export function evaluateReadiness(input: ReadinessInput): ReadinessResult {
   else if (head === null) reasons.push(REASONS.STALE_CANDIDATE);
 
   if (map.size === 'product') {
-    if (!map.approval) reasons.push(REASONS.planUnapproved(map.revision));
+    if (input.planApproved !== undefined) {
+      if (!input.planApproved) reasons.push(REASONS.planUnapproved(map.revision));
+    } else if (!map.approval) reasons.push(REASONS.planUnapproved(map.revision));
     else if (map.approval.planRevision !== map.revision) {
       reasons.push(REASONS.planApprovalOutdated(map.approval.planRevision, map.revision));
     }
@@ -142,7 +153,10 @@ export function evaluateReadiness(input: ReadinessInput): ReadinessResult {
     if (input.makerContextIds.includes(checker.contextId)) reasons.push(REASONS.CHECKER_NOT_INDEPENDENT);
   }
 
-  if (input.guardFlagged && !input.guardReviewed) reasons.push(REASONS.GUARD_UNREVIEWED);
+  if (input.guardFlagged && !input.guardReviewed) {
+    reasons.push(REASONS.GUARD_UNREVIEWED);
+    for (const p of input.guardReviewProblems ?? []) reasons.push(REASONS.guardReviewProblem(p));
+  }
   if (input.scopeViolations.length > 0) reasons.push(REASONS.scopeViolations(input.scopeViolations));
   for (const gate of input.openGates) reasons.push(REASONS.gateOpen(gate));
 

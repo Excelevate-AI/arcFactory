@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateReadiness } from '../../src/readiness/index.ts';
+import { evaluateReadiness, REASONS } from '../../src/readiness/index.ts';
 import { greenInput, map, checkerPass, HEAD, OLD_HEAD } from './fixtures.ts';
 import type { CheckerResult } from '../../src/domain/types.ts';
 
@@ -22,6 +22,15 @@ test('NFR-03 plan approved at an older revision is not ready', () => {
   const r = evaluateReadiness(greenInput({ map: { ...product, approval: approval(2) } }));
   assert.equal(r.state, 'not_ready');
   assert.deepEqual(r.reasons, ['Product plan approval is for revision 2, not current revision 3.']);
+});
+
+test('N12: when the caller says whether a signed approval matches, that alone decides the Product plan check', () => {
+  // A hand-written block (even for the current revision) is not an approval when the signed record does not match.
+  const handWritten = evaluateReadiness(greenInput({ map: { ...product, approval: approval(3) }, planApproved: false }));
+  assert.equal(handWritten.state, 'not_ready');
+  assert.deepEqual(handWritten.reasons, ['Product plan revision 3 has no owner approval.']);
+  // And a matching signed record does not need the block to be present.
+  assert.equal(evaluateReadiness(greenInput({ map: product, planApproved: true })).state, 'ready_for_owner_review');
 });
 
 test('a Feature plan needs no plan approval', () => {
@@ -87,7 +96,7 @@ test('a checker pass that still lists a blocker or major finding is not ready; m
 test('NFR-03 weakened tests flagged without review: not ready', () => {
   const r = evaluateReadiness(greenInput({ guardFlagged: true, guardReviewed: false }));
   assert.equal(r.state, 'not_ready');
-  assert.deepEqual(r.reasons, ['Tests, CI or fixtures changed and the change has not been independently reviewed.']);
+  assert.deepEqual(r.reasons, [REASONS.GUARD_UNREVIEWED]);
 });
 
 test('flagged guard changes that were independently reviewed on this candidate can be ready', () => {
@@ -128,4 +137,14 @@ test('several failures are all reported, each once, in a stable order', () => {
     'Candidate changed paths outside the slice scope: x.',
     'Policy gate is open: g.',
   ]);
+});
+
+test('N7: an unaccepted guard review lists the precise problems after the general reason; an accepted one lists none', () => {
+  const bad = evaluateReadiness(greenInput({ guardFlagged: true, guardReviewed: false, guardReviewProblems: ['test/a.test.ts: no review evidence'] }));
+  assert.deepEqual(bad.reasons, [REASONS.GUARD_UNREVIEWED, 'Guard review: test/a.test.ts: no review evidence']);
+  const good = evaluateReadiness(greenInput({ guardFlagged: true, guardReviewed: true, guardReviewProblems: ['ignored when reviewed'] }));
+  assert.equal(good.state, 'ready_for_owner_review');
+  assert.match(REASONS.GUARD_UNREVIEWED, /acknowledgement/);
+  assert.match(REASONS.GUARD_UNREVIEWED, /advisory/);
+  assert.doesNotMatch(REASONS.GUARD_UNREVIEWED, /independently reviewed/);
 });

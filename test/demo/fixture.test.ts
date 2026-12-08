@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createDemoRepo, AUTH_FILE, authSources, FIXTURE_SECRET } from '../../src/demo/fixture.ts';
 import { isApproved, readMap } from '../../src/plan/index.ts';
+import { approveDemoPlan, demoKeysDir } from '../../src/demo/approval.ts';
+import { systemClock } from '../../src/domain/types.ts';
 import { loadPolicy } from '../../src/project/index.ts';
 
 const scratch: string[] = [];
@@ -30,7 +32,9 @@ test('createDemoRepo: a clean git repo whose base commit holds an owner-approved
   if (!map.ok) return;
   assert.equal(map.value.projectId, 'private-doc-assistant-demo');
   assert.equal(map.value.size, 'product');
-  assert.equal(isApproved(map.value), true);
+  assert.equal(isApproved(map.value, []), false, 'the approval block in the file approves nothing on its own (N12)');
+  const records = approveDemoPlan(map.value, join(temp(), 'state'), demoKeysDir(temp()), systemClock);
+  assert.equal(isApproved(map.value, records), true, 'the demo owner\'s signed record, read back through the ledger, approves exactly this map');
   assert.equal(map.value.approval?.approver, 'demo-owner');
   assert.deepEqual(map.value.slices.map((s) => s.id), ['S1', 'S2', 'S3', 'S4']);
 

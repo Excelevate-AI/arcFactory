@@ -5,6 +5,8 @@ export { resolveCheck, refuseUnconfigured, isConfiguredCommand, runRequiredCheck
 export type { PlannedReceipt } from './configured.ts';
 export { guardChanges, detectWeakenedTests, guardReviewDigest } from './guard.ts';
 export type { GuardResult } from './guard.ts';
+export { reviewCanary, verifyReviewEvidence, REVIEW_CANARY_DIR } from './review.ts';
+export type { ReviewEntry, CanaryHunk, ReviewVerification, ReviewVerificationInput } from './review.ts';
 export { validateCiResult } from './ci.ts';
 export type { CiValidationOptions } from './ci.ts';
 export { staleReceipts, latestFreshState } from './staleness.ts';

@@ -125,7 +125,9 @@ export async function resumeRun(deps: ControllerDeps, opts: ResumeOptions = {}):
     const approvals = opts.approvals ?? ledger?.approvals ?? [];
     // Approvals handed in by the caller are the caller's responsibility (the CLI verified them); only log-derived ones get the ledger's verdict.
     const isAuthentic = opts.isAuthentic ?? deps.isAuthentic ?? (opts.approvals ? undefined : ledger?.isAuthentic);
-    const live: ControllerDeps = { ...deps, store, ...(isAuthentic ? { isAuthentic } : {}) };
+    // The plan approval the caller already verified wins; else the one the log holds, read through the same ledger.
+    const planApprovals = deps.planApprovals ?? ledger?.planApprovals;
+    const live: ControllerDeps = { ...deps, store, ...(isAuthentic ? { isAuthentic } : {}), ...(planApprovals ? { planApprovals } : {}) };
     const writers: Writers = { confirm: (key, data) => { store.confirm(key, data); }, markUnknown: (key, data) => { store.markUnknown(key, data); } };
     const analysis = await analyze(live, opts, writers, true);
     for (const step of analysis.steps) await step.apply?.();

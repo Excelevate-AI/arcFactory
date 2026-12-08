@@ -91,3 +91,43 @@ test('only a planner result may carry a route', () => {
     assert.ok(errs.some((e) => e.includes('route: only a planner result may carry one')), role);
   }
 });
+
+// N7: `reviewEvidence` is an optional, additive checker-only field (ADR-002: compatible extension, schemaVersion stays 1).
+test('a checker result may carry reviewEvidence; a result without it is still valid (compatible extension, schemaVersion 1)', () => {
+  const checker = inv({ role: 'checker', stage: 'review' });
+  const entry = { path: 'test/a.test.ts', disposition: 'finding', excerpt: ['it.skip("x")'], note: 'skips the test' };
+  const withEvidence = validateBridgeResult(resultFor(checker, { reviewEvidence: [entry, { path: 'ci.yml', disposition: 'no_issue', excerpt: ['a', 'b'] }] }));
+  assert.equal(withEvidence.ok, true);
+  assert.equal(withEvidence.ok && withEvidence.value.schemaVersion, 1);
+  assert.equal(withEvidence.ok && withEvidence.value.reviewEvidence?.[0]?.path, 'test/a.test.ts');
+  assert.equal(validateBridgeResult(resultFor(checker)).ok, true);
+});
+
+test('reviewEvidence is shape-checked: disposition, a non-empty path, an excerpt of strings, no unknown keys, bounded size', () => {
+  const checker = inv({ role: 'checker', stage: 'review' });
+  const ok = { path: 'p', disposition: 'no_issue', excerpt: ['x'] };
+  const bad: Array<[string, unknown, string]> = [
+    ['disposition', { ...ok, disposition: 'looks fine' }, 'reviewEvidence[0].disposition'],
+    ['path', { ...ok, path: '' }, 'reviewEvidence[0].path'],
+    ['excerpt type', { ...ok, excerpt: 'x' }, 'reviewEvidence[0].excerpt'],
+    ['excerpt element', { ...ok, excerpt: [1] }, 'reviewEvidence[0].excerpt'],
+    ['empty excerpt', { ...ok, excerpt: [] }, 'reviewEvidence[0].excerpt'],
+    ['unknown key', { ...ok, verdict: 'pass' }, 'reviewEvidence[0].verdict: unknown field'],
+    ['not an object', 'text', 'reviewEvidence[0]'],
+    ['too many lines', { ...ok, excerpt: Array.from({ length: 201 }, () => 'x') }, 'reviewEvidence[0].excerpt'],
+    ['line too long', { ...ok, excerpt: ['x'.repeat(4001)] }, 'reviewEvidence[0].excerpt'],
+  ];
+  for (const [name, entry, expected] of bad) {
+    assert.ok(errorsOf(resultFor(checker, { reviewEvidence: [entry] })).some((e) => e.includes(expected)), name);
+  }
+  assert.ok(errorsOf(resultFor(checker, { reviewEvidence: 'none' })).some((e) => e.includes('reviewEvidence: must be an array')));
+  assert.ok(errorsOf(resultFor(checker, { reviewEvidence: Array.from({ length: 1001 }, () => ok) })).some((e) => e.includes('reviewEvidence')));
+});
+
+test('only a checker result may carry reviewEvidence', () => {
+  const entry = { path: 'p', disposition: 'no_issue', excerpt: ['x'] };
+  for (const role of ['maker', 'planner', 'explorer'] as const) {
+    const r = inv({ role, stage: role === 'maker' ? 'build' : 'discover' });
+    assert.ok(errorsOf(resultFor(r, { reviewEvidence: [entry] })).some((e) => e.includes('reviewEvidence')), role);
+  }
+});

@@ -8,7 +8,7 @@ import { failureText, reportFailure } from '../errors.ts';
 import type { Io } from '../io.ts';
 import { describeOutcome, exitFor } from '../outcome.ts';
 import { loadProject, openStore } from '../project.ts';
-import { signatureCheck, verifiedApprovals } from '../approvals.ts';
+import { refusedForUnsignedPlan, signatureCheck, verifiedApprovals } from '../approvals.ts';
 import { resolveRunner } from '../runner.ts';
 import type { Mode } from '../../domain/types.ts';
 import { MAP_FILE } from './plan.ts';
@@ -79,6 +79,9 @@ export async function run(args: string[], io: Io): Promise<number> {
     const events = store.read();
     const mode: Mode = events.ok && events.value.find((e) => e.type === 'run.started' && e.runId === report.runId)?.data['mode'] === 'autonomous' ? 'autonomous' : 'guided';
     deps.mode = mode;
+    // Before asking for a "yes": the plan must be approved by a signed record for this exact map (N12), not by the block in map.json.
+    const early = verifiedApprovals(ctx, events.ok ? events.value : [], store);
+    if (refusedForUnsignedPlan(io, mapResult.value, early, 'resume')) return 1;
     const confirmed = await confirmAction(io, [
       `Resume run ${report.runId} on ${mapResult.value.projectId} in ${mode} mode.`,
       `Role runner: ${resolved.describe}`,
@@ -95,6 +98,7 @@ export async function run(args: string[], io: Io): Promise<number> {
     const fresh = store.read();
     const ledger = verifiedApprovals(ctx, fresh.ok ? fresh.value : events.ok ? events.value : [], store);
     deps.isAuthentic = ledger.isAuthentic;
+    deps.planApprovals = ledger.planApprovals;
     const outcome = await recovery.resumeRun(deps, { ...opts, approvals: ledger.approvals, isAuthentic: ledger.isAuthentic, signatureCheck: signatureCheck(ctx) });
     io.stdout.write(describeReport(outcome));
     if (outcome.outcome) {

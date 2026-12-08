@@ -27,6 +27,8 @@ export interface RunState {
   findings: CheckerFinding[];
   assumptions: string[];
   guard: RunOutcome['guard'];
+  /** Paths a checker must evidence for a flagged candidate (N7): the guard paths plus any path whose own diff weakens a test. */
+  reviewPaths: string[];
   packet: RunOutcome['packet'] | undefined;
   fiveLineReport: string[];
   cancellation: RunOutcome['cancellation'] | undefined;
@@ -42,7 +44,7 @@ export function newState(deps: ControllerDeps, input: SliceRunInput, store: RunS
   return {
     deps, input, store, runId, slice: undefined, label: 'not_started', stopReason: undefined, reasons: [], waiting: [],
     attempts: 0, error: undefined, readiness: undefined, candidate: null, receipts: [], checkerResult: null, findings: [],
-    assumptions: [], guard: { flagged: false, paths: [], weakened: [] }, packet: undefined, fiveLineReport: [], cancellation: undefined,
+    assumptions: [], guard: { flagged: false, paths: [], weakened: [] }, reviewPaths: [], packet: undefined, fiveLineReport: [], cancellation: undefined,
     frozen: undefined, workspace: undefined, mapDigest: null, makerContextIds: [], scopeViolations: [], startedAt: deps.clock.now(),
   };
 }

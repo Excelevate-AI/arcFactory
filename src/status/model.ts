@@ -1,6 +1,7 @@
 import { digestOf } from '../domain/digest.ts';
 import type { CheckDefinition, Iso, RunEvent, Slice, SliceLabel } from '../domain/types.ts';
 import { sanitize } from '../packet/index.ts';
+import { planApprovalState } from '../plan/index.ts';
 import { openWaiting, readApprovalLedger } from '../policy/index.ts';
 import type { StatusInput, StatusModel } from './types.ts';
 
@@ -50,15 +51,21 @@ export function projectStatus(input: StatusInput): StatusModel {
   const warnings: string[] = [];
 
   // ---- 1. outcome and plan
+  // The plan is approved only by a signed record for this exact revision and content (N12); the block in map.json is display only.
+  const ledger = readApprovalLedger(events, input.signatureCheck);
   const approval = map?.approval ?? null;
-  const approved = map !== null && approval !== null && approval.planRevision === map.revision;
+  const plan = map === null ? null : planApprovalState(map, ledger.planApprovals);
+  const approved = plan !== null && plan.approved;
+  if (map !== null && approval !== null && plan !== null && !plan.approved) {
+    warnings.push(`${MAP_FILE} carries an approval block that no signed record backs, so the plan is not approved: ${plan.reason}`);
+  }
   const outcome: StatusModel['outcome'] = {
     text: map ? clean(map.outcome) : null,
     planRevision: map?.revision ?? null,
     approval: {
       state: map === null ? 'missing' : approved ? 'approved' : 'proposal',
-      approver: approved ? approval!.approver : null,
-      approvedRevision: approval?.planRevision ?? null,
+      approver: plan !== null && plan.approved ? plan.record.approver : null,
+      approvedRevision: plan !== null && plan.approved ? plan.record.revision : approval?.planRevision ?? null,
     },
     source: MAP_FILE,
     unavailable: map !== null && input.sourceTimes?.[MAP_FILE]?.available === false,
@@ -124,7 +131,7 @@ export function projectStatus(input: StatusInput): StatusModel {
   })();
 
   // ---- 5. waiting decisions
-  const ledger = readApprovalLedger(events, input.signatureCheck);
+  for (const f of ledger.forgedPlans) warnings.push(`event ${f.seq} plan.approved ignored: bad_signature (not signed by this machine for the current format; it approves nothing)`);
   for (const f of ledger.forged) warnings.push(`event ${f.seq} approval.granted ignored: bad_signature (not signed by this machine; it settles nothing and is not an approval)`);
   const waiting: StatusModel['waiting'] = [];
   for (const e of openWaiting(events, ledger)) {
@@ -226,7 +233,10 @@ export function projectStatus(input: StatusInput): StatusModel {
   else if (outcome.unavailable) nextAction = { owner: 'owner', action: `Restore ${MAP_FILE} (it is the source of the outcome and plan), then run "arcfactory status" again.`, source: MAP_FILE };
   else if (waiting[0]) nextAction = { owner: waiting[0].owner, action: `Answer "${waiting[0].text}"`, source: waiting[0].source };
   else if (map.size === 'product' && !approved) {
-    nextAction = { owner: ownerOf, action: `Review and approve plan revision ${map.revision} in ${MAP_FILE}; no maker runs until it is approved.`, source: MAP_FILE };
+    nextAction = {
+      owner: ownerOf, source: MAP_FILE,
+      action: `Review plan revision ${map.revision} and approve it with "arcfactory plan approve --as <Name>" (${plan !== null && !plan.approved ? plan.reason : 'not approved'}); no maker runs until a signed approval exists.`,
+    };
   } else if (!currentSlice) {
     nextAction = next
       ? { owner: map.slices.find((s) => s.id === next!.id)!.owner, action: `Start slice ${next.id} with "${COMMANDS.start(next.id)}".`, source: MAP_FILE }

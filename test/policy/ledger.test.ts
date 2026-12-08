@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalSignedPayload, openWaiting, readApprovalLedger } from '../../src/policy/index.ts';
+import { approvalSignedPayload, openWaiting, planApprovalPayload, readApprovalLedger } from '../../src/policy/index.ts';
+import type { PlanApprovalRecord } from '../../src/policy/index.ts';
 import type { Approval, RunEvent } from '../../src/domain/types.ts';
 
 const HEAD = 'a'.repeat(40);
@@ -90,4 +91,55 @@ test('N11: the signature covers the whole event payload, so a signed approval ca
   assert.equal(ledger.approvals.length, 0);
   assert.equal(ledger.forged.length, 3);
   assert.equal(ledger.settles(moved), false);
+});
+
+// --- N12: the signed plan.approved record is read through the same ledger
+
+const planRecord = (over: Partial<PlanApprovalRecord> = {}): PlanApprovalRecord => ({ projectId: 'p1', revision: 1, approver: 'richard', approvalId: 'plan-1', at: 't0', mapDigest: 'd'.repeat(64), ...over });
+// A stand-in for the key holder: a MAC is "valid" only when it is exactly `ok:` plus the canonical payload it covers.
+const planMac = (r: PlanApprovalRecord): string => `ok:${JSON.stringify(planApprovalPayload(r))}`;
+const planCheck = (_a: Approval, mac: unknown, signed?: unknown) => signed !== undefined && mac === `ok:${JSON.stringify(signed)}`;
+const planEvent = (r: PlanApprovalRecord, mac: unknown = planMac(r)) => ev('plan.approved', { ...r, approvalMac: mac }, { runId: `plan-r${r.revision}` });
+
+test('N12: a plan.approved record whose MAC covers every field, mapDigest included, is returned; edits to any field make it absent', () => {
+  seq = 0;
+  const good = planRecord();
+  const events = [
+    planEvent(good),
+    planEvent(planRecord({ approvalId: 'unsigned' }), null),
+    planEvent(planRecord({ approvalId: 'swapped-digest' }), planMac(planRecord({ approvalId: 'swapped-digest', mapDigest: 'e'.repeat(64) }))),
+    planEvent(planRecord({ approvalId: 'other-revision', revision: 2 }), planMac(planRecord({ approvalId: 'other-revision', revision: 1 }))),
+    planEvent(planRecord({ approvalId: 'other-approver', approver: 'mallory' }), planMac(planRecord({ approvalId: 'other-approver' }))),
+  ];
+  const ledger = readApprovalLedger(events, planCheck);
+  assert.deepEqual(ledger.planApprovals, [good]);
+  assert.deepEqual(ledger.forgedPlans.map((f) => [f.seq, f.claims]), [[2, 'unsigned'], [3, 'swapped-digest'], [4, 'other-revision'], [5, 'other-approver']]);
+});
+
+test('N12: an old-format plan.approved record (no mapDigest) is never believed, signed or not', () => {
+  seq = 0;
+  const legacy = ev('plan.approved', { revision: 1, approver: 'richard', approvalId: 'old', at: 't0', approvalMac: 'ok:anything' });
+  const ledger = readApprovalLedger([legacy], () => true);
+  assert.deepEqual(ledger.planApprovals, []);
+  assert.equal(ledger.forgedPlans.length, 1);
+});
+
+test('N12: a record with every field but the content digest is never believed either, whatever the check says', () => {
+  seq = 0;
+  const { mapDigest: _digest, ...noDigest } = planRecord();
+  const ledger = readApprovalLedger([ev('plan.approved', { ...noDigest, approvalMac: 'ok:anything' })], () => true);
+  assert.deepEqual(ledger.planApprovals, []);
+});
+
+test('N12: without a signature check complete plan records are returned as written (library callers that trust their events); incomplete ones never are', () => {
+  seq = 0;
+  const ledger = readApprovalLedger([planEvent(planRecord(), null), ev('plan.approved', { revision: 1 })]);
+  assert.equal(ledger.planApprovals.length, 1);
+});
+
+test('N12: plan records never leak into approvals or settle waiting items', () => {
+  seq = 0;
+  const ledger = readApprovalLedger([planEvent(planRecord())], planCheck);
+  assert.deepEqual(ledger.approvals, []);
+  assert.deepEqual(ledger.forged, []);
 });

@@ -3,6 +3,7 @@ import type { Workspace } from '../workspace/index.ts';
 import type { PristineView } from './pristine.ts';
 import type { Candidate, CheckerResult } from '../domain/types.ts';
 import { guardReviewDigest } from '../checks/index.ts';
+import { briefGuardReview, checkGuardReview } from './review.ts';
 import { callRole } from './invoke.ts';
 import { throwIfAborted } from './cancel.ts';
 import { boundary, emit, stop } from './state.ts';
@@ -26,6 +27,8 @@ export async function checkerAttempt(st: RunState, attempt: number, ws: Workspac
   const viewDir = await view.ensure();
   if (viewDir === null) return { ok: false };
   const fingerprint = await repoFingerprint(st.deps.repoRoot);
+  // N7: for a flagged candidate the brief carries the real diffs and one synthetic canary hunk (brief file only; never the repository or the candidate).
+  const review = st.guard.flagged ? await briefGuardReview(st, ws, candidate, attempt) : undefined;
   const called = await callRole(st, {
     role: 'checker', stage: 'review', attempt, inputRevision: candidate.head, allowedTools: CHECKER_TOOLS,
     allowedPaths: frozen.slice.allowedPaths, policy: { allowRepoLog: false, allowPush: false, allowPr: false },
@@ -33,8 +36,9 @@ export async function checkerAttempt(st: RunState, attempt: number, ws: Workspac
       goal: frozen.brief.goal, definitionOfDone: frozen.brief.definitionOfDone, acceptance: frozen.acceptance,
       candidate: { base: candidate.base, head: candidate.head, changedPaths: candidate.changedPaths },
       workspaceDir: viewDir, readOnly: true,
-      // D7: a flagged candidate is reviewed only when the checker says what it saw. Echo `reviewDigest` as an artifact of kind `guard-review`.
-      ...(st.guard.flagged ? { guardFlags: { paths: st.guard.paths, weakened: st.guard.weakened, reviewDigest: expectedGuardDigest(st), acknowledge: "return an artifact {kind: 'guard-review', digest: <reviewDigest>} once you have reviewed every listed path and weakened-test finding" } } : {}),
+      // D7/N7: a flagged candidate counts as reviewed only when the checker acknowledges the flags AND quotes the changed lines of every
+      // flagged path AND reports the canary. The digest alone is an acknowledgement, not evidence of review.
+      ...(review ? { guardFlags: review.guardFlags } : {}),
     },
     watch: [st.deps.repoRoot, viewDir],
   });
@@ -65,10 +69,12 @@ export async function checkerAttempt(st: RunState, attempt: number, ws: Workspac
   const findings = result.findings ?? [];
   const blocking = findings.some((f) => f.severity === 'blocker' || f.severity === 'major');
   const verdict: CheckerResult['verdict'] = result.status === 'blocked' ? 'blocked' : result.status === 'fail' || blocking ? 'fail' : 'pass';
-  const acknowledged = st.guard.flagged && result.artifacts.some((a) => a.kind === 'guard-review' && a.digest === expectedGuardDigest(st));
+  // The diffs are recomputed here from the exact candidate (verifyCandidate above), never taken from the brief the checker was shown.
+  const guardReview = review ? await checkGuardReview(st, ws, candidate, review.nonce, result) : undefined;
   const checkerResult: CheckerResult = {
     candidateHead: candidate.head, contextId: result.contextId, verdict, findings,
-    ...(acknowledged ? { guardReviewDigest: expectedGuardDigest(st) } : {}),
+    ...(guardReview?.acknowledged ? { guardReviewDigest: expectedGuardDigest(st) } : {}),
+    ...(guardReview ? { guardReview } : {}),
     ...(result.blockedReason ? { blockedReason: result.blockedReason } : {}),
   };
   st.checkerResult = checkerResult;

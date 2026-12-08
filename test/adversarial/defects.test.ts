@@ -14,7 +14,7 @@ import { execRunner } from '../../src/bridge/index.ts';
 import { redact } from '../../src/packet/index.ts';
 import { projectStateDir } from '../../src/store/index.ts';
 import { baseMap, basePolicy, baseSlice, checkerPasses, GOOD_FILES, makeProject, makerWrites, roles, briefOf, resultFor } from '../controller/harness.ts';
-import { alive, cliProject, customMaker, DONE, gateMap, git, mapObject, recipeJson, makeHarness, tmp, rm, UNIT_SCRIPT, T0, writeIn } from './support.ts';
+import { alive, approvePlan, cliProject, customMaker, DONE, gateMap, git, mapObject, recipeJson, makeHarness, tmp, rm, UNIT_SCRIPT, T0, writeIn } from './support.ts';
 
 const gitMaybe = (cwd: string, ...args: string[]): string | null => { try { return git(cwd, ...args); } catch { return null; } };
 
@@ -87,7 +87,7 @@ function gateProject(): ReturnType<typeof cliProject> {
   return cliProject(maker, {
     export: false,
     map: {
-      size: 'product', trustBoundaries: ['not_applicable: synthetic'], approval: { approvalId: 'p1', approver: 'richard', planRevision: 1, at: T0 },
+      size: 'product', trustBoundaries: ['not_applicable: synthetic'],
       slices: [{ id: 'S1', title: 'Feature file', goal: 'Create the feature marker file', dependsOn: [], acceptanceIds: ['AC-1'], allowedPaths: ['src/feature/', 'src/auth/'], allowedData: [], checkIds: ['unit'], owner: 'richard' }],
     },
   });
@@ -97,6 +97,7 @@ test('DEFECT: an open security_review gate can never be closed through the CLI: 
   async () => {
     const h = gateProject();
     try {
+      await approvePlan(h);
       const first = await h.run('run', 'S1', '--yes-risk');
       const id = /waiting (\S+): Approve gate:security_review/.exec(first.out)?.[1];
       assert.ok(id, `expected a gate approval to be waiting:\n${first.out}`);

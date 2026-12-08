@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { projectStatus, renderStatus } from '../../src/status/index.ts';
-import { BASE, HEAD_A, NOW, log, map, policy, returningOwner } from './fixtures.ts';
+import { BASE, HEAD_A, NOW, approving, log, map, policy, returningOwner } from './fixtures.ts';
 
 test('an unapproved or outdated plan shows PROPOSAL, never approved', () => {
   const none = projectStatus({ map: { ...map, approval: null }, policy, events: [], now: NOW });
@@ -32,7 +32,7 @@ test('the next ready slice is the first dependency-ready slice in plan order, ex
 });
 
 test('with nothing done only the dependency-free slice is ready', () => {
-  const m = projectStatus({ map, policy, events: [], now: NOW });
+  const m = projectStatus({ map, policy, events: approving([], map), now: NOW });
   assert.equal(m.slices.current, null);
   assert.deepEqual(m.slices.next, { id: 'S1', title: 'Identity boundary', blockedBy: null });
 });
@@ -40,12 +40,14 @@ test('with nothing done only the dependency-free slice is ready', () => {
 test('a ready next slice of an unapproved Product plan is marked as unable to start', () => {
   const m = projectStatus({ map: { ...map, approval: null }, policy, events: [], now: NOW });
   assert.deepEqual(m.slices.next, { id: 'S1', title: 'Identity boundary', blockedBy: 'plan not approved' });
+  const handWritten = projectStatus({ map, policy, events: [], now: NOW });
+  assert.deepEqual(handWritten.slices.next, { id: 'S1', title: 'Identity boundary', blockedBy: 'plan not approved' }, 'N12: the approval block in the file does not unblock it');
   assert.match(renderStatus(m), /Next ready: S1 Identity boundary \(cannot start: plan not approved\)/);
 });
 
 test('dependency order beats declaration order', () => {
   const reordered = { ...map, slices: [map.slices[1]!, map.slices[0]!, map.slices[2]!, map.slices[3]!] };
-  const m = projectStatus({ map: reordered, policy, events: [], now: NOW });
+  const m = projectStatus({ map: reordered, policy, events: approving([], reordered), now: NOW });
   assert.equal(m.slices.next?.id, 'S1');
 });
 

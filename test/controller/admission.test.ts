@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runSlice } from '../../src/controller/index.ts';
 import { openRunStore } from '../../src/store/index.ts';
+import { approvalRecordFor } from '../../src/plan/index.ts';
 import { baseMap, basePolicy, baseSlice, checkerPasses, makeProject, roles, makerWrites, GOOD_FILES } from './harness.ts';
 
 test('an unapproved Product plan never launches the maker, and the run is still recorded and released', async () => {
@@ -151,4 +152,49 @@ test('an exception inside the run still emits run.finished and releases the lock
     assert.equal(finished?.data['error'], 'Error: owner inbox is down');
     assert.equal(p.store.inspectWriterLock().state, 'free');
   } finally { p.cleanup(); }
+});
+
+// --- N12: the plan gate reads the signed record, never the block in map.json
+
+const PRODUCT = { size: 'product' as const, trustBoundaries: ['not_applicable: synthetic'] };
+const BLOCK = { approvalId: 'plan-1', approver: 'richard', planRevision: 1, at: '2026-12-06T10:00:00.000Z' };
+
+async function runProduct(map: ReturnType<typeof baseMap>, planApprovals?: ReturnType<typeof approvalRecordFor>[]) {
+  const r = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });
+  const p = makeProject({ map, runner: r.runner });
+  try {
+    const out = await runSlice(p.deps({ planApprovals: planApprovals ?? [] }), { sliceId: 'S1', runId: 'run-1' });
+    return { out, makerCalls: r.calls.maker.length };
+  } finally { p.cleanup(); }
+}
+
+test('N12: a hand-written approval block with no signed record never launches the maker, and the reason names the repair', async () => {
+  const { out, makerCalls } = await runProduct(baseMap({ ...PRODUCT, approval: BLOCK }));
+  assert.equal(out.stopReason, 'plan_not_approved');
+  assert.equal(makerCalls, 0);
+  const text = out.reasons.join(' | ');
+  assert.match(text, /product plan revision 1 is not approved/);
+  assert.match(text, /approval block/);
+  assert.match(text, /arcfactory plan approve/);
+});
+
+test('N12: a signed record for the exact revision and content admits the maker', async () => {
+  const map = baseMap({ ...PRODUCT, approval: BLOCK });
+  const { out, makerCalls } = await runProduct(map, [approvalRecordFor(map, BLOCK)]);
+  assert.notEqual(out.stopReason, 'plan_not_approved');
+  assert.equal(makerCalls, 1);
+});
+
+test('N12: a record for another revision, another content digest or another project admits nothing', async () => {
+  const map = baseMap({ ...PRODUCT, approval: BLOCK });
+  const rec = approvalRecordFor(map, BLOCK);
+  for (const [name, records] of [
+    ['another revision', [{ ...rec, revision: 2 }]],
+    ['another content digest', [{ ...rec, mapDigest: 'f'.repeat(64) }]],
+    ['another project', [{ ...rec, projectId: 'elsewhere' }]],
+  ] as const) {
+    const { out, makerCalls } = await runProduct(map, [...records]);
+    assert.equal(out.stopReason, 'plan_not_approved', name);
+    assert.equal(makerCalls, 0, name);
+  }
 });

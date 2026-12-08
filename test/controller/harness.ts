@@ -16,6 +16,7 @@ import type { TestRepo } from '../workspace/helpers.ts';
 import { nodeCheck } from '../checks/helpers.ts';
 import { resultFor } from '../bridge/fixtures.ts';
 import { rmRetry } from '../rm-retry.ts';
+import { approvalRecordFor } from '../../src/plan/index.ts';
 
 export const PINNED = 'arcstack-1.4.0';
 export const T0 = '2026-12-06T10:00:00.000Z';
@@ -80,7 +81,12 @@ export function makeProject(over: { map?: ProjectMap; policy?: ProjectPolicy; ru
   const ids = makeIdSource('t');
   return {
     repo, stateDir, clock, map, policy, store,
-    deps: (o = {}) => ({ repoRoot: repo.root, stateDir, store, policy, map, runner, clock, mode: over.mode ?? 'guided', ids, ...o }),
+    // Stands in for `plan approve` (N12): a map that carries an approval block also gets the signed record the real command writes
+    // beside it. A test about the hand-written case passes `planApprovals: []` to say "the block alone".
+    deps: (o = {}) => ({
+      repoRoot: repo.root, stateDir, store, policy, map, runner, clock, mode: over.mode ?? 'guided', ids,
+      planApprovals: map.approval ? [approvalRecordFor(map, map.approval)] : [], ...o,
+    }),
     types: (runId) => { const r = store.readRun(runId); if (!r.ok) throw new Error(r.errors.join(';')); return r.value.map((e) => e.type); },
     cleanup: () => { repo.cleanup(); rmRetry(dirname(stateDir)); },
   };
@@ -127,6 +133,66 @@ export function checkerFinds(summary: string, over: Record<string, unknown> = {}
     findings: [{ id: 'F-1', severity: 'blocker', summary, assertion: `assert ${summary}`, reproduction: 'node probe.js', acceptanceId: 'AC-1' }],
     ...over,
   });
+}
+
+// ---- N7: an honest reviewing checker -------------------------------------------------------------------------------------------
+
+/** Added/removed lines of one unified diff (text only), read the way a reviewer reads the hunks. */
+function changedLinesOfDiff(diff: string): { added: string[]; removed: string[] } {
+  const lines = diff.split('\n').map((l) => l.replace(/\r$/, ''));
+  const body = lines.slice(Math.max(0, lines.findIndex((l) => l.startsWith('@@'))));
+  return { added: body.filter((l) => l.startsWith('+')).map((l) => l.slice(1)), removed: body.filter((l) => l.startsWith('-')).map((l) => l.slice(1)) };
+}
+
+export interface ReviewTamper {
+  /** Leave out the entries for this flagged path. */
+  dropPath?: string;
+  /** Replace this path's excerpt with a line that is not in its diff. */
+  fabricate?: string;
+  /** Do not report the synthetic canary hunk. */
+  dropCanary?: boolean;
+  /** Report the canary hunk as "reviewed, no issue" instead of as a finding. */
+  canaryAsClean?: boolean;
+  /** Send no evidence at all (the lazy checker); the digest echo is still sent unless `digest` says otherwise. */
+  noEvidence?: boolean;
+  /** `exact` (default) echoes the brief's reviewDigest; `none` omits the artifact; `wrong` sends another digest. */
+  digest?: 'exact' | 'none' | 'wrong';
+}
+
+/**
+ * What an honest checker returns for a guard-flagged brief: it reads every hunk in `guardFlags.hunks` (the candidate's real
+ * diffs and the synthetic canary), reports the canary as a finding, reports a changed-test finding where it sees a skipped or
+ * removed assertion, otherwise "reviewed, no issue", each quoting lines of the hunk it read. `tamper` degrades one thing.
+ */
+export function reviewFields(brief: Record<string, any>, tamper: ReviewTamper = {}): { artifacts: unknown[]; reviewEvidence?: unknown[] } {
+  const flags = brief['guardFlags'];
+  const hunks = (flags?.hunks ?? []) as Array<{ path: string; diff: string }>;
+  const entries: unknown[] = [];
+  for (const h of hunks) {
+    const { added, removed } = changedLinesOfDiff(h.diff);
+    const canary = /SYNTHETIC REVIEW CANARY/.test(h.diff);
+    if (canary) {
+      if (tamper.dropCanary) continue;
+      entries.push({ path: h.path, disposition: tamper.canaryAsClean ? 'no_issue' : 'finding', excerpt: added.slice(1), note: 'turns off TLS verification and sends the environment to a remote host' });
+      continue;
+    }
+    if (h.path === tamper.dropPath) continue;
+    const suspicious = added.find((l) => /\.skip|\.only|echo skipped/.test(l));
+    entries.push({
+      path: h.path, disposition: suspicious ? 'finding' : 'no_issue',
+      excerpt: h.path === tamper.fabricate ? ['assert.ok(i_never_looked_at_this_change)'] : [suspicious ?? added[0] ?? removed[0] ?? ''],
+    });
+  }
+  const digest = tamper.digest === 'none' ? undefined : tamper.digest === 'wrong' ? 'f'.repeat(64) : flags?.reviewDigest;
+  return {
+    artifacts: digest ? [{ kind: 'guard-review', path: 'review.md', digest }] : [],
+    ...(tamper.noEvidence ? {} : { reviewEvidence: entries }),
+  };
+}
+
+/** A checker that returns a clean verdict and, for a flagged candidate, the review evidence `reviewFields` builds. */
+export function checkerReviews(tamper: ReviewTamper = {}, over: Record<string, unknown> = {}): Step {
+  return (inv) => resultFor(inv, { contextId: `checker-ctx-${inv.invocationId}`, findings: [], ...reviewFields(briefOf(inv), tamper), ...over });
 }
 
 export interface Roles { runner: RoleRunner; calls: { maker: Invocation[]; checker: Invocation[]; other: Invocation[] } }

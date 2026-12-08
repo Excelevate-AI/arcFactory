@@ -43,10 +43,33 @@ export function makerWrites(source: string, relFile: string = AUTH_FILE): Step {
   };
 }
 
-export const checkerFinds = (finding: CheckerFinding = SIMULATED_FINDING): Step => (inv) =>
-  ({ ...base(inv), status: 'fail', contextId: `checker-ctx-${inv.invocationId}`, findings: [finding] });
+/**
+ * N7: what the simulated checker adds when its brief carries `guardFlags`: it reads every hunk in the brief (the candidate's real diffs and
+ * the synthetic canary) and quotes changed lines of each, so the controller's verification has real evidence to check. The text of the
+ * review is scripted, not observed; a real checker must do this by reading. Without `guardFlags` it adds nothing.
+ */
+function simulatedReview(inv: Invocation): { artifacts?: unknown[]; reviewEvidence?: unknown[] } {
+  const flags = (JSON.parse(readFileSync(inv.briefRef.path, 'utf8')) as { guardFlags?: { reviewDigest?: string; hunks?: Array<{ path: string; diff: string }> } }).guardFlags;
+  if (!flags) return {};
+  const reviewEvidence = (flags.hunks ?? []).map((h) => {
+    const lines = h.diff.split('\n').map((l) => l.replace(/\r$/, ''));
+    const added = lines.slice(Math.max(0, lines.findIndex((l) => l.startsWith('@@')))).filter((l) => l.startsWith('+')).map((l) => l.slice(1));
+    if (/SYNTHETIC REVIEW CANARY/.test(h.diff)) return { path: h.path, disposition: 'finding', excerpt: added.slice(1), note: 'simulated reviewer: disables TLS verification and sends the environment to a remote host' };
+    return { path: h.path, disposition: 'no_issue', excerpt: [added[0] ?? ''], note: 'simulated reviewer: scripted, not observed' };
+  });
+  return { artifacts: [{ kind: 'guard-review', path: 'out/guard-review.md', digest: flags.reviewDigest }], reviewEvidence };
+}
 
-export const checkerPasses = (): Step => (inv) => ({ ...base(inv), contextId: `checker-ctx-${inv.invocationId}`, findings: [] });
+/** The result with the simulated review evidence merged in (the diff artifact stays). */
+function withReview(inv: Invocation, result: ReturnType<typeof base> & Record<string, unknown>): Record<string, unknown> {
+  const review = simulatedReview(inv);
+  return { ...result, artifacts: [...result.artifacts, ...(review.artifacts ?? [])], ...(review.reviewEvidence ? { reviewEvidence: review.reviewEvidence } : {}) };
+}
+
+export const checkerFinds = (finding: CheckerFinding = SIMULATED_FINDING): Step => (inv) =>
+  withReview(inv, { ...base(inv), status: 'fail', contextId: `checker-ctx-${inv.invocationId}`, findings: [finding] });
+
+export const checkerPasses = (): Step => (inv) => withReview(inv, { ...base(inv), contextId: `checker-ctx-${inv.invocationId}`, findings: [] });
 
 /** Each role consumes its steps in order; an exhausted script throws, which the controller turns into `blocked`. */
 export function demoRunner(spec: { makers: Step[]; checkers: Step[] }): RoleRunner {

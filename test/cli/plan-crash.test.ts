@@ -14,7 +14,8 @@ const MAP_DIR = ['docs', 'arcfactory'];
 
 function project(h: Harness): void {
   h.write('.arcfactory/project.json', recipeJson());
-  h.write('docs/arcfactory/map.json', mapJson());
+  // A Product plan, so that approval is what gates a maker (N12).
+  h.write('docs/arcfactory/map.json', mapJson({ size: 'product', trustBoundaries: ['not_applicable: synthetic'] }));
 }
 
 function killAt(h: Harness, crashAt: string): void {
@@ -57,6 +58,13 @@ for (const point of POINTS) {
       if (point.approvedAfterKill) assert.deepEqual([after.approval?.approver, after.approval?.planRevision], ['richard', 1]);
       else assert.equal(after.approval, null);
       assert.equal(planApprovals(h).records.length, 0, 'no signed record yet');
+      // N12: whatever map.json says, a kill before the signed record leaves the plan NOT approved, and no maker can launch on it.
+      const status = JSON.parse((await h.run('status', '--json')).out) as { outcome: { approval: { state: string } } };
+      assert.equal(status.outcome.approval.state, 'proposal', 'map.json may name an approver; without the signed record the plan is not approved');
+      const early = await h.run('run', 'S1', '--yes-risk');
+      assert.notEqual(early.code, 0);
+      assert.equal(h.calls.runnerRun, 0, 'no maker ran on a half-approved plan');
+      if (point.approvedAfterKill) assert.match(early.err, /^error: plan revision 1 is not approved: /);
 
       const again = await h.run('plan', 'approve', '--as', 'richard', '--yes');
       assert.equal(again.code, 0, again.err + again.out);
@@ -72,6 +80,8 @@ for (const point of POINTS) {
       assert.ok(verifier.ok);
       assert.ok(typeof records[0]!.data['approvalMac'] === 'string' && (records[0]!.data['approvalMac'] as string).length > 0);
       assert.equal(readApprovalLedger(events).forged.length, 0);
+      const approvedStatus = JSON.parse((await h.run('status', '--json')).out) as { outcome: { approval: { state: string; approver: string } } };
+      assert.deepEqual([approvedStatus.outcome.approval.state, approvedStatus.outcome.approval.approver], ['approved', 'richard']);
 
       // A third run is refused as already approved, and records nothing more.
       const third = await h.run('plan', 'approve', '--as', 'richard', '--yes');

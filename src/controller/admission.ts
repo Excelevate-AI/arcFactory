@@ -1,4 +1,4 @@
-import { canLaunchMaker, buildBrief, isApproved } from '../plan/index.ts';
+import { canLaunchMaker, buildBrief, planApprovalState } from '../plan/index.ts';
 import { validateMap } from '../plan/index.ts';
 import { classifyRisk, requireDecision } from '../policy/index.ts';
 import type { RiskResult } from '../policy/index.ts';
@@ -62,12 +62,14 @@ const refuse = (stopReason: StopReason, reasons: string[], decisions: Array<{ ac
 /** AF-005/006/009/011/012: every reason a slice may not start, decided before any workspace or maker exists. */
 export function admit(deps: ControllerDeps, sliceId: string, doneSliceIds: readonly string[]): Admission {
   const { map, policy } = deps;
-  if (map.size === 'product' && !isApproved(map)) {
-    return refuse('plan_not_approved', [`product plan revision ${map.revision} is not approved; drafting and research only`]);
+  const records = deps.planApprovals ?? [];
+  const plan = map.size === 'product' ? planApprovalState(map, records) : null;
+  if (plan && !plan.approved) {
+    return refuse('plan_not_approved', [`product plan revision ${map.revision} is not approved; drafting and research only`, `${plan.reason}; the owner approves it with "arcfactory plan approve --as <Name>"`]);
   }
   const valid = validateMap(map);
   if (!valid.ok) return refuse('scope_unresolved', valid.errors);
-  const launch = canLaunchMaker(map, sliceId, doneSliceIds);
+  const launch = canLaunchMaker(map, sliceId, doneSliceIds, records);
   if (!launch.allowed) return refuse('blocked', launch.reasons);
   const parts = scopeParts(deps, sliceId)!;
   const { slice } = parts;

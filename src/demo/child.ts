@@ -3,13 +3,15 @@
 // outputs are simulated (the bridge's labelled scriptedRunner); git, files, check processes and the run log are real.
 import { makeIdSource, runSlice } from '../controller/index.ts';
 import { readMap } from '../plan/index.ts';
+import type { PlanApprovalRecord } from '../policy/index.ts';
 import { loadPolicy } from '../project/index.ts';
 import { systemClock } from '../domain/types.ts';
 import { authSources, withExportDestination } from './fixture.ts';
 import { checkerFinds, checkerPasses, demoRunner, makerWrites } from './roles.ts';
 
 export const CHILD_ENV = 'ARCFACTORY_DEMO_CHILD';
-export interface ChildConfig { repoRoot: string; stateDir: string; runId: string; crashAt: string }
+/** `planApprovals`: the signed plan approval the parent verified through the ledger before it started this child (N12). */
+export interface ChildConfig { repoRoot: string; stateDir: string; runId: string; crashAt: string; planApprovals: PlanApprovalRecord[] }
 
 export async function runChild(cfg: ChildConfig): Promise<void> {
   const map = await readMap(cfg.repoRoot);
@@ -18,7 +20,7 @@ export async function runChild(cfg: ChildConfig): Promise<void> {
   const runner = demoRunner({ makers: [makerWrites(authSources.leakySearch), makerWrites(authSources.good)], checkers: [checkerFinds(), checkerPasses()] });
   await runSlice({
     repoRoot: cfg.repoRoot, stateDir: cfg.stateDir, policy: withExportDestination(policy.value, cfg.repoRoot), map: map.value, runner,
-    clock: systemClock, mode: 'autonomous', ids: makeIdSource('child'),
+    clock: systemClock, mode: 'autonomous', ids: makeIdSource('child'), planApprovals: cfg.planApprovals,
     hooks: { boundary: (name) => { if (name === cfg.crashAt) process.exit(137); } },
   }, { sliceId: 'S1', runId: cfg.runId });
 }

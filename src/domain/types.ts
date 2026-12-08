@@ -141,6 +141,31 @@ export interface CheckerFinding {
   acceptanceId?: string;
 }
 
+/**
+ * N7: one flagged path's review, as a checker reports it: a finding, or an explicit "reviewed, no issue", with lines quoted from the
+ * candidate's own diff for that path (with or without the leading `+`/`-`). The controller verifies every line (checks/review.ts).
+ */
+export interface ReviewEntry {
+  path: string;
+  disposition: 'finding' | 'no_issue';
+  excerpt: string[];
+  note?: string;
+}
+
+/** What the controller established about a flagged candidate's review (N7). Advisory evidence that the checker read the change, not a boundary. */
+export interface GuardReviewOutcome {
+  /** The guard-review digest was echoed exactly: an acknowledgement only, not evidence of review. */
+  acknowledged: boolean;
+  /** Every flagged path carries entries whose excerpts are real changed lines of that path's diff. */
+  evidenceVerified: boolean;
+  /** The synthetic canary (briefed to the checker only) was reported as a finding. */
+  canaryReported: boolean;
+  /** Flagged paths the controller required evidence for. */
+  paths: string[];
+  /** Precise reasons the review is not accepted; empty when it is. Never contains checker-supplied text or the canary's path. */
+  problems: string[];
+}
+
 /** Fresh-context checker output (AF-018). */
 export interface CheckerResult {
   candidateHead: Sha;
@@ -150,6 +175,8 @@ export interface CheckerResult {
   blockedReason?: string;
   /** The guard-review digest the checker echoed back (D7). Present only when the candidate was guard-flagged and the checker acknowledged exactly those flags. */
   guardReviewDigest?: string;
+  /** N7: the controller's verification of the checker's review evidence. Present only when the candidate was guard-flagged. */
+  guardReview?: GuardReviewOutcome;
 }
 
 /** AF-026: an approval is bound to one action, target, scope and exact candidate, and expires. */

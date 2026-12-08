@@ -20,6 +20,25 @@ export function approvalSignedPayload(data: Record<string, unknown>): unknown {
   return { format: 'arcfactory.approval.event/2', data: rest };
 }
 
+/**
+ * A signed human approval of one exact plan (N12): which project, which revision, and the digest of the map content that was
+ * approved. `plan approve` signs `planApprovalPayload(record)` and records `{ ...record, approvalMac }` as a `plan.approved` event.
+ */
+export interface PlanApprovalRecord {
+  projectId: string;
+  revision: number;
+  approver: string;
+  approvalId: string;
+  at: string;
+  /** `plan.mapContentDigest` of the map as approved (everything but its `approval` block). */
+  mapDigest: string;
+}
+
+/** What a plan approval's MAC covers: every field of the record, under a format tag. A record without `mapDigest` cannot verify. */
+export function planApprovalPayload(r: PlanApprovalRecord): unknown {
+  return { format: 'arcfactory.plan.approval/2', projectId: r.projectId, revision: r.revision, approver: r.approver, approvalId: r.approvalId, at: r.at, mapDigest: r.mapDigest };
+}
+
 export interface ForgedApproval {
   seq: number;
   runId: string;
@@ -34,6 +53,10 @@ export interface ApprovalLedger {
   approvals: Approval[];
   /** `approval.granted` events that carry, or point to, an approval that is unsigned, mis-signed or not well formed. They count as absent. */
   forged: ForgedApproval[];
+  /** Plan approvals (`plan.approved` events) whose signature verifies, or all complete ones when no check was given. */
+  planApprovals: PlanApprovalRecord[];
+  /** `plan.approved` events that are unsigned, mis-signed or in the old format without a map digest. They count as absent. */
+  forgedPlans: Array<{ seq: number; claims: string }>;
   /** Whether this `approval.granted` event may settle a waiting item. */
   settles(e: RunEvent): boolean;
   /**
@@ -44,6 +67,17 @@ export interface ApprovalLedger {
 }
 
 const isStr = (v: unknown): v is string => typeof v === 'string' && v !== '';
+
+function planRecordOf(d: Record<string, unknown>): PlanApprovalRecord | null {
+  const { projectId, revision, approver, approvalId, at, mapDigest } = d;
+  if (!isStr(projectId) || !Number.isInteger(revision) || !isStr(approver) || !isStr(approvalId) || !isStr(at) || !isStr(mapDigest)) return null;
+  return { projectId, revision: revision as number, approver, approvalId, at, mapDigest };
+}
+
+/** The check function is typed over `Approval`; a plan approval is shown to it in that shape (it verifies the MAC over the payload, not this). */
+function planAsApproval(r: PlanApprovalRecord, runId: string): Approval {
+  return { id: r.approvalId, approver: r.approver, action: 'approve_plan', target: r.projectId, scope: `plan:r${r.revision}`, runId, grantedAt: r.at, expiresAt: r.at };
+}
 
 function wellFormed(a: Partial<Approval> | undefined): a is Approval {
   return !!a && isStr(a.id) && isStr(a.approver) && isStr(a.action) && isStr(a.target) && isStr(a.scope) && isStr(a.runId) && isStr(a.grantedAt) && isStr(a.expiresAt);
@@ -82,8 +116,20 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
     if (check && isStr(ref) && !authenticIds.has(ref)) note(e, ref);
   }
   const believed = new Set(approvals.map((a) => canonicalJson(a)));
+  const planApprovals: PlanApprovalRecord[] = [];
+  const forgedPlans: Array<{ seq: number; claims: string }> = [];
+  for (const e of events) {
+    if (e.type !== 'plan.approved') continue;
+    const d = e.data;
+    const record = planRecordOf(d);
+    const claims = String(d['approvalId'] ?? 'unknown');
+    // The record must be complete (an old-format one has no digest) and, when a check is supplied, its MAC must cover all of it.
+    if (record === null) { if (check) forgedPlans.push({ seq: e.seq, claims }); continue; }
+    if (check && !check(planAsApproval(record, e.runId), d['approvalMac'], planApprovalPayload(record))) { forgedPlans.push({ seq: e.seq, claims }); continue; }
+    planApprovals.push(record);
+  }
   return {
-    approvals, forged,
+    approvals, forged, planApprovals, forgedPlans,
     isAuthentic: (a) => believed.has(canonicalJson(a)),
     settles(e) {
       if (!check) return true;

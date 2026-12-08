@@ -5,7 +5,6 @@ import type { ProjectMap } from '../domain/types.ts';
 import { fail, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { validateMap } from './validate.ts';
-import { isApproved } from './approve.ts';
 
 const mapDir = (repoRoot: string) => join(repoRoot, 'docs', 'arcfactory');
 const jsonPath = (repoRoot: string) => join(mapDir(repoRoot), 'map.json');
@@ -114,8 +113,9 @@ export async function writeMap(repoRoot: string, map: ProjectMap, opts: WriteMap
 const cell = (s: string): string => s.replace(/\r?\n/g, ' ').replaceAll('|', '\\|');
 const list = (xs: readonly string[]): string => (xs.length === 0 ? 'none' : xs.join(', '));
 
+/** A projection of the file: it shows the `approval` block as written. Whether the plan is approved is decided from the signed record (`planApprovalState`), never from this. */
 function statusLine(map: ProjectMap): string {
-  if (isApproved(map) && map.approval) {
+  if (map.approval && map.approval.planRevision === map.revision) {
     const a = map.approval;
     return `**Status: approved revision ${a.planRevision}** by ${a.approver} at ${a.at} (${a.approvalId})`;
   }

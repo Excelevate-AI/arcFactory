@@ -50,3 +50,15 @@ test('role-specific fields: a maker must report candidateHead, only a planner ma
   assert.ok('findings' in checker.properties && !('route' in checker.properties));
   assert.deepEqual(maker.properties['role'], { const: 'maker' });
 });
+
+test('reviewEvidence (N7) is offered to a checker only, as an optional property whose shape matches the validator', () => {
+  const checker = bridgeResultJsonSchema('checker') as unknown as Schema & { properties: Record<string, any> };
+  for (const role of ['maker', 'planner', 'explorer'] as const) assert.ok(!('reviewEvidence' in (bridgeResultJsonSchema(role) as unknown as Schema).properties), role);
+  const ev = checker.properties['reviewEvidence'];
+  assert.equal(ev.type, 'array');
+  assert.ok(!checker.required.includes('reviewEvidence'), 'optional: a checker of an unflagged slice returns none');
+  assert.deepEqual(ev.items.properties['disposition'].enum, ['finding', 'no_issue']);
+  assert.deepEqual(ev.items.required, ['path', 'disposition', 'excerpt']);
+  assert.equal(ev.items.additionalProperties, false);
+  assert.equal(ev.items.properties['excerpt'].minItems, 1);
+});

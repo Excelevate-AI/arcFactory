@@ -8,6 +8,7 @@ import { readMap } from '../plan/index.ts';
 import { loadPolicy } from '../project/index.ts';
 import { openRunStore } from '../store/index.ts';
 import type { DemoRepoOptions } from './fixture.ts';
+import { approveDemoPlan, demoKeysDir } from './approval.ts';
 import { authSources, createDemoRepo } from './fixture.ts';
 import type { Step } from './roles.ts';
 import { checkerPasses, demoRunner, makerWrites } from './roles.ts';
@@ -34,8 +35,9 @@ async function sideRun(dir: string, name: string, clock: Clock, runner: RoleRunn
   const opened = openRunStore(stateDir, clock);
   if (!opened.ok) throw new Error(opened.errors.join('; '));
   const store = opened.value;
+  const planApprovals = approveDemoPlan(map.value, stateDir, demoKeysDir(join(dir, name)), clock);
   const deps: ControllerDeps = {
-    repoRoot: repo.root, stateDir, store, policy: policy.value, map: map.value, runner, clock, mode: 'autonomous', ids: makeIdSource(name),
+    repoRoot: repo.root, stateDir, store, policy: policy.value, map: map.value, runner, clock, mode: 'autonomous', ids: makeIdSource(name), planApprovals,
   };
   const outcome = await runSlice(deps, { sliceId: 'S1', runId: `${name}-run-1` });
   const read = store.read();
@@ -83,13 +85,15 @@ export async function gatePath(dir: string, clock: Clock): Promise<DemoResult['g
   const opened = openRunStore(stateDir, clock);
   if (!opened.ok) throw new Error(opened.errors.join('; '));
   const store = opened.value;
-  const signer = openApprovalSigner({ stateDir, keysDir: join(root, 'keys') });
+  const keysDir = demoKeysDir(root);
+  const signer = openApprovalSigner({ stateDir, keysDir });
   if (!signer.ok) throw new Error(signer.errors.join('; '));
   const calls = { maker: 0, checker: 0 };
   const counted = (role: 'maker' | 'checker', step: Step): Step => (inv) => { calls[role] += 1; return step(inv); };
   const runner = demoRunner({ makers: [counted('maker', makerWrites(SESSION_SOURCE, SESSION_FILE))], checkers: [counted('checker', checkerPasses())] });
+  const planApprovals = approveDemoPlan(map.value, stateDir, keysDir, clock);
   const deps: ControllerDeps = {
-    repoRoot: repo.root, stateDir, store, policy: policy.value, map: map.value, runner, clock, mode: 'guided', ids: makeIdSource('gate'),
+    repoRoot: repo.root, stateDir, store, policy: policy.value, map: map.value, runner, clock, mode: 'guided', ids: makeIdSource('gate'), planApprovals,
   };
   const RUN = 'gate-path-run-1';
   const readEvents = (): RunEvent[] => { const e = store.read(); if (!e.ok) throw new Error(e.errors.join('; ')); return e.value; };

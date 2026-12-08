@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildReleaseSheet, renderReleaseSheet } from '../../src/release/index.ts';
 import { BASE, HEAD_A, HEAD_B, map, NOW, policy, readyLog } from './fixtures.ts';
+import { approving } from '../status/fixtures.ts';
 
 const sheetFor = (events: Parameters<typeof buildReleaseSheet>[0]['events'], over: Partial<Parameters<typeof buildReleaseSheet>[0]> = {}) =>
   buildReleaseSheet({ map, policy, events, now: NOW, ...over });
@@ -29,7 +30,7 @@ test('AF-035: an acceptance observed only by a check that is not required is lis
     ...map, slices: [slice1, ...map.slices.slice(1)],
     acceptance: [...map.acceptance, { id: 'AC-2', text: 'The slow end-to-end flow works', checkIds: ['e2e'] }, { id: 'AC-3', text: 'Docs are updated', checkIds: [] }],
   };
-  const sheet = sheetFor(readyLog().events, { map: gapMap });
+  const sheet = sheetFor(approving(readyLog().events, gapMap), { map: gapMap });
   assert.equal(sheet.presentable, true);
   assert.equal(sheet.gaps.length, 2, sheet.gaps.join('|'));
   assert.match(sheet.gaps[0]!, /^acceptance AC-2: check e2e is not a required check, so nothing observed it/);
@@ -121,8 +122,12 @@ test('AF-035: a Product plan whose current revision is not approved is NOT PRESE
   const sheet = sheetFor(readyLog().events, { map: unapproved });
   assert.equal(sheet.presentable, false);
   assert.ok(sheet.reasons.some((r) => /plan revision 3 is not approved/.test(r)), sheet.reasons.join('|'));
-  const none = sheetFor(readyLog().events, { map: { ...map, approval: null } });
+  const none = sheetFor(approving(readyLog().events, null), { map: { ...map, approval: null } });
   assert.ok(none.reasons.some((r) => /plan revision 2 is not approved/.test(r)), none.reasons.join('|'));
+  // N12: a block in the file with no signed record for it is no approval.
+  const handWritten = sheetFor(approving(readyLog().events, null));
+  assert.equal(handWritten.presentable, false);
+  assert.ok(handWritten.reasons.some((r) => /plan revision 2 is not approved/.test(r)), handWritten.reasons.join('|'));
 });
 
 test('AF-035: untrusted text (authority name, check ids, a gap) goes through the shared sanitizer: no raw control character, no secret', () => {

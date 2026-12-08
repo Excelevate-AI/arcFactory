@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runSlice } from '../../src/controller/index.ts';
+import { REASONS } from '../../src/readiness/index.ts';
 import { briefOf, checkerPasses, git, GOOD_FILES, makeProject, makerWrites, resultFor, roles, writeIn } from './harness.ts';
 
 test('after green checks a fresh read-only checker reviews the exact candidate and the slice becomes ready for owner review', async () => {
@@ -95,7 +96,7 @@ test('failing checks skip the checker and are never ready; a flagged guard stays
     assert.equal(r.calls.checker.length, 0);
     assert.equal(out.checkerResult, null);
     assert.equal(out.guard.flagged, true);
-    assert.match(out.readiness.reasons.join('\n'), /Tests, CI or fixtures changed and the change has not been independently reviewed/);
+    assert.ok(out.readiness.reasons.includes(REASONS.GUARD_UNREVIEWED), out.readiness.reasons.join('\n'));
     assert.match(out.readiness.reasons.join('\n'), /Required check "unit" is fail/);
     assert.equal(out.label, 'in_progress');
   } finally { p.cleanup(); }

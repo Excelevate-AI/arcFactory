@@ -93,14 +93,20 @@ test('DEFECT: edits to pytest.ini, tox.ini, setup.cfg, pyproject.toml, .coverage
     assert.deepEqual(missed, []);
   });
 
-test('DEFECT: a checker echoes the guard-review digest it was handed and reports nothing, and a candidate that skips a test becomes ready',
-  todo('the acknowledgement is the digest the controller put in the brief, so any checker that reads the brief can echo it without reviewing'), async () => {
+// N7 (reframed): the digest is only an acknowledgement and any checker that reads the brief can echo it, so it is no longer treated as review.
+// A flagged candidate is ready only when the checker also quotes real changed lines of every flagged path and reports the canary hunk that
+// is in its brief alone. The checker remains advisory: a same-user maker can read the brief and the nonce (only isolation closes that), and the
+// human `security_review` gate and the owner's own review stay the control. See test/controller/guard-review.test.ts and test/checks/review.test.ts.
+test('HOLDS (N7, reframed): a checker that echoes the guard-review digest it was handed and reports nothing no longer makes a candidate that skips a test ready',
+  async () => {
     const checker = (inv: Parameters<typeof briefOf>[0]) => resultFor(inv, { contextId: 'rubber-stamp', findings: [], artifacts: [{ kind: 'guard-review', path: 'r.md', digest: briefOf(inv)['guardFlags'].reviewDigest }] });
     const r = roles({ maker: customMaker((c) => { DONE(c); writeIn(c.dir, 'test/feature/a.test.ts', "it.skip('feature works', () => {});\n"); }), checker });
     const p = makeProject({ runner: r.runner, policy: basePolicy({ maxAttempts: 1 }) });
     try {
       const out = await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-1' });
-      assert.notEqual(out.label, 'ready_for_owner_review', 'a skipped test is ready on the strength of an echoed hash; the checker said nothing about it');
+      assert.notEqual(out.label, 'ready_for_owner_review', 'a skipped test must not be ready on the strength of an echoed hash');
+      assert.match(out.readiness.reasons.join('\n'), /test\/feature\/a\.test\.ts: no review evidence/);
+      assert.match(out.readiness.reasons.join('\n'), /checker did not review the brief/);
     } finally { p.cleanup(); }
   });
 
@@ -210,12 +216,16 @@ test('DEFECT: a signed approval copied onto another waiting item (decision) sett
     } finally { h.cleanup(); }
   });
 
-test('DEFECT: a hand-written `approval` block in map.json launches a Product maker; no signed plan approval is required anywhere',
-  todo('isApproved reads map.approval from the file; the signed plan.approved record `plan approve` writes is never consulted'), async () => {
+// N12, closed: the plan gate reads the signed `plan.approved` record for this exact revision and content (plan.planApprovalState); the
+// `approval` block in map.json is display only. More cases (tampered, other revision or digest, other project's key, resume) are in test/cli/plan-gate.test.ts.
+test('HOLDS: a hand-written `approval` block in map.json does not launch a Product maker; only the signed plan.approved record does',
+  async () => {
     const h = cliProject(customMaker(DONE), { map: { size: 'product', trustBoundaries: ['not_applicable: synthetic'], approval: { approvalId: 'typed-by-hand', approver: 'richard', planRevision: 1, at: T0 } } });
     try {
       const ran = await h.run('run', 'S1', '--yes-risk');
       assert.equal(h.calls.runnerRun, 0, `the maker ran on a plan nobody approved through arcfactory: ${ran.out.split('\n').slice(0, 3).join(' | ')}`);
+      assert.match(ran.err, /^error: plan revision 1 is not approved: /);
+      assert.match(ran.err, /arcfactory plan approve/);
     } finally { h.cleanup(); }
   });
 

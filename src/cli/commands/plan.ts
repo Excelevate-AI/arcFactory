@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { approveMap, isApproved, promoteSpike, readMap, renderMapMarkdown, reviseMap, validateMap, writeMap } from '../../plan/index.ts';
+import { approvalRecordFor, approveMap, planApprovalState, promoteSpike, readMap, renderMapMarkdown, reviseMap, validateMap, writeMap } from '../../plan/index.ts';
+import { planApprovalPayload } from '../../policy/index.ts';
 import { sanitize } from '../../packet/index.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import { approverProblem } from '../approver.ts';
-import { signerFor } from '../approvals.ts';
+import { planApproveRepair, signerFor, verifiedApprovals } from '../approvals.ts';
 import { confirmAction } from '../confirm.ts';
 import { reportFailure } from '../errors.ts';
 import { newId } from '../ids.ts';
@@ -21,7 +22,8 @@ export const usage = [
   '       arcfactory plan revise <file>',
   '       arcfactory plan promote-spike <spikeId> --evidence <path>... --map <file>',
   '',
-  `The map lives at ${MAP_FILE}. approve records a named human's approval of the exact revision; it needs a typed "yes" on a terminal or --yes.`,
+  `The map lives at ${MAP_FILE}. approve records a named human's approval of the exact revision and content as a signed record in the private run log; it needs a typed "yes" on a terminal or --yes.`,
+  `A maker launches only on that signed record: the "approval" block inside ${MAP_FILE} is display only and approves nothing.`,
   'Any change to outcome, acceptance, slices or gates creates a new revision and voids the earlier approval.',
   'promote-spike reads a NEW feature or product map (with acceptance checks, a "base: <rev>" constraint and slice paths that do not reuse the spike evidence),',
   'writes it unapproved at a higher revision and keeps the spike evidence untouched; a spike is never accepted as code, so the new map needs its own approval.',
@@ -77,6 +79,11 @@ async function show(args: string[], io: Io): Promise<number> {
   const map = await loadMap(io, ctx.repoRoot);
   if (!map) return 1;
   io.stdout.write(renderMapMarkdown(map));
+  // The Status line above shows the file's own `approval` block. Say plainly when no signed record backs it (N12).
+  const events = readEvents(io, ctx, 'plan');
+  if (!events) return 1;
+  const state = planApprovalState(map, verifiedApprovals(ctx, events, null).planApprovals);
+  if (map.approval !== null && !state.approved) io.stdout.write(`\nNOT APPROVED: ${state.reason}. ${planApproveRepair(map)}\n`);
   return 0;
 }
 
@@ -94,20 +101,21 @@ async function approve(args: string[], io: Io): Promise<number> {
 
   const problem = approverProblem(who, now);
   if (problem) return refuse(problem, 'Run the command again with your own name in --as.');
-  // An approval that a crash left half done: map.json already carries this person's approval of this exact revision, but the
-  // signed record is missing (and map.md may be too). Completing it records the approval in force; it never makes a second one.
+  // The approval is the signed record, not the block in map.json (N12). A crash can leave the block without its record
+  // (map.json is written first, the signed record last): the plan is then NOT approved, and re-running as the same approver
+  // completes it with the same approval id and time, once. A record that exists for this exact content makes this a repeat.
   const events = readEvents(io, ctx, 'plan');
   if (!events) return 1;
-  const inForce = map.approval !== null && isApproved(map) && map.approval.approver === who ? map.approval : null;
-  const recorded = inForce !== null && events.some((e) => e.type === 'plan.approved' && e.data['revision'] === map.revision && e.data['approvalId'] === inForce.approvalId);
-  const completing = inForce !== null && !recorded;
-  const grant = completing ? { approver: who, at: inForce.at, approvalId: inForce.approvalId } : { approver: who, at: now, approvalId: newId(io, 'plan-approval') };
-  const trial = completing ? { ok: true as const, value: map } : approveMap(map, grant);
+  const records = verifiedApprovals(ctx, events, null).planApprovals;
+  const block = map.approval !== null && map.approval.planRevision === map.revision && map.approval.approver === who ? map.approval : null;
+  const completing = block !== null && !planApprovalState(map, records).approved && !records.some((r) => r.approvalId === block.approvalId);
+  const grant = completing ? { approver: who, at: block.at, approvalId: block.approvalId } : { approver: who, at: now, approvalId: newId(io, 'plan-approval') };
+  const trial = completing ? { ok: true as const, value: map } : approveMap(map, grant, records);
   if (!trial.ok) return refuse(trial.errors.join('; '), 'Fix the problem above (an owner named on a slice must approve; a changed map needs "arcfactory plan validate").');
 
   const owners = [...new Set(map.slices.map((s) => s.owner))];
   const confirmed = await confirmAction(io, [
-    completing ? `Complete the interrupted approval of plan revision ${map.revision} of ${map.projectId} by ${who} (already in ${MAP_FILE}; the signed record is what is missing).` : `Approve plan revision ${map.revision} of ${map.projectId} as ${who}.`,
+    completing ? `Sign the approval of plan revision ${map.revision} of ${map.projectId} by ${who} that ${MAP_FILE} already names (an interrupted approval, or an older arcFactory's; the signed record is what is missing).` : `Approve plan revision ${map.revision} of ${map.projectId} as ${who}.`,
     `Owners named on this map: ${owners.join(', ')}.`,
     `Outcome: ${map.outcome}`,
     `Slices: ${map.slices.map((s) => s.id).join(', ')}. A later change creates a new revision and voids this approval.`,
@@ -123,14 +131,10 @@ async function approve(args: string[], io: Io): Promise<number> {
   if (!written.ok) return reportFailure(io, { error: `approval not written: ${written.errors.join('; ')}`, stage: 'plan', workChanged: 'unknown', next: `Check ${MAP_FILE}, then run "arcfactory plan show".` });
   io.crashAt?.('plan.approved:before-record');
   const store = openStore(io, ctx, 'plan');
-  store?.append({
-    type: 'plan.approved', runId: `plan-r${map.revision}`,
-    data: {
-      revision: map.revision, approver: who, approvalId: grant.approvalId, at: grant.at,
-      // Signed like every other human approval. Evidence only: map.json (in the repo) is what gates a Product plan today.
-      approvalMac: signer.sign({ kind: 'plan.approval', projectId: map.projectId, revision: map.revision, approver: who, approvalId: grant.approvalId, at: grant.at }),
-    },
-  });
+  const record = approvalRecordFor(trial.value, grant);
+  // Signed like every other human approval, over the whole record including the digest of the map content approved. This
+  // record, not the block in map.json, is what lets a maker launch (`plan.planApprovalState`).
+  store?.append({ type: 'plan.approved', runId: `plan-r${map.revision}`, data: { ...record, approvalMac: signer.sign(planApprovalPayload(record)) } });
   io.stdout.write(`${completing ? 'completed' : 'approved'}: revision ${map.revision} by ${who} at ${grant.at}\n`);
   for (const w of warnings) io.stderr.write(`warning: ${sanitize(w)}\n`);
   return 0;

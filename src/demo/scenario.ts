@@ -21,6 +21,7 @@ import { CHILD_ENV } from './child.ts';
 import type { ChildConfig } from './child.ts';
 import { evaluateAssertions } from './assertions.ts';
 import { authSources, createDemoRepo, DEMO_OWNER, FIXTURE_SECRET, PROOF_DIR, withExportDestination } from './fixture.ts';
+import { approveDemoPlan, demoKeysDir } from './approval.ts';
 import { gatePath, malformedRoleResult, realCheckCatches, states, testRunnerFault } from './variants.ts';
 import { verifyPacketFromRepoOnly } from './teammate.ts';
 import type { TeammateReadback } from './teammate.ts';
@@ -70,19 +71,26 @@ async function scenario(opts: DemoOptions): Promise<DemoResult> {
   say.line(HARNESS, 'OBSERVED by the real controller: git SHAs, worktrees, check processes and receipts, readiness, policy decisions, recovery, status, packet.');
 
   say.section('1. Orientation');
-  const statusBefore = projectStatus({ map: map.value, policy: policy.value, events: [], now: clock.now().toISOString() });
+  // The plan gate needs a SIGNED approval record (N12), not the approval block in map.json: the harness signs one as the fictional owner.
+  const stateDir = join(dir, 'state');
+  const planApprovals = approveDemoPlan(map.value, stateDir, demoKeysDir(dir), clock);
+  say.line(HARNESS, `plan approval: the harness signs the approval of plan revision ${map.value.revision} as the fictional approver ${DEMO_OWNER} (SIMULATED) and the run reads it back through the signed ledger; the approval block in map.json alone would admit nothing`);
+  const planEvents = openRunStore(stateDir, clock);
+  if (!planEvents.ok) throw new Error(planEvents.errors.join('; '));
+  const logged = planEvents.value.read();
+  if (!logged.ok) throw new Error(logged.errors.join('; '));
+  const statusBefore = projectStatus({ map: map.value, policy: policy.value, events: logged.value, now: clock.now().toISOString() });
   const statusText = renderStatus(statusBefore);
   say.block(OBSERVED, 'status before the run (from the approved map and an empty run log):', statusText);
 
   say.section('2 and 3. Visible judgment, interrupted and resumed');
-  const stateDir = join(dir, 'state');
   say.line(HARNESS, 'the demo repo is fictional and generated in a temp dir; the maker and checker below are scripted (simulated), everything else is the real controller');
   say.line(HARNESS, 'mode autonomous: the gated export is skipped and queued as a decision for the owner (section 4)');
 
   // The child runs the real controller and is killed hard right after its first observed check receipt.
   const crashAt = 'check.receipt:CHK-identity';
   const child = spawnSync(process.execPath, [CHILD_PATH], {
-    env: { ...process.env, NODE_NO_WARNINGS: '1', [CHILD_ENV]: JSON.stringify({ repoRoot: repo.root, stateDir, runId: RUN_ID, crashAt } satisfies ChildConfig) },
+    env: { ...process.env, NODE_NO_WARNINGS: '1', [CHILD_ENV]: JSON.stringify({ repoRoot: repo.root, stateDir, runId: RUN_ID, crashAt, planApprovals } satisfies ChildConfig) },
     encoding: 'utf8', windowsHide: true,
   });
   if (child.status !== 137) throw new Error(`the demo child did not die at ${crashAt}: status ${String(child.status)}\n${child.stdout}\n${child.stderr}`);
@@ -111,7 +119,7 @@ async function scenario(opts: DemoOptions): Promise<DemoResult> {
   const runner = demoRunner({ makers: [makerWrites(authSources.good)], checkers: [checkerFinds(), checkerPasses()] });
   const deps: ControllerDeps = {
     repoRoot: repo.root, stateDir, store, policy: withExportDestination(policy.value, repo.root), map: map.value, runner, clock,
-    mode: 'autonomous', ids: makeIdSource('resume'),
+    mode: 'autonomous', ids: makeIdSource('resume'), planApprovals,
   };
   const resumed = await resumeRun(deps);
   const outcome = resumed.outcome;

@@ -6,6 +6,7 @@ import type { Workspace } from '../workspace/index.ts';
 import type { PristineView } from './pristine.ts';
 import { raceAbort, throwIfAborted } from './cancel.ts';
 import { remainingMs } from './invoke.ts';
+import { reviewPathsFor } from './review.ts';
 import { boundary, emit } from './state.ts';
 import type { RunState } from './state.ts';
 
@@ -78,4 +79,5 @@ export async function guardCandidate(st: RunState, ws: Workspace, candidate: Can
   const diff = await gitRun(ws.dir, ['diff', '--no-renames', candidate.base, candidate.head]);
   const weakened = diff.code === 0 ? detectWeakenedTests(diff.stdout) : [`diff could not be read: ${diff.stderr.trim()}`];
   st.guard = { flagged: flagged.flagged || weakened.length > 0, paths: flagged.paths, weakened };
+  st.reviewPaths = st.guard.flagged ? await reviewPathsFor(ws.dir, candidate, flagged.paths, weakened) : [];
 }

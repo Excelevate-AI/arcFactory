@@ -84,6 +84,12 @@ export function cliProject(maker: (inv: Invocation) => unknown, over: { recipe?:
   return h;
 }
 
+/** What the owner does before a Product plan may build (N12): `arcfactory plan approve`, which writes the signed record. A block typed into map.json is not an approval. */
+export async function approvePlan(h: Harness, who = 'richard'): Promise<void> {
+  const r = await h.run('plan', 'approve', '--as', who, '--yes');
+  if (r.code !== 0) throw new Error(`plan approve failed: ${r.err}${r.out}`);
+}
+
 import { baseMap, baseSlice } from '../controller/harness.ts';
 import { rmRetry } from '../rm-retry.ts';
 /** A Product map approved by `richard` whose slice touches src/auth/, which opens the security_review gate. */

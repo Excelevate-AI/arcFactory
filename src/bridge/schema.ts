@@ -1,4 +1,4 @@
-import type { Job, Size, Role, Stage, CheckerFinding } from '../domain/types.ts';
+import type { Job, Size, Role, Stage, CheckerFinding, ReviewEntry } from '../domain/types.ts';
 import type { Result } from '../domain/result.ts';
 import { COMMIT_ID_SOURCE, isCommitId } from '../domain/commit.ts';
 
@@ -36,6 +36,12 @@ export interface BridgeResult {
   candidateHead?: string;     // maker only
   contextId: string;
   findings?: CheckerFinding[]; // checker only
+  /**
+   * checker only, optional (N7). Per flagged path, a finding or a "reviewed, no issue" entry quoting exact lines of the candidate's diff,
+   * and the report of the synthetic review canary. The controller requires it only for a guard-flagged candidate and verifies every
+   * excerpt itself. Additive and optional, so `schemaVersion` stays 1 (ADR-002: extend compatibly): a result without it stays valid.
+   */
+  reviewEvidence?: ReviewEntry[];
   route?: { job: Job; size: Size }; // planner only (AF-004): arcStack's route and size for the goal
 }
 
@@ -45,6 +51,9 @@ export const ROLES = ['planner', 'explorer', 'maker', 'checker'];
 export const STAGES = ['discover', 'align', 'define', 'design', 'build', 'verify', 'review', 'ship', 'learn'];
 export const STATUSES = ['ok', 'fail', 'blocked'];
 export const SEVERITIES = ['blocker', 'major', 'minor'];
+export const DISPOSITIONS = ['finding', 'no_issue'];
+/** Bounds on a checker's review evidence: a result is a message, not a place to park a file. */
+export const REVIEW_LIMITS = { entries: 1000, excerptLines: 200, lineChars: 4000 } as const;
 
 type Obj = Record<string, unknown>;
 
@@ -154,9 +163,10 @@ export function validateInvocation(x: unknown): Result<Invocation> {
 
 const RESULT_KEYS = [
   'schemaVersion', 'invocationId', 'arcstackVersion', 'role', 'stage', 'inputRevision', 'status',
-  'blockedReason', 'artifacts', 'candidateHead', 'contextId', 'findings', 'route',
+  'blockedReason', 'artifacts', 'candidateHead', 'contextId', 'findings', 'route', 'reviewEvidence',
 ];
 const FINDING_KEYS = ['id', 'severity', 'summary', 'assertion', 'reproduction', 'acceptanceId'];
+const REVIEW_ENTRY_KEYS = ['path', 'disposition', 'excerpt', 'note'];
 
 export function validateBridgeResult(x: unknown): Result<BridgeResult> {
   const c = new Checker();
@@ -218,6 +228,29 @@ export function validateBridgeResult(x: unknown): Result<BridgeResult> {
     }
   }
 
+  const evidence = o['reviewEvidence'];
+  if (evidence !== undefined) {
+    if (role !== undefined && role !== 'checker') c.errors.push('reviewEvidence: only a checker result may carry it');
+    else if (!Array.isArray(evidence)) c.errors.push('reviewEvidence: must be an array');
+    else if (evidence.length > REVIEW_LIMITS.entries) c.errors.push(`reviewEvidence: at most ${REVIEW_LIMITS.entries} entries`);
+    else {
+      evidence.forEach((e, i) => {
+        const p = `reviewEvidence[${i}]`;
+        const eo = c.object(e, p, REVIEW_ENTRY_KEYS);
+        if (!eo) return;
+        c.str(eo, 'path', p);
+        c.oneOf(eo, 'disposition', p, DISPOSITIONS);
+        c.str(eo, 'note', p, false);
+        const ex = eo['excerpt'];
+        if (ex === undefined) c.errors.push(`${p}.excerpt: required`);
+        else if (!Array.isArray(ex) || ex.length === 0 || ex.some((l) => typeof l !== 'string')) c.errors.push(`${p}.excerpt: must be a non-empty array of strings`);
+        else if (ex.length > REVIEW_LIMITS.excerptLines || ex.some((l: string) => l.length > REVIEW_LIMITS.lineChars)) {
+          c.errors.push(`${p}.excerpt: at most ${REVIEW_LIMITS.excerptLines} lines of ${REVIEW_LIMITS.lineChars} characters`);
+        }
+      });
+    }
+  }
+
   if (c.errors.length > 0) return { ok: false, errors: c.errors };
   return { ok: true, value: o as unknown as BridgeResult };
 }
@@ -264,6 +297,16 @@ export function bridgeResultJsonSchema(role: Role): Record<string, unknown> {
         type: 'object', additionalProperties: false, required: ['id', 'severity', 'summary', 'assertion', 'reproduction'],
         properties: {
           id: str, severity: { enum: [...SEVERITIES] }, summary: str, assertion: str, reproduction: str, acceptanceId: str,
+        },
+      },
+    };
+    properties['reviewEvidence'] = {
+      type: 'array', maxItems: REVIEW_LIMITS.entries,
+      items: {
+        type: 'object', additionalProperties: false, required: ['path', 'disposition', 'excerpt'],
+        properties: {
+          path: str, disposition: { enum: [...DISPOSITIONS] }, note: str,
+          excerpt: { type: 'array', minItems: 1, maxItems: REVIEW_LIMITS.excerptLines, items: { type: 'string', maxLength: REVIEW_LIMITS.lineChars } },
         },
       },
     };

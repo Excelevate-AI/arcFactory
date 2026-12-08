@@ -1,4 +1,5 @@
 import { digestOf } from '../../src/domain/digest.ts';
+import { approvalRecordFor } from '../../src/plan/index.ts';
 import type { CheckDefinition, EventType, ProjectMap, ProjectPolicy, RunEvent } from '../../src/domain/types.ts';
 
 export const BASE = '1111111' + '0'.repeat(33);
@@ -36,11 +37,24 @@ export const map: ProjectMap = {
   approval: { approvalId: 'ap-1', approver: 'richard', planRevision: 2, at: '2026-12-01T09:00:00.000Z' },
 };
 
-/** Builds a gap-free event log. Every event is a literal record; timestamps advance a minute each. */
+/** Data of the `plan.approved` event `plan approve` writes for `m` (N12: the signed record, not the block in the file, approves). Unsigned here: status tests read events without a key. */
+export const planApprovedData = (m: ProjectMap = map): Record<string, unknown> => ({ ...approvalRecordFor(m, m.approval!) });
+
+/** The same events with the seeded signed plan approval (seq 0) replaced by one for `m`, or removed when `m` is null (no approval on file). */
+export function approving(events: readonly RunEvent[], m: ProjectMap | null): RunEvent[] {
+  const rest = events.filter((e) => !(e.seq === 0 && e.type === 'plan.approved'));
+  return m === null ? rest : [{ seq: 0, ts: new Date(Date.UTC(2026, 11, 6, 9, 59)).toISOString(), type: 'plan.approved', runId: `plan-r${m.revision}`, data: planApprovedData({ ...m, approval: m.approval ?? map.approval }) }, ...rest];
+}
+
+/**
+ * Builds a gap-free event log. Every event is a literal record; timestamps advance a minute each.
+ * It starts with the signed approval record of `map` at seq 0 (before every pushed event, so no seq or source text shifts): the plan
+ * gate reads the record, not the block in the map (N12), and these tests are about everything but that gate.
+ */
 export function log() {
-  const events: RunEvent[] = [];
+  const events: RunEvent[] = [{ seq: 0, ts: new Date(Date.UTC(2026, 11, 6, 9, 59)).toISOString(), type: 'plan.approved', runId: 'plan-r2', data: planApprovedData() }];
   const push = (type: EventType, data: Record<string, unknown> = {}, extra: Partial<RunEvent> = {}): RunEvent => {
-    const seq = events.length + 1;
+    const seq = events.length;
     const ts = new Date(Date.UTC(2026, 11, 6, 10, seq)).toISOString();
     const e: RunEvent = { seq, ts, type, runId: 'run-1', data, ...extra };
     events.push(e);

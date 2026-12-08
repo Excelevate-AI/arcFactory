@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { projectStatus } from '../../src/status/index.ts';
 import type { StatusInput } from '../../src/status/index.ts';
-import { BASE, HEAD_A, HEAD_B, NOW, lintCheck, log, map, policy, receiptData, unitCheck } from './fixtures.ts';
+import { BASE, HEAD_A, HEAD_B, NOW, approving, lintCheck, log, map, policy, receiptData, unitCheck } from './fixtures.ts';
 
 type L = ReturnType<typeof log>;
 const base = (): L => {
@@ -27,11 +27,14 @@ test('no slice admitted: the next dependency-ready slice is started by its owner
 });
 
 test('an unapproved Product plan: approve it first, nothing else is safe', () => {
-  assert.deepEqual(nextOf(log(), { map: { ...map, approval: null } }), {
+  assert.deepEqual(nextOf(log(), { map: { ...map, approval: null }, events: approving(log().events, null) }), {
     owner: 'richard',
-    action: 'Review and approve plan revision 2 in docs/arcfactory/map.json; no maker runs until it is approved.',
+    action: 'Review plan revision 2 and approve it with "arcfactory plan approve --as <Name>" (plan revision 2 has no signed approval); no maker runs until a signed approval exists.',
     source: 'docs/arcfactory/map.json',
   });
+  // N12: the block in the file alone is not an approval either, and the status says so.
+  const handWritten = nextOf(log(), { events: approving(log().events, null) });
+  assert.match(handWritten.action, /^Review plan revision 2 and approve it with "arcfactory plan approve --as <Name>" \(map\.json carries an approval block .* display only/);
 });
 
 test('a waiting decision outranks check work', () => {
@@ -109,7 +112,7 @@ test('when every slice is ready only the human release decision remains', () => 
   rec(l, unitCheck, 'pass', 10);
   rec(l, lintCheck, 'pass', 11);
   l.push('checker.result', { verdict: 'pass', candidateHead: HEAD_A, contextId: 'c' }, { sliceId: 'S2' });
-  const m = projectStatus({ map: one, policy, events: l.events, now: NOW, readiness: { state: 'ready_for_owner_review', reasons: [] } });
+  const m = projectStatus({ map: one, policy, events: approving(l.events, one), now: NOW, readiness: { state: 'ready_for_owner_review', reasons: [] } });
   assert.equal(m.next.owner, 'richard');
   assert.equal(m.next.action, 'Every slice is ready for owner review. Merge and deploy remain human actions; arcFactory never performs them.');
 });

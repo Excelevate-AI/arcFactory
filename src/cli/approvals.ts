@@ -1,4 +1,5 @@
-import type { Approval, RunEvent } from '../domain/types.ts';
+import type { Approval, ProjectMap, RunEvent } from '../domain/types.ts';
+import { planApprovalState } from '../plan/index.ts';
 import { approvalSignedPayload, readApprovalLedger } from '../policy/index.ts';
 import type { ApprovalLedger } from '../policy/index.ts';
 import { openApprovalSigner, openApprovalVerifier } from '../store/index.ts';
@@ -45,4 +46,26 @@ export function verifiedApprovals(ctx: ProjectCtx, events: readonly RunEvent[], 
 /** The event data of an `approval.granted` with its MAC over the whole payload (id, approvalId, action, target, candidateHead and the approval). */
 export function signedGrant(signer: ApprovalSigner, data: Record<string, unknown>): Record<string, unknown> {
   return { ...data, approvalMac: signer.sign(approvalSignedPayload(data)) };
+}
+
+/**
+ * N12. The repair for a map that is not approved by a signed record: the one command that writes it.
+ * Names the approver the file claims when it carries a block (the likely owner), else the first slice owner.
+ */
+export function planApproveRepair(map: ProjectMap): string {
+  const who = map.approval?.approver ?? map.slices[0]?.owner ?? '<Name>';
+  return `Review the map, then run "arcfactory plan approve --as \"${who}\"" as that owner; map.json's own approval block approves nothing.`;
+}
+
+/**
+ * Stops a launch (`run`, `resume`) on a Product map whose `approval` block is not backed by a signed record for exactly this
+ * revision and content: hand-written, copied, left from an older arcFactory, or voided by an edit. Prints the NFR-08 failure
+ * and returns true. A map without any block keeps the normal refusal from the controller (a blocked run, exit 2).
+ */
+export function refusedForUnsignedPlan(io: Io, map: ProjectMap, ledger: ApprovalLedger, stage: string): boolean {
+  if (map.size !== 'product' || map.approval === null) return false;
+  const state = planApprovalState(map, ledger.planApprovals);
+  if (state.approved) return false;
+  reportFailure(io, { error: `plan revision ${map.revision} is not approved: ${state.reason}`, stage, workChanged: 'no', next: planApproveRepair(map) });
+  return true;
 }

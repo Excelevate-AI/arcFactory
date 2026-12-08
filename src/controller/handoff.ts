@@ -8,6 +8,20 @@ import type { CheckReceipt } from '../domain/types.ts';
 import { boundary, emit, notReady } from './state.ts';
 import type { RunState } from './state.ts';
 
+/**
+ * N7: how a guard-flagged candidate's review is described. The digest is an acknowledgement; verified excerpts of the candidate's own
+ * diff plus the reported canary show the checker read the change; neither makes the change safe. The path of the canary is never named.
+ */
+function guardReviewLine(st: RunState, checker: RunState['checkerResult']): string {
+  const paths = st.reviewPaths.length > 0 ? st.reviewPaths : st.guard.paths;
+  const where = `Guard review of ${paths.length > 0 ? paths.join(', ') : 'the flagged change'}`;
+  const gr = checker?.guardReview;
+  const outcome = gr && gr.problems.length === 0
+    ? "checker's excerpts verified against the candidate's diff for every flagged path and its canary reported"
+    : `checker evidence NOT verified${gr ? ` (${gr.problems.length} problem${gr.problems.length === 1 ? '' : 's'}: see the reasons)` : ' (no checker result for this candidate)'}`;
+  return `${where}: ${outcome}. The guard-review digest is only an acknowledgement; excerpts plus the canary show the checker read the change. A checker is advisory, not a boundary: the owner's own review and the human security_review gate remain the control.`;
+}
+
 export const MAP_FILE = 'docs/arcfactory/map.json';
 
 /** Digest of the plan file as it stood at admission, so a later change is visible as STALE. */
@@ -46,6 +60,7 @@ export async function stagePacket(st: RunState): Promise<void> {
   }
   for (const c of frozen.checks.filter((c) => !c.required)) knownGaps.push(`check ${c.id} is optional and was not run`);
   for (const w of st.guard.weakened) knownGaps.push(`possible weakened test: ${w}`);
+  if (st.guard.flagged) knownGaps.push(guardReviewLine(st, checker));
   for (const w of st.waiting) knownGaps.push(`waiting for owner: ${w.summary}`);
 
   const reproduction = [

@@ -8,7 +8,7 @@ import { confirmAction } from '../confirm.ts';
 import { reportFailure } from '../errors.ts';
 import type { Io } from '../io.ts';
 import { loadProject, openStore } from '../project.ts';
-import { signatureCheck, verifiedApprovals } from '../approvals.ts';
+import { refusedForUnsignedPlan, signatureCheck, verifiedApprovals } from '../approvals.ts';
 import { openGateRun } from '../../recovery/runs.ts';
 import { resolveRunner } from '../runner.ts';
 import type { Mode } from '../../domain/types.ts';
@@ -57,6 +57,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   }
   const now = io.clock.now().toISOString();
   const ledger = verifiedApprovals(ctx, events.value, store);
+  if (refusedForUnsignedPlan(io, map, ledger, 'run')) return 1;
   const status = projectStatus({ map, policy: ctx.policy, events: events.value, now, signatureCheck: signatureCheck(ctx) });
 
   const required = ctx.policy.checks.filter((c) => c.required && map.slices.find((s) => s.id === sliceId)!.checkIds.includes(c.id));
@@ -77,7 +78,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   try {
     outcome = await runSlice({
       repoRoot: ctx.repoRoot, stateDir: ctx.stateDir, store, policy: ctx.policy, map, runner: runner.runner, clock: io.clock, mode,
-      isAuthentic: ledger.isAuthentic, ...(io.ids ? { ids: io.ids } : {}), ...(io.ci ? { ci: io.ci } : {}),
+      isAuthentic: ledger.isAuthentic, planApprovals: ledger.planApprovals, ...(io.ids ? { ids: io.ids } : {}), ...(io.ci ? { ci: io.ci } : {}),
     }, { sliceId, approvals: ledger.approvals, doneSliceIds: status.slices.doneIds });
   } catch (e) {
     return reportFailure(io, { error: `run failed: ${(e as Error).message}`, stage: 'run', workChanged: 'unknown', next: 'Run "arcfactory resume --inspect" to see what the run log and workspace hold before retrying.' });
