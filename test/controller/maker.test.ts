@@ -33,7 +33,7 @@ test('the maker works in an isolated worktree on the frozen base and yields one 
     assert.equal(out.attempts, 1);
 
     const types = p.types('run-1').filter((t) => !t.startsWith('lock.') && t !== 'assumption.recorded');
-    assert.deepEqual(types.slice(3, 8), ['effect.intended', 'effect.confirmed', 'role.invoked', 'role.result', 'candidate.captured']);
+    assert.deepEqual(types.slice(3, 9), ['effect.intended', 'effect.confirmed', 'pack.built', 'role.invoked', 'role.result', 'candidate.captured']);
     const effects = p.store.pendingEffects();
     assert.ok(effects.ok);
     assert.deepEqual(effects.value, []);

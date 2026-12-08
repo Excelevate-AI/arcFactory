@@ -155,6 +155,7 @@ function renderCard(s: FloorSlice, level: 3 | 4 = 4): string {
     `<p class="meta">${s.attempt.n === 0 ? 'Not attempted yet' : `Attempt <strong>${s.attempt.n} of ${s.attempt.max}</strong>`}${s.candidate.head ? ` &middot; candidate <code>${esc(s.candidate.head)}</code> ${citeText(s.candidate.cite)}` : ''}</p>`,
     s.covers ? `<ul class="chips" role="list" aria-label="Requirements covered by ${esc(s.id)}">${s.covers.map((id) => `<li><span class="chip tone-idle">${icon('dot')}<span>${esc(id)}</span></span></li>`).join('')}</ul>` : '',
     s.checks.length ? `<ul class="chips" role="list" aria-label="Check receipts for ${esc(s.id)}">${s.checks.map(renderChip).join('')}</ul>` : '',
+    s.context ? `<p class="meta">Context: ${s.context.packs.map((c) => `${esc(c.role)} ${c.bytes} of ${c.budget} bytes, ${c.omitted.length === 0 ? 'nothing omitted' : `omitted ${c.omitted.map(esc).join(', ')}`}`).join('; ')} (${citeText(s.context.cite)})</p>` : '',
     k.state === 'none' ? '' : `<p class="meta">Checker: <strong>${esc(k.word)}</strong>${counts ? ` (${esc(counts)})` : ''} ${k.cite.seqs.length ? `(${citeText(k.cite)})` : ''}</p>`,
     `<div class="waiting"><p><span class="waiting__label">Waiting on:</span> ${esc(w.text)} <span class="meta">(${citeText(w.cite)})</span></p>${
       w.command === null ? '' : commandBlock(s.domId, w.command, RUN_YOURSELF)}</div>`,

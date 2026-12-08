@@ -110,7 +110,12 @@ export interface ProjectPolicy {
    * maker launch; `fictional` and absent ("undeclared") do not, for a guided run. Autonomous mode always needs the receipt.
    */
   repositoryClass?: RepositoryClass;
+  /** Bytes of context a role's slice pack may take (`PACK_BUDGET`: 2048 to 262144, default 16384). Binding sections that do not fit are an error, never cut. */
+  contextBudgetBytes?: number;
 }
+
+/** Bounds on a slice pack's byte budget (src/pack). A project sets `contextBudgetBytes` in `.arcfactory/project.json`; the CLI takes `--bytes`. */
+export const PACK_BUDGET = { min: 2048, default: 16384, max: 262144 } as const;
 
 export type RepositoryClass = 'fictional' | 'internal' | 'client' | 'public';
 
@@ -227,7 +232,7 @@ export type EventType =
   | 'approval.granted' | 'approval.refused' | 'approval.waiting'
   | 'decision.queued' | 'assumption.recorded'
   | 'packet.generated' | 'packet.exported' | 'release.presented'
-  | 'lock.acquired' | 'lock.released' | 'key.created' | 'boundary.receipt' | 'note';
+  | 'lock.acquired' | 'lock.released' | 'key.created' | 'boundary.receipt' | 'pack.built' | 'note';
 
 /** One line of the private, append-only run log (ADR-001). */
 export interface RunEvent {
@@ -247,7 +252,7 @@ export const systemClock: Clock = { now: () => new Date() };
 
 export type StopReason =
   | 'ready' | 'blocked' | 'max_attempts' | 'repeated_finding' | 'wall_clock'
-  | 'cancelled' | 'gate_open' | 'plan_not_approved' | 'requirements_not_approved' | 'boundary_not_verified' | 'scope_unresolved';
+  | 'cancelled' | 'gate_open' | 'plan_not_approved' | 'requirements_not_approved' | 'boundary_not_verified' | 'scope_unresolved' | 'pack_budget_too_small';
 
 /**
  * Payload contract for `RunEvent.data`, per event type. Producers (controller, recovery) MUST emit
@@ -275,5 +280,10 @@ export interface EventDataShapes {
    * verdict per probe, the overall result and the period it is valid for. Every field is covered by `receiptMac`. Only a `passing` result
    * measured exactly this configuration, on a fictional fixture; it is evidence that the measurement was made, not a boundary.
    */
+  /**
+   * One slice pack was built for one role invocation (src/pack). Sizes and ids only, never the text, so the log shows what the role was
+   * given without copying it. `digest` is the sha256 of the exact text written into the role's brief.
+   */
+  'pack.built': { role: 'maker' | 'checker' | 'repair'; sliceId: string; attempt: number; budget: number; bytes: number; digest: string; binding: number; optionalIncluded: number; omitted: string[] };
   'boundary.receipt': { format: 1; projectId: string; runnerDigest: string; result: 'passing' | 'failed' | 'inconclusive'; probes: Array<{ id: string; verdict: string }>; checkedAt: Iso; validUntil: Iso; validityMs: number; platform: string; nodeVersion: string; fixture: 'fictional'; note: string; receiptMac: string };
 }

@@ -11,6 +11,7 @@ import { loadProject, openStore } from '../project.ts';
 import { refusedForUnsignedPlan, signatureCheck, verifiedApprovals } from '../approvals.ts';
 import { refusedForRequirements, requirementsEvidenceFor } from '../requirementsGate.ts';
 import { boundaryConfirmationLines, boundaryEvidenceFor, refusedForBoundary } from '../boundary.ts';
+import { refusedForPack } from '../packGate.ts';
 import { openGateRun } from '../../recovery/runs.ts';
 import { resolveRunner } from '../runner.ts';
 import type { Mode } from '../../domain/types.ts';
@@ -64,7 +65,10 @@ export async function run(args: string[], io: Io): Promise<number> {
   const ledger = verifiedApprovals(ctx, events.value, store);
   if (refusedForUnsignedPlan(io, map, ledger, 'run')) return 1;
   // An opted-in requirements ledger: the requirements must be approved for their CURRENT content before a maker may start (before any prompt).
-  if (refusedForRequirements(io, ctx, map, requirementsEvidenceFor(ctx, map, ledger), 'run')) return 1;
+  const requirementsSeen = requirementsEvidenceFor(ctx, map, ledger);
+  if (refusedForRequirements(io, ctx, map, requirementsSeen, 'run')) return 1;
+  // The binding sections of the briefs must fit the context budget (contextBudgetBytes): refused here with the minimum, before any prompt.
+  if (await refusedForPack(io, ctx, map, events.value, sliceId, requirementsSeen, 'run')) return 1;
   // ADR-004 conditions 2 and 3: autonomous runs, and any run on an internal, client or public repository, need a current passing boundary receipt.
   const seen = boundaryEvidenceFor(io, ctx, events.value);
   if (refusedForBoundary(io, ctx, mode, seen, 'run')) return 1;

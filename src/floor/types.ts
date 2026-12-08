@@ -37,6 +37,7 @@ export interface Cite {
 }
 
 export interface CheckChip { id: string; state: 'pass' | 'fail' | 'blocked' | 'stale' | 'planned' | 'unavailable' | 'not_applicable'; word: string; observedAt: Iso | null; cause: string | null; receiptId: string | null; cite: Cite }
+export interface ContextPack { role: string; attempt: number | null; bytes: number; budget: number; omitted: string[]; seq: number }
 export interface FindingView { id: string; severity: 'blocker' | 'major' | 'minor'; summary: string }
 export interface AttemptView {
   n: number;
@@ -75,6 +76,8 @@ export interface FloorSlice {
   checker: { state: 'none' | 'pass' | 'fail' | 'blocked' | 'stale'; word: string; counts: { blocker: number; major: number; minor: number }; findings: FindingView[]; blockedReason: string | null; cite: Cite };
   waitingOn: WaitingOn;
   packet: { path: string | null; files: string[]; exported: boolean; cite: Cite } | null;
+  /** What each role was last handed in this run (`pack.built`): sizes and the ids left out, never text. Present only when the run recorded packs. */
+  context?: { packs: ContextPack[]; cite: Cite };
   attempts: AttemptView[];
   /** Every event number any claim on this card cites. */
   cites: number[];

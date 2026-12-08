@@ -2,7 +2,9 @@ import { basename, dirname, join } from 'node:path';
 import { captureCandidate, createWorkspace, repoFingerprint, scopeViolations } from '../workspace/index.ts';
 import type { Workspace } from '../workspace/index.ts';
 import type { Candidate } from '../domain/types.ts';
+import type { Pack } from '../pack/index.ts';
 import { callRole } from './invoke.ts';
+import { buildRolePack } from './pack.ts';
 import { makerMayPush } from './gates.ts';
 import { throwIfAborted } from './cancel.ts';
 import { boundary, emit, stop } from './state.ts';
@@ -29,6 +31,15 @@ export async function makerAttempt(st: RunState, attempt: number, repair: Record
   const dir = workspaceDirFor(deps.stateDir, st.runId, attempt);
   const key = `${st.runId}:${attempt}:workspace`;
   const resumed = st.input.resume?.attempt === attempt ? st.input.resume : undefined;
+
+  // The brief a maker (or repair) reads is built before any workspace exists, so a pack that cannot be built stops the attempt with nothing created.
+  const willInvoke = !resumed?.candidate && !resumed?.maker;
+  let pack: Pack | undefined;
+  if (willInvoke) {
+    const built = buildRolePack(st, repair ? 'repair' : 'maker', { attempt, ...(repair ? { repair } : {}) });
+    if (!built.ok) { stop(st, 'pack_budget_too_small', [built.reason]); return { ok: false }; }
+    pack = built.pack;
+  }
 
   let ws: Workspace;
   if (resumed?.workspaceReady) {
@@ -70,6 +81,7 @@ export async function makerAttempt(st: RunState, attempt: number, repair: Record
         acceptance: frozen.acceptance, allowedPaths: slice.allowedPaths, allowedData: slice.allowedData,
         base: frozen.base, workspaceDir: dir, ...(repair ? { repair } : {}),
       },
+      ...(pack ? { pack } : {}),
       watch: [deps.repoRoot, dir],
     });
     if (!called.ok) { stop(st, 'blocked', [called.reason]); return { ok: false }; }

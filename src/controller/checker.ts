@@ -5,6 +5,7 @@ import type { Candidate, CheckerResult } from '../domain/types.ts';
 import { guardReviewDigest } from '../checks/index.ts';
 import { briefGuardReview, checkGuardReview } from './review.ts';
 import { callRole } from './invoke.ts';
+import { buildRolePack } from './pack.ts';
 import { throwIfAborted } from './cancel.ts';
 import { boundary, emit, stop } from './state.ts';
 import type { RunState } from './state.ts';
@@ -26,6 +27,8 @@ export async function checkerAttempt(st: RunState, attempt: number, ws: Workspac
   // The checker reads the committed candidate, not the maker's worktree (D1).
   const viewDir = await view.ensure();
   if (viewDir === null) return { ok: false };
+  const built = buildRolePack(st, 'checker', { attempt, candidate });
+  if (!built.ok) { stop(st, 'pack_budget_too_small', [built.reason]); return { ok: false }; }
   const fingerprint = await repoFingerprint(st.deps.repoRoot);
   // N7: for a flagged candidate the brief carries the real diffs and one synthetic canary hunk (brief file only; never the repository or the candidate).
   const review = st.guard.flagged ? await briefGuardReview(st, ws, candidate, attempt) : undefined;
@@ -40,6 +43,7 @@ export async function checkerAttempt(st: RunState, attempt: number, ws: Workspac
       // flagged path AND reports the canary. The digest alone is an acknowledgement, not evidence of review.
       ...(review ? { guardFlags: review.guardFlags } : {}),
     },
+    pack: built.pack,
     watch: [st.deps.repoRoot, viewDir],
   });
   throwIfAborted(st, 'the checker was finishing');

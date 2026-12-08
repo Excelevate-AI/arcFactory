@@ -42,6 +42,7 @@ arcfactory plan promote-spike <spikeId> --evidence <path>... --map <file>
 arcfactory requirements init|check|show|approve
 arcfactory status [--json] [--source]
 arcfactory floor [--static] [--out <file>] [--open] [--port <n>]
+arcfactory pack <sliceId> [--role maker|checker|repair] [--bytes N] [--section <id>] [--json]
 arcfactory run <sliceId> [--mode guided|autonomous] [--yes-risk]
 arcfactory resume [--inspect]
 arcfactory packet [export <dest>] [--slice <id>]
@@ -76,6 +77,14 @@ This is a check, not a boundary. A receipt is a measurement of one runner config
 A project can opt in to a requirements ledger: a file of stable ids (`FR-1`, `NFR-2`, `AC-3`) with one observable statement each, slices that declare which ids they `covers`, a coverage check, and a signed owner approval bound to the file's exact content. `arcfactory requirements init --write` makes a skeleton whose placeholders fail `requirements check` until you replace them; `check` lists every requirement that is uncovered, unknown, unproved or still a placeholder, each with its repair; `approve --as "<Name>"` signs the content (it needs a passing check and a typed `yes` or `--yes-risk`). Editing a requirement voids the approval; whitespace and key order do not. When the map opts in, `run` and `resume` start no maker (guided or autonomous) until the requirements are approved for their current content, in the CLI before the confirmation prompt and again in the controller; status, the proof packet, the floor and doctor all report it. A project that does not opt in is unchanged.
 
 The approval proves the owner approved the requirement text and which slices declare them. It does **not** prove that the checks test the requirement, and it is signed with the same key as plan approval, so it inherits N9 and N10. See [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md).
+
+## Slice pack (budgeted context for roles)
+
+Each role (maker, checker, repair) is handed one deterministic, byte-budgeted brief, the **slice pack**. What the role must know (the slice and its acceptance text, dependencies, risk size and gates, the required checks with their argv, the standing rules such as never push or touch `.arcfactory/`, and for a repair the checker findings and failed check output, for a checker the exact candidate) is **binding**: it is never dropped and never cut to fit. If it cannot fit the budget the run stops before any role starts, with `pack_budget_too_small` and the minimum budget. Optional context (dependency outcomes, earlier attempts, neighbouring slices, files the slice is expected to touch) is ranked, shrunk and dropped lowest rank first, and every omission is recorded by id and size. Repository files, map text, earlier role output and check output are scrubbed and fenced as data. The checker never receives the maker's reasoning or summary; the maker never receives the checker's private instructions.
+
+The default budget is 16384 bytes; a project sets `contextBudgetBytes` (2048 to 262144) in `.arcfactory/project.json`. `arcfactory pack S1 --role checker --bytes 8192` previews exactly what a role would get for the current state, writes nothing, and prints a size report. Each role invocation records a `pack.built` event (sizes, digest and omitted ids, never the text) and the floor shows a `Context` line per slice.
+
+This measures **bytes**. It does not claim a token or cost saving (the token figure in the preview is a labelled heuristic, bytes/4) and says nothing about whether a model does better with a given pack. See [`docs/PACK.md`](docs/PACK.md).
 
 ## The factory floor
 
@@ -136,6 +145,7 @@ None of this is a security boundary: the handbook and the skill are instructions
 | `src/release` | The release decision sheet (`arcfactory release`): a read-only view over the status model |
 | `src/floor` | The factory floor (`arcfactory floor`): a pure model, one renderer for a static file and a live loopback view, and the loopback server; see `docs/FLOOR.md` |
 | `src/requirements` | The optional requirements ledger: strict file validator, content digest, coverage analysis, safe reader, the evidence the CLI hands the controller; see `docs/REQUIREMENTS.md` |
+| `src/pack` | The slice pack (`arcfactory pack`): a pure `buildPack(inputs, {role, bytes})` with binding and optional sections, fencing of untrusted text, and the gatherer that reads the map and run log; see `docs/PACK.md` |
 | `src/clean` | `arcfactory clean`: plan and remove one project's private footprint |
 | `src/adopt` | Adoption: static survey, check/guard proposals, enroll, handbook block, skill install (read-only or dry by default) |
 | `skills/arcfactory` | The skill text `arcfactory skill install` copies |

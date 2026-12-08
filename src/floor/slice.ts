@@ -8,7 +8,7 @@ import type { StatusModel } from '../status/index.ts';
 import { BOUNDARY_REPAIR } from '../boundary/enforce.ts';
 import { placeState, STATES, isFloorState } from './stations.ts';
 import type { FloorState, StationId } from './stations.ts';
-import type { AttemptView, CheckChip, Cite, FindingView, FloorInputs, FloorSlice, WaitingOn } from './types.ts';
+import type { AttemptView, CheckChip, Cite, ContextPack, FindingView, FloorInputs, FloorSlice, WaitingOn } from './types.ts';
 
 type Data = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
@@ -166,7 +166,22 @@ function packetOf(runEvents: readonly RunEvent[], sliceId: string, head: string 
   return { path: path === null ? null : text(path, 400), files: names, exported: exp !== undefined, cite: cite([gen?.seq, exp?.seq]) };
 }
 
-const STOP = { cap: ['max_attempts', 'repeated_finding'], time: ['wall_clock'], door: ['plan_not_approved', 'boundary_not_verified', 'requirements_not_approved', 'scope_unresolved'] } as const;
+/** The last `pack.built` of each role in this run, in the order the roles first appear. */
+function contextOf(runEvents: readonly RunEvent[], sliceId: string): FloorSlice['context'] {
+  const latest = new Map<string, ContextPack>();
+  for (const e of runEvents) {
+    if (e.type !== 'pack.built' || e.sliceId !== sliceId) continue;
+    const d = e.data as Data;
+    const role = str(d['role']);
+    if (role === null || typeof d['bytes'] !== 'number' || typeof d['budget'] !== 'number') continue;
+    const omitted = Array.isArray(d['omitted']) ? (d['omitted'] as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 12).map((x) => text(x, 60)) : [];
+    latest.set(text(role, 20), { role: text(role, 20), attempt: typeof e.attempt === 'number' ? e.attempt : null, bytes: d['bytes'], budget: d['budget'], omitted, seq: e.seq });
+  }
+  const packs = [...latest.values()];
+  return packs.length === 0 ? undefined : { packs, cite: cite(packs.map((p) => p.seq)) };
+}
+
+const STOP = { cap: ['max_attempts', 'repeated_finding'], time: ['wall_clock'], door: ['plan_not_approved', 'boundary_not_verified', 'requirements_not_approved', 'scope_unresolved', 'pack_budget_too_small'] } as const;
 
 /** A slice with at least one `slice.admitted` event: its state comes from its own log. */
 export function admittedSlice(ctx: SliceContext, slice: Slice | null, id: string, domId: string): FloorSlice {
@@ -206,6 +221,7 @@ export function admittedSlice(ctx: SliceContext, slice: Slice | null, id: string
   const checker = checkerView(status, mine, id, runId);
   const runState = status.slices.current?.run ?? 'running';
   const packet = packetOf(runEvents, id, candidate.head);
+  const context = contextOf(runEvents, id);
   // An export approval still open in the log is moot once the packet was exported afterwards: the export is what it was waiting for.
   const moot = mootExportWaits(mine);
   const openWaiting = status.waiting.map((w) => ({ w, ev: mine.find((e) => e.seq === seqOfSource(w.source)) })).filter((x): x is { w: StatusModel['waiting'][number]; ev: RunEvent } => x.ev !== undefined && !moot.has(x.ev.seq));
@@ -297,11 +313,11 @@ export function admittedSlice(ctx: SliceContext, slice: Slice | null, id: string
   const placement = placeState(state, progress.station);
   const info = isFloorState(state) ? STATES[state] : null;
   const attempts = attemptsOf(runEvents, id);
-  const cites = cite([...why.seqs, ...waiting.cite.seqs, ...candCite.seqs, ...chips.flatMap((c) => c.cite.seqs), ...checker.cite.seqs, ...(packet?.cite.seqs ?? []), ...attempts.flatMap((a) => a.cite.seqs)]).seqs;
+  const cites = cite([...why.seqs, ...waiting.cite.seqs, ...candCite.seqs, ...chips.flatMap((c) => c.cite.seqs), ...checker.cite.seqs, ...(packet?.cite.seqs ?? []), ...(context?.cite.seqs ?? []), ...attempts.flatMap((a) => a.cite.seqs)]).seqs;
   return {
     ...base, risk, state, word: info?.word ?? clean(state), tone: info?.tone ?? 'idle', icon: info?.icon ?? 'ring', station: placement,
     unplacedReason: placement === 'unplaced' ? `the state "${clean(state)}" is not one this version of the floor knows` : null,
-    stateCite: why, candidate: { state: candidate.state, head: head7(candidate.head), cite: candCite }, checks: chips, checker, waitingOn: waiting, packet, attempts, cites,
+    stateCite: why, candidate: { state: candidate.state, head: head7(candidate.head), cite: candCite }, checks: chips, checker, waitingOn: waiting, packet, ...(context ? { context } : {}), attempts, cites,
   };
 }
 

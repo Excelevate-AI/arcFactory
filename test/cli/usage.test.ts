@@ -19,6 +19,7 @@ test('--help prints usage on stdout and exits 0; a command --help describes that
     assert.equal(top.code, 0);
     assert.match(top.out, /usage: arcfactory <command>/);
     assert.match(top.out, /requirements init\|check\|show\|approve/, 'the requirements ledger is listed');
+    assert.match(top.out, /pack <sliceId> \[--role maker\|checker\|repair\] \[--bytes N\] \[--section <id>\] \[--json\]/, 'the slice pack preview is listed');
     const doc = await h.run('doctor', '--help');
     assert.equal(doc.code, 0);
     assert.match(doc.out, /^usage: arcfactory doctor \[--json\]/);
@@ -37,7 +38,7 @@ test('inherited object keys are not commands', async () => {
 test('every command answers --help with its own usage and exit 0, and a bad flag is a usage error', async () => {
   const h = makeHarness();
   try {
-    for (const name of ['approve', 'demo', 'doctor', 'enroll', 'floor', 'handbook', 'init', 'packet', 'plan', 'requirements', 'resume', 'run', 'skill', 'start', 'status', 'survey']) {
+    for (const name of ['approve', 'demo', 'doctor', 'enroll', 'floor', 'handbook', 'init', 'pack', 'packet', 'plan', 'requirements', 'resume', 'run', 'skill', 'start', 'status', 'survey']) {
       const r = await h.run(name, '--help');
       assert.equal(r.code, 0, name);
       assert.ok(r.out.startsWith(`usage: arcfactory ${name}`), `${name}: ${r.out.slice(0, 60)}`);
