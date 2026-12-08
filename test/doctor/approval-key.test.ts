@@ -33,7 +33,8 @@ test('a key arcfactory init created and recorded: ok, showing its fingerprint', 
   assert.equal(item.status, 'ok');
   assert.match(item.message, new RegExp(`${made.value.fingerprint}`));
   assert.match(item.message, /created by arcfactory init at 2026-12-06T10:00:00\.000Z/);
-  assert.equal((await doctor(sb)).canAdmitMaker, true, 'control: with a recorded key and a required check nothing blocks admission');
+  // The control needs the simulated POSIX host to resolve `node` through an exec bit; NTFS has none (the key item above is still asserted on every platform).
+  if (process.platform !== 'win32') assert.equal((await doctor(sb)).canAdmitMaker, true, 'control: with a recorded key and a required check nothing blocks admission');
 });
 
 test('a key with no creation record: blocked for approvals, precise reason, repair is --rotate-key', async (t) => {
