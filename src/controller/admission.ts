@@ -1,4 +1,5 @@
 import { canLaunchMaker, buildBrief, planApprovalState } from '../plan/index.ts';
+import { decideBoundary } from '../boundary/enforce.ts';
 import { validateMap } from '../plan/index.ts';
 import { classifyRisk, requireDecision } from '../policy/index.ts';
 import type { RiskResult } from '../policy/index.ts';
@@ -67,6 +68,10 @@ export function admit(deps: ControllerDeps, sliceId: string, doneSliceIds: reado
   if (plan && !plan.approved) {
     return refuse('plan_not_approved', [`product plan revision ${map.revision} is not approved; drafting and research only`, `${plan.reason}; the owner approves it with "arcfactory plan approve --as <Name>"`]);
   }
+  // ADR-004 conditions 2 and 3: a run that needs a boundary receipt and cannot show one starts no maker. Decided here from the controller's own
+  // mode and the policy's repository class; the caller only supplies evidence, and supplying none is treated as having none.
+  const boundary = decideBoundary({ mode: deps.mode, repositoryClass: policy.repositoryClass, evidence: deps.boundary });
+  if (!boundary.allowed) return refuse('boundary_not_verified', [boundary.error, boundary.repair]);
   const valid = validateMap(map);
   if (!valid.ok) return refuse('scope_unresolved', valid.errors);
   const launch = canLaunchMaker(map, sliceId, doneSliceIds, records);

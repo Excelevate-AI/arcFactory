@@ -8,7 +8,7 @@ import { readMap } from '../plan/index.ts';
 import { loadPolicy } from '../project/index.ts';
 import { openRunStore } from '../store/index.ts';
 import type { DemoRepoOptions } from './fixture.ts';
-import { approveDemoPlan, demoKeysDir, initDemoKey } from './approval.ts';
+import { approveDemoPlan, demoKeysDir, initDemoKey, measureDemoRunner } from './approval.ts';
 import { authSources, createDemoRepo } from './fixture.ts';
 import type { Step } from './roles.ts';
 import { checkerPasses, demoRunner, makerWrites } from './roles.ts';
@@ -35,13 +35,14 @@ async function sideRun(dir: string, name: string, clock: Clock, runner: RoleRunn
   if (!opened.ok) throw new Error(opened.errors.join('; '));
   const store = opened.value;
   const planApprovals = approveDemoPlan(map.value, stateDir, demoKeysDir(join(dir, name)), clock);
+  const boundary = measureDemoRunner(policy.value.projectId, stateDir, demoKeysDir(join(dir, name)), clock);
   const deps: ControllerDeps = {
-    repoRoot: repo.root, stateDir, store, policy: policy.value, map: map.value, runner, clock, mode: 'autonomous', ids: makeIdSource(name), planApprovals,
+    repoRoot: repo.root, stateDir, store, policy: policy.value, map: map.value, runner, clock, mode: 'autonomous', ids: makeIdSource(name), planApprovals, boundary,
   };
   const outcome = await runSlice(deps, { sliceId: 'S1', runId: `${name}-run-1` });
   const read = store.read();
   if (!read.ok) throw new Error(read.errors.join('; '));
-  const status = projectStatus({ map: map.value, policy: policy.value, events: read.value, now: clock.now().toISOString() });
+  const status = projectStatus({ map: map.value, policy: policy.value, events: read.value, now: clock.now().toISOString(), boundary });
   const packetDir = outcome.packet?.dir;
   return {
     outcome, events: read.value, receipts: read.value.filter((e) => e.type === 'check.receipt').map((e) => e.data as unknown as CheckReceipt),

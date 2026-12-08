@@ -1,3 +1,4 @@
+import type { BoundaryEvidence } from '../boundary/enforce.ts';
 import type { Approval, CheckState, Iso, ProjectMap, ProjectPolicy, RunEvent, SliceLabel } from '../domain/types.ts';
 
 /** What the caller knows about linked artifacts on disk. Keys: a repo path, `receipt:<receipt id>` or `event:<seq>`. */
@@ -18,6 +19,11 @@ export interface StatusInput {
   signatureCheck?: (approval: Approval, mac: unknown, signed?: unknown) => boolean;
   /** Result of `evaluateReadiness` for the current slice, when the caller computed it. */
   readiness?: { state: 'ready_for_owner_review' | 'not_ready'; reasons: string[] };
+  /**
+   * What the project log says about the runner this project would use (`boundary/enforce.gatherBoundary`). Absent: the caller did not look, and
+   * the status says "not verified" rather than staying silent.
+   */
+  boundary?: BoundaryEvidence;
 }
 
 /** `unavailable` is shown for a check whose receipt file/record is gone; it is never green. */
@@ -53,6 +59,8 @@ export interface StatusModel {
   waiting: { id: string; kind: 'decision' | 'approval'; text: string; owner: string; source: string }[];
   blocked: { kind: 'effect'; what: string; text: string; key: string; source: string }[];
   next: { owner: string; action: string; source: string };
+  /** ADR-004: whether the maker runner was measured, and when that is required. Never absent from the screen. */
+  boundary: { verified: boolean; reason: string | null; line: string; required: string; source: string };
   sourceTime: {
     latestEventAt: Iso | null;
     latestEventSeq: number | null;

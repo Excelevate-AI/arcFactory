@@ -14,6 +14,8 @@ function wrapWords(text: string, width: number, indent: string, hang: string): s
   let empty = true;
   const flush = () => { lines.push(cur); cur = hang; empty = true; };
   for (let word of text.split(/\s+/).filter(Boolean)) {
+    // A word (a timestamp, an id) that does not fit the rest of this line but fits a line of its own moves down whole instead of being cut.
+    if (!empty && word.length > width - cur.length - 1 && word.length <= width - hang.length) flush();
     while (word.length > width - cur.length - (empty ? 0 : 1)) {
       const room = width - cur.length - (empty ? 0 : 1);
       if (room <= 0 || (!empty && room < 8)) { flush(); continue; }
@@ -46,6 +48,8 @@ export function renderStatus(model: StatusModel, opts: RenderOptions = {}): stri
     ? `Plan revision ${model.outcome.planRevision}: APPROVED by ${a.approver}`
     : `Plan revision ${model.outcome.planRevision ?? '-'}: PROPOSAL, not approved${a.approvedRevision !== null ? ` (approval is for revision ${a.approvedRevision})` : ''}`);
   line(`[source: ${model.outcome.source}]`);
+  line(model.boundary.line);
+  line(`[source: ${model.boundary.source}]`);
 
   heading('2. SLICES');
   const cur = model.slices.current;

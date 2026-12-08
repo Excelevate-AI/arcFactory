@@ -1,4 +1,5 @@
 import type { Result } from '../domain/result.ts';
+import type { Clock } from '../domain/types.ts';
 
 export type DoctorStatus = 'ok' | 'warn' | 'blocked';
 export type DoctorStage = 'runtime' | 'state' | 'runner' | 'project';
@@ -41,5 +42,9 @@ export interface DoctorOptions {
   stateDirResolver: (input: { projectId: string; repoRoot: string }) => Result<string>;
   probes?: Partial<DoctorProbes>;
   platform?: string;
+  /** Used to judge whether a boundary receipt is still current. Default: the system clock. */
+  clock?: Clock;
+  /** The caller supplies its own runner (the test seam), so a simulated-double receipt may satisfy it. Default: false (the recipe's configured runner). */
+  runnerInjected?: boolean;
   env?: Record<string, string | undefined>;
 }

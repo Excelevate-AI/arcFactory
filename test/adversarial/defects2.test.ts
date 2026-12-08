@@ -196,7 +196,7 @@ test('HOLDS (detection only): a maker that creates the approval key before the o
     })(inv), { key: false }); // the owner has NOT run init yet
     const dest = () => join(h.repo.root, 'docs/arcfactory/packets');
     try {
-      const ran = await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
+      const ran = await h.run('run', 'S1', '--yes-risk', '--mode', 'guided'); // guided: autonomous needs a boundary receipt, which needs the recorded key this test deliberately lacks
       assert.equal(ran.code, 0, ran.err + ran.out);
       assert.equal(readFileSync(approvalKeyFile({ stateDir: cliStateDir(h) }), 'utf8').trim(), KEY, 'positive control: the maker did create the key first');
 

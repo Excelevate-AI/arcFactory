@@ -29,10 +29,20 @@ export interface BuildPacketInput {
   /** Result of verifySources(). When absent the sources are shown as "unverified". */
   sourceCheck?: SourceCheck;
   simulated?: boolean;
+  /** Whether the maker runner's containment was measured (ADR-004). Absent: stated as NOT VERIFIED, never left out. */
+  boundary?: PacketBoundaryInput;
   reproduction: string[];
   /** Redaction options; emails are masked only when `emails` is true. */
   redaction?: { emails?: boolean };
 }
+
+/**
+ * ADR-004: what the controller knew about the boundary of the runner that produced this candidate. Structurally the controller's
+ * `BoundaryEvidence`; defined here so the packet module stays free of the boundary module. A packet built without it says NOT VERIFIED.
+ */
+export type PacketBoundaryInput =
+  | { verified: true; receiptId: string; seq: number; runnerDigest: string; checkedAt: Iso; validUntil: Iso; simulated: boolean }
+  | { verified: false; reason: string; detail?: string };
 
 export interface Manifest {
   projectId: string;
@@ -89,6 +99,23 @@ export interface CheckerRow {
 
 export interface SourceRow { kind: SourceRef['kind']; ref: string; digest: string | null; checkedAt: Iso; state: SourceState }
 
+export interface BoundaryRow {
+  verified: boolean;
+  /** The sentence the packet prints. */
+  line: string;
+  /** Why it is not verified (`none`, `expired`, `digest_mismatch`, ...); null when verified. */
+  reason: string | null;
+  receiptId: string | null;
+  /** First 12 hex characters of the runner configuration digest the receipt is bound to. */
+  runnerDigest: string | null;
+  checkedAt: Iso | null;
+  validUntil: Iso | null;
+  /** The measured runner was a scripted test double. */
+  simulated: boolean;
+  /** Where the receipt is recorded (a `boundary.receipt` event of the project log), or why there is none. */
+  source: string;
+}
+
 export interface PacketJson {
   schema: 'arcfactory.proof-packet/1';
   status: 'ready_for_owner_review' | 'not_ready';
@@ -108,6 +135,8 @@ export interface PacketJson {
   acceptance: AcceptanceRow[];
   receipts: ReceiptRow[];
   checker: CheckerRow | null;
+  /** The boundary state in plain words. Always present: an unverified boundary is stated, not omitted (ADR-004). */
+  boundary: BoundaryRow;
   knownGaps: string[];
   pendingApprovals: { action: string; target: string }[];
   reproduction: string[];

@@ -20,7 +20,7 @@ function render(report: DoctorReport): string {
 export async function run(args: string[], io: Io): Promise<number> {
   const repoRoot = (await findRepoRoot(io)) ?? io.cwd;
   const report = await runDoctor({
-    repoRoot, env: io.env, platform: io.platform, ...(io.probes ? { probes: io.probes } : {}),
+    repoRoot, env: io.env, platform: io.platform, clock: io.clock, runnerInjected: io.runner !== undefined, ...(io.probes ? { probes: io.probes } : {}),
     stateDirResolver: ({ projectId, repoRoot: root }) => projectStateDir({ projectId, repoRoot: root, env: io.env, platform: io.platform }),
   });
   io.stdout.write(args.includes('--json') ? `${JSON.stringify(report, null, 2)}\n` : render(report));

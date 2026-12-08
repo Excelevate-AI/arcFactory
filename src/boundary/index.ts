@@ -8,3 +8,5 @@ export { buildReport, renderMarkdown, writeReport, NOT_PROVEN } from './report.t
 export type { BoundaryReport, WrittenReport } from './report.ts';
 export { buildReceipt, currentPassingReceipt, readBoundaryReceipts, receiptEvent, DEFAULT_VALID_DAYS, MAX_VALID_DAYS } from './receipt.ts';
 export type { BoundaryReceipt, CurrentReceipt, ReadReceipts } from './receipt.ts';
+export { boundaryNeed, decideBoundary, describeEvidence, describeRequirement, gatherBoundary, BOUNDARY_REPAIR, NOT_SUPPLIED, REASON_TEXT } from './enforce.ts';
+export type { BoundaryDecision, BoundaryEvidence, BoundaryNeed, GatherInput, NotVerifiedReason } from './enforce.ts';

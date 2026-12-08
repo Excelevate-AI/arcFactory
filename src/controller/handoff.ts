@@ -51,6 +51,9 @@ export async function stagePacket(st: RunState): Promise<void> {
   if (st.mapDigest) sources.push({ kind: 'map', ref: MAP_FILE, digest: st.mapDigest, checkedAt: at });
   for (const r of receipts) sources.push({ kind: 'receipt', ref: r.id, checkedAt: at });
   if (checker) sources.push({ kind: 'checker', ref: `checker-result-${head7}`, checkedAt: at });
+  // ADR-004: the receipt (when there is one) is cited by its event sequence number in the project log, like the other recorded facts.
+  const evidence = deps.boundary;
+  if (evidence?.verified) sources.push({ kind: 'event', ref: `boundary.receipt event ${evidence.seq}`, checkedAt: at });
   const sourceCheck = verifySources(sources, { repoRoot: deps.repoRoot, now });
 
   const knownGaps: string[] = [];
@@ -73,6 +76,7 @@ export async function stagePacket(st: RunState): Promise<void> {
     map: deps.map, slice: frozen.slice, policy: deps.policy, candidate, receipts, checkerResult: checker,
     readiness: { state: readiness.state, reasons: readiness.reasons }, pendingApprovals, knownGaps, generatedAt: at, sources,
     sourceCheck, simulated, reproduction,
+    ...(evidence ? { boundary: evidence } : {}),
   });
   st.fiveLineReport = fiveLineReport({
     slice: frozen.slice, candidate, receipts, checkerResult: checker, readiness: { state: packet.json.status, reasons: packet.json.reasons },

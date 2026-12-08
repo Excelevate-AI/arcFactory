@@ -1,6 +1,8 @@
 import { digestOf } from '../domain/digest.ts';
 import type { CheckDefinition, Iso, RunEvent, Slice, SliceLabel } from '../domain/types.ts';
 import { sanitize } from '../packet/index.ts';
+import { describeEvidence, describeRequirement } from '../boundary/enforce.ts';
+import type { BoundaryEvidence } from '../boundary/enforce.ts';
 import { planApprovalState } from '../plan/index.ts';
 import { openWaiting, readApprovalLedger } from '../policy/index.ts';
 import type { StatusInput, StatusModel } from './types.ts';
@@ -43,6 +45,17 @@ function readReceipt(e: RunEvent): Receipt | null {
   const checkId = str(d['checkId']); const head = str(d['candidateHead']); const state = str(d['state']); const startedAt = str(d['startedAt']);
   if (!checkId || !head || !state || !RECEIPT_STATES.includes(state) || !startedAt || Number.isNaN(Date.parse(startedAt))) return null;
   return { event: e, checkId, head, state: state as Receipt['state'], startedAt, definitionDigest: str(d['definitionDigest']), cause: str(d['cause']), id: str(d['id']) };
+}
+
+/** ADR-004: the boundary state is always stated, verified or not, with when a receipt is required for this project. */
+function boundaryView(evidence: BoundaryEvidence | undefined, repositoryClass: StatusInput['policy']['repositoryClass']): StatusModel['boundary'] {
+  const required = describeRequirement(repositoryClass);
+  const verified = evidence?.verified === true;
+  return {
+    verified, reason: evidence === undefined ? 'not_supplied' : evidence.verified ? null : evidence.reason,
+    line: `Boundary: ${describeEvidence(evidence)}. ${required}`, required,
+    source: evidence?.verified === true ? `event ${evidence.seq}` : 'no current passing boundary.receipt',
+  };
 }
 
 export function projectStatus(input: StatusInput): StatusModel {
@@ -280,6 +293,7 @@ export function projectStatus(input: StatusInput): StatusModel {
     waiting,
     blocked,
     next: nextAction,
+    boundary: boundaryView(input.boundary, policy.repositoryClass),
     sourceTime: {
       latestEventAt: latest?.ts ?? null, latestEventSeq: latest?.seq ?? null, checkedAt: input.now,
       sources: Object.entries(input.sourceTimes ?? {}).map(([source, v]) => ({ source, available: v.available, at: v.at ?? null })),

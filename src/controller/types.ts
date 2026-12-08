@@ -6,6 +6,7 @@ import type {
 } from '../domain/types.ts';
 import type { ReadinessResult } from '../readiness/index.ts';
 import type { PlanApprovalRecord } from '../policy/index.ts';
+import type { BoundaryEvidence } from '../boundary/enforce.ts';
 
 /** The CI seam (a true external system). `result` returns the provider's raw, untrusted answer for a head. */
 export interface CiProvider {
@@ -65,6 +66,14 @@ export interface ControllerDeps {
    * of these is for exactly this map revision and content (N12). Absent means none: the `approval` block in map.json is display only.
    */
   planApprovals?: readonly PlanApprovalRecord[];
+  /**
+   * What the project log says about this exact runner configuration (`boundary/enforce.gatherBoundary`: a verified, current, passing
+   * receipt, or the one reason there is none). Whether a run NEEDS a receipt is decided here from `mode` and `policy.repositoryClass`,
+   * never by the caller: autonomous mode always does, guided mode does for an internal, client or public repository. When it does and
+   * this is absent or not verified, admission refuses before any workspace or maker exists (ADR-004 conditions 2 and 3). Absent means
+   * "not supplied", exactly as an absent `planApprovals` means none. It is a measurement of one configuration, not a boundary.
+   */
+  boundary?: BoundaryEvidence;
   onDecisionQueued?(item: DecisionItem): void;
   hooks?: ControllerHooks;
 }

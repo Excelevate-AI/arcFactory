@@ -113,7 +113,7 @@ test('approve without a key fails in the NFR-08 shape, names `arcfactory init`, 
   const h = withRun({ key: false });
   try {
     exportProject(h);
-    await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
+    await h.run('run', 'S1', '--yes-risk', '--mode', 'guided');
     const before = logOf(h).length;
     const r = await h.run('approve', 't-decision-1', '--as', 'richard', '--yes');
     assert.equal(r.code, 1);
@@ -144,7 +144,7 @@ test('plan approve and packet export --as without a key fail the same way and cr
   const h2 = withRun({ key: false });
   try {
     const dest = exportProject(h2);
-    await h2.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
+    await h2.run('run', 'S1', '--yes-risk', '--mode', 'guided');
     const ex = await h2.run('packet', 'export', dest, '--as', 'richard', '--yes');
     assert.equal(ex.code, 1, ex.out);
     assert.match(ex.err, /^error: this project has no approval key/);
@@ -160,7 +160,7 @@ test('approve and plan approve show the key fingerprint and when it was created,
     exportProject(h);
     const fp = String(logOf(h).find((e) => e.type === 'key.created')!.data['fingerprint']);
     h.clock.advance(60_000);
-    await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
+    await h.run('run', 'S1', '--yes-risk', '--mode', 'guided');
     const declined = await h.run('approve', 't-decision-1', '--as', 'richard');
     assert.match(declined.out, new RegExp(`Approval key: ${fp}, created by arcfactory init at 2026-12-06T10:00:00\\.000Z`));
     const r = await h.run('approve', 't-decision-1', '--as', 'richard', '--yes');
@@ -185,7 +185,7 @@ test('an unrecorded key blocks approving (the repair is --rotate-key) and status
   try {
     exportProject(h);
     assert.ok(createApprovalKey({ stateDir: stateDirFor(h), randomBytes: (n) => new Uint8Array(n).fill(0xcd) }).ok);
-    await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
+    await h.run('run', 'S1', '--yes-risk', '--mode', 'guided');
     const r = await h.run('approve', 't-decision-1', '--as', 'richard', '--yes');
     assert.equal(r.code, 1);
     assert.match(r.err, /^error: the approval key was not created by arcfactory init, or was replaced/);

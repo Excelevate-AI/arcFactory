@@ -17,9 +17,19 @@ import { nodeCheck } from '../checks/helpers.ts';
 import { resultFor } from '../bridge/fixtures.ts';
 import { rmRetry } from '../rm-retry.ts';
 import { approvalRecordFor } from '../../src/plan/index.ts';
+import type { BoundaryEvidence } from '../../src/boundary/enforce.ts';
 
 export const PINNED = 'arcstack-1.4.0';
 export const T0 = '2026-12-06T10:00:00.000Z';
+
+/**
+ * Stands in for `arcfactory boundary-check` + the CLI's evidence lookup, the way `planApprovals` stands in for `plan approve`: a verified
+ * (simulated-double) receipt, so a test that is not about the boundary is not refused by it. A test about the boundary passes
+ * `boundary: undefined` (the programmatic caller that supplies nothing) or a `{ verified: false, ... }` value.
+ */
+export const MET_BOUNDARY: Extract<BoundaryEvidence, { verified: true }> = {
+  verified: true, receiptId: 'br-0000000000', seq: 1, runnerDigest: 'a'.repeat(64), checkedAt: T0, validUntil: '2026-12-13T10:00:00.000Z', simulated: true,
+};
 
 export interface TestClock extends Clock { advance(ms: number): void }
 
@@ -85,7 +95,7 @@ export function makeProject(over: { map?: ProjectMap; policy?: ProjectPolicy; ru
     // beside it. A test about the hand-written case passes `planApprovals: []` to say "the block alone".
     deps: (o = {}) => ({
       repoRoot: repo.root, stateDir, store, policy, map, runner, clock, mode: over.mode ?? 'guided', ids,
-      planApprovals: map.approval ? [approvalRecordFor(map, map.approval)] : [], ...o,
+      planApprovals: map.approval ? [approvalRecordFor(map, map.approval)] : [], boundary: MET_BOUNDARY, ...o,
     }),
     types: (runId) => { const r = store.readRun(runId); if (!r.ok) throw new Error(r.errors.join(';')); return r.value.map((e) => e.type); },
     cleanup: () => { repo.cleanup(); rmRetry(dirname(stateDir)); },

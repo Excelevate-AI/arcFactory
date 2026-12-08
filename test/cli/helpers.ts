@@ -15,7 +15,11 @@ import { main } from '../../src/cli/main.ts';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { rmRetry } from '../rm-retry.ts';
-import { initApprovalKey, projectStateDir } from '../../src/store/index.ts';
+import { initApprovalKey, openApprovalSigner, openRunStore, projectStateDir } from '../../src/store/index.ts';
+import { runnerDigest } from '../../src/boundary/digest.ts';
+import { buildReceipt, receiptEvent, SIMULATED_RECEIPT_NOTE } from '../../src/boundary/receipt.ts';
+import { PROBE_IDS } from '../../src/boundary/probes.ts';
+import { loadPolicy } from '../../src/project/index.ts';
 
 export const NOW = '2026-12-06T10:00:00.000Z';
 
@@ -56,6 +60,12 @@ export interface HarnessOptions {
    * Default true, because most tests approve something; `false` is the fresh project that has never run init.
    */
   key?: boolean;
+  /**
+   * `auto` (default): before an autonomous `run` or a `resume`, the harness stands in for the owner having run `arcfactory boundary-check` (WP5):
+   * it appends ONE real, signed, passing receipt for the project's current runner digest if the log holds none, labelled as a simulated test
+   * double when the runner is the injected seam. `none`: it writes nothing, for a test that is about the boundary requirement itself.
+   */
+  boundary?: 'auto' | 'none';
 }
 
 /** Runner that fails the test if anything invokes it (NFR-02: local commands make no model call). */
@@ -101,6 +111,7 @@ export function makeHarness(o: HarnessOptions = {}): Harness {
     write(rel, text) { const p = join(repo.root, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); },
     async run(...argv) {
       out.length = 0; err.length = 0;
+      if ((o.boundary ?? 'auto') === 'auto' && ((argv[0] === 'run' && argv.includes('autonomous')) || (argv[0] === 'resume' && !argv.includes('--inspect')))) ensureReceipt(harness, !o.noRunner);
       const code = await main(argv, io);
       return { code, out: out.join(''), err: err.join('') };
     },
@@ -108,6 +119,26 @@ export function makeHarness(o: HarnessOptions = {}): Harness {
   };
   if (o.key !== false) initApprovalKeyFor(harness);
   return harness;
+}
+
+/**
+ * The owner's measurement step (WP5), for tests that run autonomously and are not about the boundary: one passing receipt, signed with the
+ * project's real key by the real `receiptEvent`, bound to the digest the CLI will compute. A no-op when the log already holds a receipt.
+ */
+export function ensureReceipt(h: Harness, simulated: boolean): void {
+  const policy = loadPolicy(h.repo.root);
+  if (!policy.ok) return;
+  const stateDir = stateDirFor(h, policy.value.projectId);
+  const signer = openApprovalSigner({ stateDir });
+  const store = openRunStore(stateDir, h.clock);
+  if (!signer.ok || !store.ok) return;
+  const events = store.value.read();
+  if (!events.ok || events.value.some((e) => e.type === 'boundary.receipt')) return;
+  const digest = runnerDigest(policy.value.runner, h.io.platform, { cwd: h.repo.root, env: h.io.env });
+  store.value.append(receiptEvent(signer.value, buildReceipt({
+    projectId: policy.value.projectId, runnerDigest: digest, probes: PROBE_IDS.map((id) => ({ id, verdict: 'contained' as const })), checkedAt: h.clock.now(),
+    platform: h.io.platform, nodeVersion: process.version, ...(simulated ? { noteSuffix: SIMULATED_RECEIPT_NOTE } : {}),
+  })));
 }
 
 /** A valid recipe whose single required check runs the real node binary. */
@@ -155,7 +186,7 @@ export function exportProject(h: Harness): string {
   return dest;
 }
 
-export function withRun(o: Pick<HarnessOptions, 'objectFormat' | 'key'> = {}) {
+export function withRun(o: Pick<HarnessOptions, 'objectFormat' | 'key' | 'boundary'> = {}) {
   const r = roles({ maker: makerWrites(GOOD_FILES), checker: checkerPasses() });
   return makeHarness({ runner: r.runner, ...o });
 }

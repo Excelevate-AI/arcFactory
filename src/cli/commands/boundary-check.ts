@@ -3,7 +3,7 @@ import { isSimulated } from '../../bridge/index.ts';
 import { runnerDigest } from '../../boundary/digest.ts';
 import { measureBoundary } from '../../boundary/measure.ts';
 import { PROBE_IDS, PROBE_TITLES } from '../../boundary/probes.ts';
-import { buildReceipt, DEFAULT_VALID_DAYS, MAX_VALID_DAYS, receiptEvent } from '../../boundary/receipt.ts';
+import { buildReceipt, DEFAULT_VALID_DAYS, MAX_VALID_DAYS, receiptEvent, SIMULATED_RECEIPT_NOTE } from '../../boundary/receipt.ts';
 import { buildReport, NOT_PROVEN, writeReport } from '../../boundary/report.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import { signerFor } from '../approvals.ts';
@@ -98,7 +98,7 @@ export async function run(args: string[], io: Io): Promise<number> {
 
   const receipt = buildReceipt({
     projectId: ctx.policy.projectId, runnerDigest: digest, probes: measurement.probes.map((f) => ({ id: f.id, verdict: f.verdict })), checkedAt: new Date(measurement.checkedAt),
-    validDays: days, platform: io.platform, nodeVersion: process.version, ...(simulated ? { noteSuffix: 'The runner measured was a simulated test double.' } : {}),
+    validDays: days, platform: io.platform, nodeVersion: process.version, ...(simulated ? { noteSuffix: SIMULATED_RECEIPT_NOTE } : {}),
   });
   const usable = receipt.result === 'passing';
   const report = buildReport({

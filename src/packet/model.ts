@@ -1,7 +1,7 @@
 import { redactInto } from './redact.ts';
 import type { RedactTally } from './redact.ts';
 import type {
-  AcceptanceRow, BuildPacketInput, CheckerRow, EvidenceState, PacketJson, ReceiptRow, SourceRef, SourceRow, SourceState,
+  AcceptanceRow, BoundaryRow, BuildPacketInput, CheckerRow, EvidenceState, PacketJson, ReceiptRow, SourceRef, SourceRow, SourceState,
 } from './types.ts';
 
 export const READY_LINE = 'READY FOR OWNER REVIEW (not accepted, not merged, not deployed)';
@@ -29,6 +29,25 @@ function sourceState(s: SourceRef, input: BuildPacketInput): SourceState {
 function worst(states: SourceState[]): SourceState {
   for (const bad of ['UNAVAILABLE', 'STALE'] as const) if (states.includes(bad)) return bad;
   return states.includes('unverified') ? 'unverified' : 'ok';
+}
+
+export const BOUNDARY_NOT_VERIFIED_LINE = "Boundary: NOT VERIFIED. The maker ran with the owner's user permissions; arcFactory did not measure containment (ADR-004).";
+
+/** The boundary row. No input is NOT VERIFIED, so a packet can never read an unverified boundary as an absent line. */
+function boundaryRow(input: BuildPacketInput, sourceOf: (kind: SourceRef['kind']) => string): BoundaryRow {
+  const b = input.boundary;
+  if (b === undefined || !b.verified) {
+    return {
+      verified: false, line: BOUNDARY_NOT_VERIFIED_LINE, reason: b === undefined ? 'not_supplied' : b.reason, receiptId: null, runnerDigest: null, checkedAt: null,
+      validUntil: null, simulated: false, source: 'no current passing boundary.receipt',
+    };
+  }
+  return {
+    verified: true,
+    line: `Boundary: verified for runner configuration ${b.runnerDigest.slice(0, 12)}: receipt ${b.receiptId}, checked ${b.checkedAt}, valid until ${b.validUntil}. A measurement of that one configuration, not a guarantee of containment (ADR-004).${b.simulated ? ' The measured runner was a SIMULATED test double.' : ''}`,
+    reason: null, receiptId: b.receiptId, runnerDigest: b.runnerDigest.slice(0, 12), checkedAt: b.checkedAt, validUntil: b.validUntil, simulated: b.simulated,
+    source: sourceOf('event'),
+  };
 }
 
 /** Build the single validated model both renderings come from. Every string is redacted once, here. */
@@ -133,6 +152,7 @@ export function buildModel(input: BuildPacketInput): Model {
     checksObservedAt: observed.length ? observed[observed.length - 1]! : null,
     sourcesCheckedAt: checked.length ? checked[checked.length - 1]! : null,
     acceptance, receipts, checker,
+    boundary: boundaryRow(input, refsOfKind),
     knownGaps: [...input.knownGaps],
     pendingApprovals: input.pendingApprovals.map((a) => ({ action: a.action, target: a.target })),
     reproduction: [...input.reproduction],

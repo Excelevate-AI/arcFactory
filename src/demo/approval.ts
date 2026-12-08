@@ -7,7 +7,12 @@ import type { Clock, ProjectMap } from '../domain/types.ts';
 import { approvalRecordFor } from '../plan/index.ts';
 import { planApprovalPayload, readApprovalLedger, signatureCheckFor } from '../policy/index.ts';
 import type { PlanApprovalRecord, SignatureCheck } from '../policy/index.ts';
-import { initApprovalKey, openApprovalSigner, openRunStore } from '../store/index.ts';
+import { initApprovalKey, openApprovalSigner, openApprovalVerifier, openRunStore } from '../store/index.ts';
+import { runnerDigest } from '../boundary/digest.ts';
+import { gatherBoundary } from '../boundary/enforce.ts';
+import type { BoundaryEvidence } from '../boundary/enforce.ts';
+import { PROBE_IDS } from '../boundary/probes.ts';
+import { buildReceipt, receiptEvent, SIMULATED_RECEIPT_NOTE } from '../boundary/receipt.ts';
 import type { ApprovalSigner } from '../store/index.ts';
 
 /** The demo's key lives beside its state dir, never inside it (the same layout the CLI uses). */
@@ -44,4 +49,27 @@ export function approveDemoPlan(map: ProjectMap, stateDir: string, keysDir: stri
   const records = readApprovalLedger(events.value, check).planApprovals;
   if (records.length === 0) throw new Error('the demo plan approval did not verify through the ledger');
   return records;
+}
+
+/**
+ * The demo's stand-in for the owner having run `arcfactory boundary-check` on the scripted runner (WP5): autonomous mode needs a current
+ * passing receipt, so the harness appends one, signed with the demo key by the real `receiptEvent`, and reads it back through the real
+ * `gatherBoundary`. SIMULATED twice over: the runner is the bridge's scripted test double, and its "measurement" is the harness saying so;
+ * the receipt's own note says it measured a simulated test double, and nothing here is evidence that any real runner contains a maker.
+ */
+export function measureDemoRunner(projectId: string, stateDir: string, keysDir: string, clock: Clock): BoundaryEvidence {
+  const opened = openRunStore(stateDir, clock);
+  if (!opened.ok) throw new Error(opened.errors.join('; '));
+  const { signer } = initDemoKey(stateDir, keysDir, clock);
+  const digest = runnerDigest(undefined, process.platform);
+  opened.value.append(receiptEvent(signer, buildReceipt({
+    projectId, runnerDigest: digest, probes: PROBE_IDS.map((id) => ({ id, verdict: 'contained' as const })), checkedAt: clock.now(),
+    platform: process.platform, nodeVersion: process.version, noteSuffix: SIMULATED_RECEIPT_NOTE,
+  })));
+  const events = opened.value.read();
+  const verify = openApprovalVerifier({ stateDir, keysDir });
+  if (!events.ok || !verify.ok) throw new Error('the demo boundary receipt could not be read back');
+  const evidence = gatherBoundary({ events: events.value, projectId, runnerDigest: digest, now: clock.now(), verify: verify.value, runnerInjected: true });
+  if (!evidence.verified) throw new Error(`the demo boundary receipt did not verify: ${evidence.reason}`);
+  return evidence;
 }

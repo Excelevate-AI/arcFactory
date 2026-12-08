@@ -27,6 +27,18 @@ export function renderMarkdown(j: PacketJson): string {
   L.push('## Status', '');
   L.push(...bullets(j.reasons, 'All gates reported by the controller hold. This is not acceptance, a merge or a deployment.'));
 
+  L.push('## Boundary', '');
+  L.push(escapeControl(j.boundary.line), '');
+  L.push(...table(['Field', 'Value'], [
+    ['State', j.boundary.verified ? 'verified' : 'NOT VERIFIED'],
+    ['Reason', j.boundary.reason ?? 'none'],
+    ['Receipt', j.boundary.receiptId ?? 'none'],
+    ['Runner digest', j.boundary.runnerDigest ?? 'none'],
+    ['Checked at', j.boundary.checkedAt ?? 'none'],
+    ['Valid until', j.boundary.validUntil ?? 'none'],
+    ['Source', j.boundary.source],
+  ]));
+
   L.push('## Outcome and candidate identity', '');
   L.push(...table(['Field', 'Value', 'Source', 'State'], [
     ['Project', j.projectId, '', ''],

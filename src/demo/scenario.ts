@@ -21,7 +21,7 @@ import { CHILD_ENV } from './child.ts';
 import type { ChildConfig } from './child.ts';
 import { evaluateAssertions } from './assertions.ts';
 import { authSources, createDemoRepo, DEMO_OWNER, FIXTURE_SECRET, PROOF_DIR, withExportDestination } from './fixture.ts';
-import { approveDemoPlan, demoKeysDir } from './approval.ts';
+import { approveDemoPlan, demoKeysDir, measureDemoRunner } from './approval.ts';
 import { gatePath, malformedRoleResult, realCheckCatches, states, testRunnerFault } from './variants.ts';
 import { verifyPacketFromRepoOnly } from './teammate.ts';
 import type { TeammateReadback } from './teammate.ts';
@@ -75,11 +75,14 @@ async function scenario(opts: DemoOptions): Promise<DemoResult> {
   const stateDir = join(dir, 'state');
   const planApprovals = approveDemoPlan(map.value, stateDir, demoKeysDir(dir), clock);
   say.line(HARNESS, `plan approval: the harness signs the approval of plan revision ${map.value.revision} as the fictional approver ${DEMO_OWNER} (SIMULATED) and the run reads it back through the signed ledger; the approval block in map.json alone would admit nothing`);
+  // Autonomous mode needs a current passing boundary receipt (WP5): the harness plays the owner who ran boundary-check on the scripted runner.
+  const boundary = measureDemoRunner(policy.value.projectId, stateDir, demoKeysDir(dir), clock);
+  say.line(HARNESS, 'boundary: autonomous mode needs a current passing boundary receipt, so the harness signs one for the scripted runner (SIMULATED: a test double was "measured"; this says nothing about any real runner, and Gate 4 is NOT met)');
   const planEvents = openRunStore(stateDir, clock);
   if (!planEvents.ok) throw new Error(planEvents.errors.join('; '));
   const logged = planEvents.value.read();
   if (!logged.ok) throw new Error(logged.errors.join('; '));
-  const statusBefore = projectStatus({ map: map.value, policy: policy.value, events: logged.value, now: clock.now().toISOString() });
+  const statusBefore = projectStatus({ map: map.value, policy: policy.value, events: logged.value, now: clock.now().toISOString(), boundary });
   const statusText = renderStatus(statusBefore);
   say.block(OBSERVED, 'status before the run (from the approved map and an empty run log):', statusText);
 
@@ -90,7 +93,7 @@ async function scenario(opts: DemoOptions): Promise<DemoResult> {
   // The child runs the real controller and is killed hard right after its first observed check receipt.
   const crashAt = 'check.receipt:CHK-identity';
   const child = spawnSync(process.execPath, [CHILD_PATH], {
-    env: { ...process.env, NODE_NO_WARNINGS: '1', [CHILD_ENV]: JSON.stringify({ repoRoot: repo.root, stateDir, runId: RUN_ID, crashAt, planApprovals } satisfies ChildConfig) },
+    env: { ...process.env, NODE_NO_WARNINGS: '1', [CHILD_ENV]: JSON.stringify({ repoRoot: repo.root, stateDir, runId: RUN_ID, crashAt, planApprovals, boundary } satisfies ChildConfig) },
     encoding: 'utf8', windowsHide: true,
   });
   if (child.status !== 137) throw new Error(`the demo child did not die at ${crashAt}: status ${String(child.status)}\n${child.stdout}\n${child.stderr}`);
@@ -100,7 +103,7 @@ async function scenario(opts: DemoOptions): Promise<DemoResult> {
   if (!opened.ok) throw new Error(opened.errors.join('; '));
   const store = opened.value;
   const readEvents = (): RunEvent[] => { const e = store.read(); if (!e.ok) throw new Error(e.errors.join('; ')); return e.value; };
-  const statusNow = (): StatusModel => projectStatus({ map: map.value, policy: policy.value, events: readEvents(), now: clock.now().toISOString() });
+  const statusNow = (): StatusModel => projectStatus({ map: map.value, policy: policy.value, events: readEvents(), now: clock.now().toISOString(), boundary });
 
   const eventsBefore = readEvents();
   const receiptsBefore = eventsBefore.filter((e) => e.type === 'check.receipt').map((e) => e.data as unknown as CheckReceipt);
@@ -119,7 +122,7 @@ async function scenario(opts: DemoOptions): Promise<DemoResult> {
   const runner = demoRunner({ makers: [makerWrites(authSources.good)], checkers: [checkerFinds(), checkerPasses()] });
   const deps: ControllerDeps = {
     repoRoot: repo.root, stateDir, store, policy: withExportDestination(policy.value, repo.root), map: map.value, runner, clock,
-    mode: 'autonomous', ids: makeIdSource('resume'), planApprovals,
+    mode: 'autonomous', ids: makeIdSource('resume'), planApprovals, boundary,
   };
   const resumed = await resumeRun(deps);
   const outcome = resumed.outcome;

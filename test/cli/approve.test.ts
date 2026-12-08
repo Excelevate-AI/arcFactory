@@ -102,7 +102,7 @@ test('approve signs what it records; the key sits outside the state dir; an appr
   const h = withRun({ key: false });
   try {
     const dest = exportProject(h);
-    await h.run('run', 'S1', '--yes-risk', '--mode', 'autonomous');
+    await h.run('run', 'S1', '--yes-risk', '--mode', 'guided');
     const stateDir = stateDirOf(h);
     assert.equal(existsSync(approvalKeyFile({ stateDir })), false, 'no key until the owner runs init');
     assert.equal((await h.run('approve', 't-decision-1', '--as', 'richard', '--yes')).code, 1, 'approving does not create it');

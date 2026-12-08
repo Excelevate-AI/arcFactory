@@ -98,7 +98,14 @@ export interface ProjectPolicy {
   runner?: { command: string; args: string[]; timeoutMs?: number };
   /** The named person who may authorize release (AF-035). Absent or blank: nobody is named, and no sheet claims otherwise. */
   releaseAuthority?: string;
+  /**
+   * What kind of repository this is (WP5). `internal`, `client` and `public` make a current passing boundary receipt a precondition of every
+   * maker launch; `fictional` and absent ("undeclared") do not, for a guided run. Autonomous mode always needs the receipt.
+   */
+  repositoryClass?: RepositoryClass;
 }
+
+export type RepositoryClass = 'fictional' | 'internal' | 'client' | 'public';
 
 /** Exact code identity for a slice attempt. */
 export interface Candidate {
@@ -233,7 +240,7 @@ export const systemClock: Clock = { now: () => new Date() };
 
 export type StopReason =
   | 'ready' | 'blocked' | 'max_attempts' | 'repeated_finding' | 'wall_clock'
-  | 'cancelled' | 'gate_open' | 'plan_not_approved' | 'scope_unresolved';
+  | 'cancelled' | 'gate_open' | 'plan_not_approved' | 'boundary_not_verified' | 'scope_unresolved';
 
 /**
  * Payload contract for `RunEvent.data`, per event type. Producers (controller, recovery) MUST emit

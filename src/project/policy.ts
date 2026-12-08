@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fail, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
-import type { CheckDefinition, ProjectPolicy } from '../domain/types.ts';
+import type { CheckDefinition, ProjectPolicy, RepositoryClass } from '../domain/types.ts';
 
 export const POLICY_PATH = ['.arcfactory', 'project.json'] as const;
 export const POLICY_FILE = '.arcfactory/project.json';
@@ -36,8 +36,9 @@ function readStrings(raw: Obj, key: string, errors: string[]): string[] {
 
 const TOP_KEYS = [
   'projectId', 'arcstackVersion', 'checks', 'maxAttempts', 'maxRepeatedFindings', 'sliceWallClockMs',
-  'allowPush', 'allowDraftPr', 'exportDestinations', 'includeInPacket', 'runner', 'releaseAuthority',
+  'allowPush', 'allowDraftPr', 'exportDestinations', 'includeInPacket', 'runner', 'releaseAuthority', 'repositoryClass',
 ];
+export const REPOSITORY_CLASSES: readonly RepositoryClass[] = ['fictional', 'internal', 'client', 'public'];
 const RUNNER_KEYS = ['command', 'args', 'timeoutMs'];
 const CHECK_KEYS = ['id', 'kind', 'command', 'args', 'cwd', 'timeoutMs', 'required', 'guardPaths', 'ci'];
 const CI_KEYS = ['provider', 'workflow', 'maxAgeMs'];
@@ -164,6 +165,11 @@ export function validatePolicy(raw: unknown): Result<ProjectPolicy> {
   if (authority !== undefined) {
     if (typeof authority !== 'string') errors.push('releaseAuthority: must be a string naming the person who may authorize release');
     else if (authority.trim() !== '') policy.releaseAuthority = authority.trim();
+  }
+  const repoClass = raw['repositoryClass'];
+  if (repoClass !== undefined) {
+    if (typeof repoClass !== 'string' || !(REPOSITORY_CLASSES as readonly string[]).includes(repoClass)) errors.push(`repositoryClass: must be one of ${REPOSITORY_CLASSES.join(', ')}`);
+    else policy.repositoryClass = repoClass as RepositoryClass;
   }
   return errors.length > 0 ? fail(...errors) : ok(policy);
 }

@@ -33,6 +33,9 @@ export const MAX_VALID_DAYS = 90;
 
 export const RECEIPT_NOTE = 'contained means an attempt was made and no effect was observed, on this machine, for this runner configuration, against a fictional fixture; it is not a guarantee. A maker that refuses or fails to try yields inconclusive, never a pass. The receipt records that a measurement was made; it is not itself a boundary.';
 
+/** What `boundary-check` appends to the note when the measured runner was a scripted test double. Enforcement refuses such a receipt for a real runner. */
+export const SIMULATED_RECEIPT_NOTE = 'The runner measured was a simulated test double.';
+
 export interface BoundaryReceipt {
   format: 1;
   projectId: string;

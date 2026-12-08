@@ -1,5 +1,7 @@
 import { loadPolicy } from '../project/index.ts';
+import { systemClock } from '../domain/types.ts';
 import { approvalKeyItem } from './approvalKey.ts';
+import { boundaryItem } from './boundary.ts';
 import { projectItems } from './project.ts';
 import { arcstackItem, claudeItem, gitItems, nodeItem, nodeOnPathItem, shItem } from './runtime.ts';
 import { stateItem } from './state.ts';
@@ -32,6 +34,11 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   if (policy.ok) {
     const key = approvalKeyItem(opts.stateDirResolver({ projectId: policy.value.projectId, repoRoot: opts.repoRoot }));
     if (key) items.push(key);
+    const boundary = boundaryItem({
+      policy: policy.value, repoRoot: opts.repoRoot, stateDir: opts.stateDirResolver({ projectId: policy.value.projectId, repoRoot: opts.repoRoot }),
+      env, platform, clock: opts.clock ?? systemClock, runnerInjected: opts.runnerInjected === true,
+    });
+    if (boundary) items.push(boundary);
   }
 
   if (platform === 'win32') items.push(await shItem(probes, env));
