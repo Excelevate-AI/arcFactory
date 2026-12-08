@@ -7,7 +7,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 
 const root = new URL('../../', import.meta.url);
-const read = (rel: string): string => readFileSync(new URL(rel, root), 'utf8');
+// Windows checkouts may convert line endings (core.autocrlf); these checks are about content, not line endings.
+const read = (rel: string): string => readFileSync(new URL(rel, root), 'utf8').replaceAll('\r\n', '\n');
 const pkg = JSON.parse(read('package.json')) as Record<string, unknown>;
 
 test('package.json: Apache-2.0, deliberately private, no runtime dependencies, metadata from the real repository only', () => {
