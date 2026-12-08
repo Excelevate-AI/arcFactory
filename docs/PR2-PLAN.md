@@ -15,7 +15,7 @@ The target is both: **everything they do for adoption and visibility, on top of 
 
 ## Clean-room rule
 
-We take concepts, never text. No copied code, command names, prompt wording, document prose or figure. Each idea gets our own name and our own implementation, shaped by our event log and signed records. The README credits the study under "Related work", as they credit theirs.
+We take concepts, never text. No copied code, command names, prompt wording, document prose or figure. Each idea gets our own name and our own implementation, shaped by our event log and signed records. The README does not name the study (decided: no credit line needed).
 
 | Concept (theirs, in plain words) | Ours |
 |---|---|
@@ -77,11 +77,11 @@ Evaluated learning of rules (baseline/candidate, holdout), bounded autonomy gran
 ## Unchanged and still owed (Gate 4)
 PR2 does not close N8 and N9. Still required, in order: Gate 0 live run on Windows 11 (you), an isolation profile for the maker (WSL2 or Docker first, a low-privilege local account as fallback), a passing `boundary-check` on that profile, independent review #3, then ADR-005. Until then every README, floor banner and release note says: alpha, your own repositories only, not safe for client code or unattended runs.
 
-## Decisions I need from you
-1. **Licence** for the open-source release. Recommendation: Apache-2.0 (explicit patent grant, friendlier to client engineers' companies); MIT is the simpler alternative.
-2. **Public name and package name** (arcFactory is the working name).
-3. **Is the Genesis author a colleague or contact?** Not needed to proceed (clean-room), but if so we should credit and tell them.
-4. **Approvals from the UI stay forbidden** (my recommendation, and the plan assumes it). Say so if you want it revisited later with a hardware key.
+## Decisions (settled 8 December 2026)
+1. **Licence: Apache-2.0.** Applied in workstream F (LICENSE, NOTICE, package metadata).
+2. **Name: arcFactory** for the product and the package.
+3. **No credit line for the studied kit.** The work is clean-room (concepts only), so no attribution is required; the README will not name it.
+4. **Approvals from the UI stay forbidden.** Revisit later only with hardware-key approvals.
 
 ## Order and exit
 A → B → C → D → E → F. PR2 is ready when each workstream's "done when" holds, CI is green on both platforms, TRACEABILITY and the README say exactly what is and is not proved, and nothing claims Gate 4. I will not merge PR2 without your say-so.
