@@ -196,11 +196,11 @@ Status key: `covered` means a named test fails if the behaviour is removed. `par
 | NFR-02 | covered (updated) | `test/cli/offline.test.ts`, `test/cli/status.test.ts` (sentinels; `release` added), and `test/cli/offline-demo.test.ts` ("arcfactory demo runs end to end with no network at all and exits 0", under `unshare -rn`, with a companion test showing a loopback connection fails inside it). Linux only: skipped with its reason where `unshare` is not permitted, and not run on Windows. The demo's role outputs are simulated, so "no model turn" for a real runner is the sentinels' claim, not this test's. |
 | NFR-03 | partial | Strong coverage of stale head, wrong head, weakened tests, malformed role results, stale CI, gates, replayed and forged approvals, and an exported tree that is the committed tree (`test/readiness/*`, HOLDS, four mutants killed, h2). Every false-ready path found on the common route is fixed (D1a, D1b, D11, D18, D5, D6, N1 to N6, N13). Open: a hostile same-user process can still reach ready by the documented limits (N7 echoed digest, N9 and N10 key, N12 plan file). "Zero false ready" holds against a maker confined to its worktree, not against one with the owner's privileges. |
 | NFR-04 | covered (updated) | `test/store/effects.test.ts`, `test/recovery/{effects,faults,snapshot,gate-resume}.test.ts`, HOLDS repeated resume and export retry, `test/cli/plan-crash.test.ts` (a hard kill during `plan approve`). The controller itself performs only workspace creation and packet export. |
-| NFR-05 | not verifiable here | Human timed readback. `test/demo/teammate.ts` is a scripted proxy. |
-| NFR-06 | partial | No ANSI or box drawing in status and packet. Screen reader and keyboard readback on Windows is not verifiable here. |
+| NFR-05 | not verifiable here | Human timed readback. `test/demo/teammate.ts` is a scripted proxy. The factory floor (`docs/FLOOR.md`) adds a first screen meant to be readable by a stranger; the timed readback of that screen is **owed** and not claimed. |
+| NFR-06 | partial | No ANSI or box drawing in status and packet. Screen reader and keyboard readback on Windows is not verifiable here. The floor page adds machine checks (contrast pairs, no mutating control, keyboard walk by script in one browser) but no screen-reader pass: **owed**. No conformance is claimed. |
 | NFR-07 | covered (updated) | `test/store/state-dir.test.ts`, `test/packet/export.test.ts`, HOLDS other-project export and hostile project ids, `test/cli/clean.test.ts` ("clean without --yes on a pipe prints exactly what it would remove ... and removes nothing"; "clean --yes removes this project's state, workspaces, staged packets and key, and leaves the repository's own files and another project untouched"; the terminal prompt; "refuses while a run holds the writer lock"; no model or network call). Broken on purpose (the key not removed): the removal test fails. A packet the owner already exported into the repository is the owner's file and is kept. |
 | NFR-08 | partial | `test/cli/usage.test.ts`, `test/doctor/repairs.test.ts`, per-command error-shape assertions. Missing: the guided recovery exercise is human. D17 is fixed. |
-| NFR-09 | not verifiable here | Timed fresh-user task. |
+| NFR-09 | not verifiable here | Timed fresh-user task. The floor's "what is blocked from the first screen" readback is part of this and is **owed**. |
 
 ### Release gates
 
@@ -227,6 +227,24 @@ Written by the implementer of workstream A, not by an independent reviewer. Thes
 | Adoption end to end: three differently shaped repositories (Node, Python, mixed Node + Python + Makefile) survey, enroll, handbook, skill, doctor, plan validate and a first slice to `ready_for_owner_review` | covered by tests on Linux, with scripted roles; Windows CI pending | `test/adopt/e2e.test.ts` (also a SHA-256 repository, a path with spaces and non-ASCII characters, a real child process through `bin/arcfactory.mjs`) | The maker and checker are `scriptedRunner` and say so (`SIMULATED`). Checks that need an interpreter or `make` are proposals only; the Python fixture's first slice runs a node check the owner substituted in the recipe. No real model, Claude Code or arcStack role has run through any of this (Gate 0). |
 
 Mutation check (implementer, on the working tree, each restored afterwards): survey writes a file; survey executes a package script; the Git `core.fsmonitor` override removed; the symlink-following walk; control characters not stripped; a shell string accepted as a proposed command; the Windows `.cmd` argument check removed; enroll overwrites an existing recipe; enroll ignores a dirty tree; enroll's existing-recipe check removed; handbook drops content outside its block; handbook not idempotent; handbook loses CRLF; handbook accepts a begin marker without an end; handbook follows a symlink out of the repository; skill overwrites a file without our marker. Each made at least one named test fail.
+
+## Factory floor (PR2 workstream B)
+
+`arcfactory floor` (`docs/FLOOR.md`). These rows are evidence for the floor only; they do not change the counts below.
+
+| Property | Status | Evidence, or what is missing |
+|---|---|---|
+| Derived, never authoritative: a pure function of the log and signed records, no second store | covered | `test/floor/model.test.ts` (every state placed once, Unplaced never dropped, determinism, no input removes the Gate 4 sentence), `test/floor/cli.test.ts` (run log byte-identical after `floor`, nothing created), `test/demo/floor.test.ts` and the demo's `floor-derived-only` check |
+| Every claim cites an event or says why it cannot | covered | `test/floor/model.test.ts` (each cited number exists), `test/floor/render.test.ts` (each cited number is linked and appears in the Log), the demo's `floor-citations-exist` |
+| Read-only: no form, no approve/run/merge/push control, GET and HEAD only | covered | `test/floor/render.test.ts` (no form, handler, style attribute or mutating fetch in either mode), `test/floor/server.test.ts` (405 with `Allow`, no CORS) |
+| Hostile project text is escaped and cannot reach markup | covered | `test/floor/render.test.ts`, `test/floor/model.test.ts` (hostile ids, titles, paths, control characters) |
+| Live server: loopback only, per-session token, Host and Origin checks, no file reach | covered | `test/floor/server.test.ts`, `test/floor/cli.test.ts` (canary file not served by any path form). Loopback is not a sandbox: unsuitable for a confidential repository on a shared host. |
+| Static snapshot: one self-contained file, never overwrites a file it did not write, never writes through a link | covered | `test/floor/cli.test.ts` (the symbolic-link case is skipped on Windows runners) |
+| `--open` never uses a shell string; tests need no browser | covered | `test/floor/cli.test.ts` (fixed argument vector, hostile targets refused, source scan) |
+| Colour contrast of the palette | covered by computation | `test/floor/contrast.test.ts` (a test-local WCAG luminance function over every listed pair, both themes); computed contrast in a real browser by `scripts/floor-visual-check.mjs` (manual) |
+| Keyboard operation, reduced motion, narrow screens | partial | `scripts/floor-visual-check.mjs` (manual, one browser: Chromium via Playwright). Not part of `npm test`. |
+| Screen-reader readback (NFR-06) | **owed** | Not done. No conformance to any accessibility standard is claimed. |
+| Timed readback by a stranger (NFR-05, NFR-09) | **owed** | Not done. The plan's done-condition names it; nothing here claims it. |
 
 ## Counts
 

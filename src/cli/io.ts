@@ -26,4 +26,8 @@ export interface Io {
    * (for example "map.json:renamed"); a test's hook kills the process there. Absent in production.
    */
   crashAt?: (point: string) => void;
+  /** Opens a page in the default browser; resolves whether it started. Absent: the real launcher (`cli/browser.ts`). Tests inject one so nothing opens. */
+  openBrowser?: (target: string) => Promise<boolean>;
+  /** Ends a long-running command (`floor`) as Ctrl-C does. Absent: the command listens for SIGINT and SIGTERM. */
+  stop?: AbortSignal;
 }

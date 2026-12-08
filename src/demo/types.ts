@@ -2,6 +2,7 @@ import type { Approval, CheckerFinding, Clock, Sha } from '../domain/types.ts';
 import type { StatusModel } from '../status/index.ts';
 import type { Rerun } from './checkout.ts';
 import type { TeammateReadback } from './teammate.ts';
+import type { DemoFloor } from './floor.ts';
 
 export interface DemoOptions {
   clock?: Clock;
@@ -29,6 +30,8 @@ export interface DemoResult {
   artifacts: string[];
   /** Places (files or transcript) where the fixture's fake credential appeared in generated output. Must be empty. */
   secretLeaks: string[];
+  /** The factory-floor snapshot the demo wrote and what was observed about it. Its assertions are held to the same standard as `assertions` but are listed apart. */
+  floor?: DemoFloor;
   /** The demo directory (repo, private state, workspaces). Kept so the artifacts can be inspected. */
   dir: string;
   repoDir: string;

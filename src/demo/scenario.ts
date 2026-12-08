@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { staleReceipts } from '../checks/index.ts';
-import { decideAction } from '../policy/index.ts';
+import { approvalSignedPayload, decideAction } from '../policy/index.ts';
 import { exportSlicePacket, makeIdSource, workspaceDirFor } from '../controller/index.ts';
 import type { ControllerDeps } from '../controller/index.ts';
 import type { Approval, CheckReceipt, CheckerFinding, Clock, RunEvent, Sha } from '../domain/types.ts';
@@ -21,7 +21,8 @@ import { CHILD_ENV } from './child.ts';
 import type { ChildConfig } from './child.ts';
 import { evaluateAssertions } from './assertions.ts';
 import { authSources, createDemoRepo, DEMO_OWNER, FIXTURE_SECRET, PROOF_DIR, withExportDestination } from './fixture.ts';
-import { approveDemoPlan, demoKeysDir, measureDemoRunner } from './approval.ts';
+import { approveDemoPlan, demoKeysDir, initDemoKey, measureDemoRunner } from './approval.ts';
+import { buildDemoFloor } from './floor.ts';
 import { gatePath, malformedRoleResult, realCheckCatches, states, testRunnerFault } from './variants.ts';
 import { verifyPacketFromRepoOnly } from './teammate.ts';
 import type { TeammateReadback } from './teammate.ts';
@@ -199,6 +200,12 @@ async function scenario(opts: DemoOptions): Promise<DemoResult> {
     grantedAt: grantedAt.toISOString(), expiresAt: new Date(grantedAt.getTime() + 3_600_000).toISOString(),
   };
   say.line(HARNESS, `AUTO-APPROVED by the demo harness acting as the stated fictional approver '${DEMO_OWNER}' (not a person; approves nothing real): export_packet to ${PROOF_DIR}, candidate ${finalHead.slice(0, 7)}, expires in 1h`);
+  // The fictional owner's approval is recorded the way `arcfactory packet export --as` records a person's: a signed approval.granted
+  // that settles the waiting item. Without it the controller's own "approval X was used" record would cite an unsigned approval and the
+  // ledger would (correctly) flag it, which is a false alarm that only the demo harness could cause.
+  const demoSigner = initDemoKey(stateDir, demoKeysDir(dir), clock).signer;
+  const granted = { id: withoutApproval.status === 'waiting' ? withoutApproval.item.id : approval.id, approvalId: approval.id, action: approval.action, target: approval.target, candidateHead: finalHead, approval };
+  store.append({ type: 'approval.granted', runId: RUN_ID, sliceId: outcome.sliceId, data: { ...granted, approvalMac: demoSigner.sign(approvalSignedPayload(granted)) } });
   let manifestShown: string[] = [];
   const exported = await exportSlicePacket(deps, outcome, {
     destination: exportDir, approval,
@@ -289,13 +296,21 @@ async function scenario(opts: DemoOptions): Promise<DemoResult> {
   }
   if (say.lines.some((l) => l.includes(FIXTURE_SECRET))) secretLeaks.push('transcript');
 
+  say.section('9. The factory floor, derived from this run');
+  say.line(HARNESS, "the floor picture below is built from this demo's own run log and signed records, with no second store; its data are SIMULATED and the page says so");
+  const floor = buildDemoFloor({
+    dir, stateDir, keysDir: demoKeysDir(dir), policy: policy.value, map: map.value, boundary, clock, finalHead, logPath: join(stateDir, 'events.jsonl'),
+  });
+  say.line(OBSERVED, `floor snapshot written to ${floor.path}; open it in a browser, or run "arcfactory floor" in a real project`);
+  for (const a of floor.assertions) say.line(CHECK, `${a.ok ? 'PASS' : 'FAIL'} ${a.id}: ${a.description} (${a.detail})`);
+
   const artifacts = [
     join(repo.root, 'docs', 'arcfactory', 'map.json'), join(repo.root, '.arcfactory', 'project.json'), join(stateDir, 'events.jsonl'),
-    ...exported.files,
+    ...exported.files, floor.path,
   ];
   const evidence = { dir, repoDir: repo.root, transcript: say.lines, orientation: { statusText, statusBefore }, judgment, recovery, packet, teammate, realCheckCatches: realVariant, blocked, humanOnly, gatePath: gate, secretLeaks };
   const assertions = evaluateAssertions(evidence);
   say.section('Assertions');
   for (const a of assertions) say.line(CHECK, `${a.ok ? 'PASS' : 'FAIL'} ${a.id}: ${a.description} (${a.detail})`);
-  return { ...evidence, ok: assertions.every((a) => a.ok), assertions, artifacts };
+  return { ...evidence, ok: assertions.every((a) => a.ok) && floor.assertions.every((a) => a.ok), assertions, artifacts, floor };
 }

@@ -40,6 +40,7 @@ arcfactory start "<goal>"
 arcfactory plan validate|show|approve|revise
 arcfactory plan promote-spike <spikeId> --evidence <path>... --map <file>
 arcfactory status [--json] [--source]
+arcfactory floor [--static] [--out <file>] [--open] [--port <n>]
 arcfactory run <sliceId> [--mode guided|autonomous] [--yes-risk]
 arcfactory resume [--inspect]
 arcfactory packet [export <dest>] [--slice <id>]
@@ -49,7 +50,7 @@ arcfactory clean [--yes]
 arcfactory demo
 ```
 
-Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. Every error prints the failed stage, whether work changed, the current candidate and one safe recovery action. `survey`, `enroll`, `handbook`, `skill`, `doctor`, `status`, `plan`, `packet`, `release`, `clean` and `init` make no model call and no network call (`arcfactory demo` is checked offline too, in an empty network namespace on Linux). `gate0` makes none either, unless you pass `--live --yes-risk`. `boundary-check --dry` makes none; without `--dry` it executes the configured runner.
+Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. Every error prints the failed stage, whether work changed, the current candidate and one safe recovery action. `survey`, `enroll`, `handbook`, `skill`, `doctor`, `status`, `floor`, `plan`, `packet`, `release`, `clean` and `init` make no model call and no network call (`arcfactory demo` is checked offline too, in an empty network namespace on Linux). `gate0` makes none either, unless you pass `--live --yes-risk`. `boundary-check --dry` makes none; without `--dry` it executes the configured runner.
 
 `release` prints the release decision sheet for the accepted candidate: its exact head, the required checks with their observed times, the unchecked gaps, the recovery reference and the release authority the owner named in the recipe (`releaseAuthority`). It shows who may decide; it performs and authorizes no merge, deploy or production exposure, and a candidate that moved after its ready label is `NOT PRESENTABLE` (exit 2). `clean` removes one project's private state, maker worktrees, staged packets and approval key after listing them; it refuses while a run holds the lock and never touches the repository's own files or another project. `plan promote-spike` writes a new, unapproved feature or product map from a spike and keeps the spike evidence; it needs a fresh `plan approve`.
 
@@ -68,6 +69,23 @@ Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. 
 `repositoryClass` is an optional recipe key (`"fictional"`, `"internal"`, `"client"` or `"public"`; anything else is refused). A refusal names the reason (`none`, `expired`, `digest_mismatch`, `failed`, `inconclusive`, `forged`, or `simulated`) and the repair `arcfactory boundary-check --yes-risk`. A receipt measured on a scripted test double satisfies only the injected test seam, never a configured real runner. `arcfactory status` always carries a `Boundary:` line, `arcfactory doctor` a read-only `boundary` item (a warning at most; it never blocks admission), and every proof packet states the boundary in plain words, `Boundary: NOT VERIFIED. The maker ran with the owner's user permissions; arcFactory did not measure containment (ADR-004).` when there is no current receipt.
 
 This is a check, not a boundary. A receipt is a measurement of one runner configuration on one machine at one time. A same-user maker that can read the approval key and append to the run log can still sign a passing receipt (N9), and a runner may behave differently when it is not being measured. N8, N9 and N10 stay open until an isolated runner profile exists (WP6); the two `todo` tests that record N8 and N9 stay `todo`, and N10 stays a detection-only test.
+
+## The factory floor
+
+`arcfactory floor` draws the factory as a line you can read left to right: Map, Ready, Maker, Checks, Checker, Repair, Owner review, Packet, with an explicit Unplaced lane for anything the floor does not know how to place. Each slice is a card at its station with its attempt, check receipts and what it is waiting on. The top of the page says in plain words what needs you next and gives the command to run. The boundary banner (verified for this runner, or NOT VERIFIED; Gate 4 not met; alpha) is always visible. Every claim names the event numbers it rests on.
+
+![The top of the factory floor for the demo run: a SIMULATED DEMO DATA line, the one next action, and a note](docs/assets/floor-demo-light.png)
+![The factory floor on a phone, dark theme](docs/assets/floor-phone-dark.png)
+
+*Both pictures are of the synthetic demo; every record shown is simulated, and the page says so.*
+
+```
+arcfactory floor --static            # one self-contained HTML file; prints its path; does not update
+arcfactory floor                     # live view on 127.0.0.1 behind a per-session token; Ctrl-C to stop
+arcfactory floor --out floor.html --open
+```
+
+It is read-only and derived: computed from the run log and the signed records, with no second store, and nothing on the page approves, runs, merges or pushes (its buttons copy a command for you to run yourself). The live view checks a token, the Host and the Origin, answers only `GET`, and is still unsuitable for a confidential repository on a shared host. It has been checked by script in one browser (keyboard walk, contrast, reduced motion, small screens) and **not** with a screen reader, and no timed readback by a stranger has been done: both are owed (see `docs/FLOOR.md` and `docs/TRACEABILITY.md`). It makes no claim of accessibility conformance.
 
 ## Adopting an existing repository
 
@@ -109,6 +127,7 @@ None of this is a security boundary: the handbook and the skill are instructions
 | `src/project`, `src/doctor`, `src/status` | Recipe, prerequisites, one-screen status |
 | `src/adapters/claude-code`, `src/gate0` | Claude Code role adapter and the Gate 0 checklist and evidence report (unrun against the real pair) |
 | `src/release` | The release decision sheet (`arcfactory release`): a read-only view over the status model |
+| `src/floor` | The factory floor (`arcfactory floor`): a pure model, one renderer for a static file and a live loopback view, and the loopback server; see `docs/FLOOR.md` |
 | `src/clean` | `arcfactory clean`: plan and remove one project's private footprint |
 | `src/adopt` | Adoption: static survey, check/guard proposals, enroll, handbook block, skill install (read-only or dry by default) |
 | `skills/arcfactory` | The skill text `arcfactory skill install` copies |

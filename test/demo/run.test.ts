@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runDemo } from '../../src/demo/index.ts';
 import type { DemoOptions, DemoResult } from '../../src/demo/index.ts';
@@ -58,6 +58,20 @@ test('runDemo prints what failed and exits 1 when an assertion did not hold', as
   assert.match(text, /RESULT: FAIL: 1 of 2 assertions did not hold\.\n$/);
 });
 
+test('runDemo lists the factory-floor checks apart, keeps the walkthrough count, and fails when a floor check does not hold', async () => {
+  const floor = { path: '/tmp/arcfactory-demo-x/floor/floor.html', assertions: [{ id: 'floor-a', description: 'a floor claim', ok: true, detail: 'fine' }, { id: 'floor-b', description: 'another floor claim', ok: false, detail: 'broken' }] };
+  const { io, out } = fakeIo();
+  const code = await runDemo(io, canned({ floor, ok: false }));
+  const text = out.join('');
+  assert.equal(code, 1);
+  assert.match(text, /Factory floor: 1 of 2 floor checks held \(OBSERVED by the harness over the snapshot it wrote; the data it shows are SIMULATED\)\.\n/);
+  assert.match(text, /FAILED: floor-b: another floor claim \(broken\)\n/);
+  assert.match(text, /RESULT: FAIL: all 2 assertions held, but 1 of 2 floor checks did not hold\.\n$/);
+  const ok = fakeIo();
+  assert.equal(await runDemo(ok.io, canned({ floor: { ...floor, assertions: [floor.assertions[0]!] } })), 0);
+  assert.match(ok.out.join(''), /RESULT: PASS: all 2 assertions held\./, 'the walkthrough count is not changed by the floor checks');
+});
+
 test('runDemo reports a crashed scenario on stderr and exits 1', async () => {
   const { io, err } = fakeIo();
   const code = await runDemo(io, async () => { throw new Error('git is not installed'); });
@@ -74,6 +88,10 @@ test('arcfactory demo runs the real scenario end to end and exits 0', { timeout:
   try {
     assert.equal(code, 0, text.slice(-1500));
     assert.match(text, /RESULT: PASS: all 19 assertions held\./);
+    assert.match(text, /Factory floor: 6 of 6 floor checks held/);
+    const snapshot = /^ {2}(.+floor[\\/]floor\.html)$/m.exec(text)?.[1];
+    assert.ok(snapshot && existsSync(snapshot), 'the floor snapshot is among the artifacts and exists');
+    assert.match(readFileSync(snapshot, 'utf8'), /SIMULATED DEMO DATA/);
     assert.match(text, /\[SIMULATED role output\] checker finding F-1 on candidate [0-9a-f]{7}: searchExcerpts returns an excerpt of another team's document\n/);
     assert.match(text, /\[OBSERVED by controller\] child process hard-killed \(exit 137\)/);
   } finally { if (dir) rmSync(dir, { recursive: true, force: true }); }

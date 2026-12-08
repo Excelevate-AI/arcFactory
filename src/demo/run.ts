@@ -22,10 +22,18 @@ export async function runDemo(io: Io, scenario: (opts: DemoOptions) => Promise<D
   for (const a of result.artifacts) out(`  ${a}`);
   const failed = result.assertions.filter((a) => !a.ok);
   for (const a of failed) out(`FAILED: ${a.id}: ${a.description} (${a.detail})`);
-  if (failed.length === 0 && result.ok) {
+  // The factory-floor checks are listed apart from the walkthrough's own assertions, so that count stays what it always was.
+  const floorChecks = result.floor?.assertions ?? [];
+  const floorFailed = floorChecks.filter((a) => !a.ok);
+  if (floorChecks.length > 0) {
+    out(`Factory floor: ${floorChecks.length - floorFailed.length} of ${floorChecks.length} floor checks held (OBSERVED by the harness over the snapshot it wrote; the data it shows are SIMULATED).`);
+    for (const a of floorFailed) out(`FAILED: ${a.id}: ${a.description} (${a.detail})`);
+  }
+  if (failed.length === 0 && floorFailed.length === 0 && result.ok) {
     out(`RESULT: PASS: all ${result.assertions.length} assertions held. This is a demo, not evidence of a V1 release (Gate 0 has not been run).`);
     return 0;
   }
-  out(`RESULT: FAIL: ${failed.length} of ${result.assertions.length} assertions did not hold.`);
+  const walk = failed.length > 0 ? `${failed.length} of ${result.assertions.length} assertions did not hold` : `all ${result.assertions.length} assertions held`;
+  out(`RESULT: FAIL: ${walk}${floorFailed.length > 0 ? `${failed.length > 0 ? ', and' : ', but'} ${floorFailed.length} of ${floorChecks.length} floor checks did not hold` : ''}.`);
   return 1;
 }

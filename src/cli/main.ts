@@ -6,6 +6,7 @@ import * as clean from './commands/clean.ts';
 import * as demo from './commands/demo.ts';
 import * as doctor from './commands/doctor.ts';
 import * as enroll from './commands/enroll.ts';
+import * as floor from './commands/floor.ts';
 import * as gate0 from './commands/gate0.ts';
 import * as handbook from './commands/handbook.ts';
 import * as init from './commands/init.ts';
@@ -34,6 +35,7 @@ export const USAGE = [
   '  start "<goal>"',
   '  plan validate|show|approve|revise',
   '  status [--json] [--source]',
+  '  floor [--static] [--out <file>] [--open] [--port <n>]',
   '  run <sliceId> [--mode guided|autonomous] [--yes-risk]',
   '  resume [--inspect]',
   '  release [--slice <id>] [--json]',
@@ -46,7 +48,7 @@ export const USAGE = [
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, gate0, handbook, init, packet, plan, release, resume, run, skill, start, status, survey };
+const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, packet, plan, release, resume, run, skill, start, status, survey };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;
