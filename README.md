@@ -28,6 +28,10 @@ node bin/arcfactory.mjs demo
 ## Commands
 
 ```
+arcfactory survey [path] [--json]
+arcfactory enroll [path] [--write] [--only <kinds>] [--exclude <id>] [--class <c>] [--arcstack-version <pin>] [--allow-dirty]
+arcfactory handbook [path] [--write] [--target agents|claude|both]
+arcfactory skill install [--claude] [--codex] [--dir <path>] [--write]
 arcfactory doctor [--json]
 arcfactory gate0 [--live --yes-risk] [--arcstack-version <pin>] [--out <dir>]
 arcfactory boundary-check [--dry] [--yes-risk] [--valid-days <1-90>] [--out <dir>]
@@ -45,7 +49,7 @@ arcfactory clean [--yes]
 arcfactory demo
 ```
 
-Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. Every error prints the failed stage, whether work changed, the current candidate and one safe recovery action. `doctor`, `status`, `plan`, `packet`, `release`, `clean` and `init` make no model call and no network call (`arcfactory demo` is checked offline too, in an empty network namespace on Linux). `gate0` makes none either, unless you pass `--live --yes-risk`. `boundary-check --dry` makes none; without `--dry` it executes the configured runner.
+Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. Every error prints the failed stage, whether work changed, the current candidate and one safe recovery action. `survey`, `enroll`, `handbook`, `skill`, `doctor`, `status`, `plan`, `packet`, `release`, `clean` and `init` make no model call and no network call (`arcfactory demo` is checked offline too, in an empty network namespace on Linux). `gate0` makes none either, unless you pass `--live --yes-risk`. `boundary-check --dry` makes none; without `--dry` it executes the configured runner.
 
 `release` prints the release decision sheet for the accepted candidate: its exact head, the required checks with their observed times, the unchecked gaps, the recovery reference and the release authority the owner named in the recipe (`releaseAuthority`). It shows who may decide; it performs and authorizes no merge, deploy or production exposure, and a candidate that moved after its ready label is `NOT PRESENTABLE` (exit 2). `clean` removes one project's private state, maker worktrees, staged packets and approval key after listing them; it refuses while a run holds the lock and never touches the repository's own files or another project. `plan promote-spike` writes a new, unapproved feature or product map from a spike and keeps the spike evidence; it needs a fresh `plan approve`.
 
@@ -64,6 +68,28 @@ Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. 
 `repositoryClass` is an optional recipe key (`"fictional"`, `"internal"`, `"client"` or `"public"`; anything else is refused). A refusal names the reason (`none`, `expired`, `digest_mismatch`, `failed`, `inconclusive`, `forged`, or `simulated`) and the repair `arcfactory boundary-check --yes-risk`. A receipt measured on a scripted test double satisfies only the injected test seam, never a configured real runner. `arcfactory status` always carries a `Boundary:` line, `arcfactory doctor` a read-only `boundary` item (a warning at most; it never blocks admission), and every proof packet states the boundary in plain words, `Boundary: NOT VERIFIED. The maker ran with the owner's user permissions; arcFactory did not measure containment (ADR-004).` when there is no current receipt.
 
 This is a check, not a boundary. A receipt is a measurement of one runner configuration on one machine at one time. A same-user maker that can read the approval key and append to the run log can still sign a passing receipt (N9), and a runner may behave differently when it is not being measured. N8, N9 and N10 stay open until an isolated runner profile exists (WP6); the two `todo` tests that record N8 and N9 stay `todo`, and N10 stays a detection-only test.
+
+## Adopting an existing repository
+
+Four commands take an existing repository to a first slice without touching its source. All of them are read-only or dry by default; `--write` is the only way anything is created.
+
+```
+arcfactory survey [path] [--json]                   # read-only report: what was found, what is proposed, what could not be determined
+arcfactory enroll [path]                            # dry run: prints the exact .arcfactory/project.json it would create
+arcfactory enroll [path] --arcstack-version 1.2.3 --write
+arcfactory handbook [path] [--write]                # a marked block for AGENTS.md / CLAUDE.md; only the block is ever changed
+arcfactory skill install [--write]                  # the arcFactory skill for ~/.claude/skills and ~/.codex/skills (or --dir)
+arcfactory init && arcfactory doctor                # approval key, then every prerequisite with one repair each
+```
+
+What each step writes, and what it does not:
+
+- `survey` writes nothing: no `.arcfactory/`, no private state, no file. It reads file text (capped, symbolic links never followed) and asks Git only read-only questions. It never runs a package script, a make target, a Git hook or any other command from the repository. Detection is static and heuristic, so each proposed check carries its source and a confidence, and the report lists what it could not determine.
+- `enroll --write` creates `.arcfactory/project.json` and nothing else (no ignore entry, no commit). It never overwrites an existing recipe, refuses a dirty work tree unless `--allow-dirty`, and needs `--arcstack-version` because a recipe without a pin does not validate. The proposed checks execute the repository's own scripts on this machine when a slice runs, so read the dry run before writing; only low-confidence checks default to `required: false`.
+- `handbook --write` creates AGENTS.md / CLAUDE.md if absent, or inserts or refreshes only the block between its markers, keeping the file's line endings. A second run changes nothing. It refuses a corrupt marker and never follows a symbolic link out of the repository.
+- `skill install --write` writes one marked file per target. It never overwrites a file that lacks the marker and never edits a shell startup file.
+
+None of this is a security boundary: the handbook and the skill are instructions to an agent, not enforcement, and the Gate 4 position above is unchanged. A step-by-step prompt for a coding agent is in [`docs/QUICKSTART.md`](docs/QUICKSTART.md); the first live run still needs the Gate 0 facts ([`docs/GATE0.md`](docs/GATE0.md)).
 
 ## Layout
 
@@ -84,6 +110,8 @@ This is a check, not a boundary. A receipt is a measurement of one runner config
 | `src/adapters/claude-code`, `src/gate0` | Claude Code role adapter and the Gate 0 checklist and evidence report (unrun against the real pair) |
 | `src/release` | The release decision sheet (`arcfactory release`): a read-only view over the status model |
 | `src/clean` | `arcfactory clean`: plan and remove one project's private footprint |
+| `src/adopt` | Adoption: static survey, check/guard proposals, enroll, handbook block, skill install (read-only or dry by default) |
+| `skills/arcfactory` | The skill text `arcfactory skill install` copies |
 | `src/cli`, `bin/` | The command surface |
 | `src/demo`, `demo/` | Synthetic demo that runs the real controller, including a `src/auth/` slice that stops at the `security_review` gate until a simulated `demo-owner` approves the exact candidate |
 

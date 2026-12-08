@@ -36,7 +36,7 @@ test('inherited object keys are not commands', async () => {
 test('every command answers --help with its own usage and exit 0, and a bad flag is a usage error', async () => {
   const h = makeHarness();
   try {
-    for (const name of ['approve', 'demo', 'doctor', 'init', 'packet', 'plan', 'resume', 'run', 'start', 'status']) {
+    for (const name of ['approve', 'demo', 'doctor', 'enroll', 'handbook', 'init', 'packet', 'plan', 'resume', 'run', 'skill', 'start', 'status', 'survey']) {
       const r = await h.run(name, '--help');
       assert.equal(r.code, 0, name);
       assert.ok(r.out.startsWith(`usage: arcfactory ${name}`), `${name}: ${r.out.slice(0, 60)}`);

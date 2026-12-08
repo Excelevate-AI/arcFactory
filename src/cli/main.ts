@@ -5,20 +5,28 @@ import * as boundaryCheck from './commands/boundary-check.ts';
 import * as clean from './commands/clean.ts';
 import * as demo from './commands/demo.ts';
 import * as doctor from './commands/doctor.ts';
+import * as enroll from './commands/enroll.ts';
 import * as gate0 from './commands/gate0.ts';
+import * as handbook from './commands/handbook.ts';
 import * as init from './commands/init.ts';
 import * as packet from './commands/packet.ts';
 import * as plan from './commands/plan.ts';
 import * as release from './commands/release.ts';
 import * as resume from './commands/resume.ts';
 import * as run from './commands/run.ts';
+import * as skill from './commands/skill.ts';
 import * as start from './commands/start.ts';
 import * as status from './commands/status.ts';
+import * as survey from './commands/survey.ts';
 
 export const USAGE = [
   'usage: arcfactory <command> [options]',
   '',
   'commands:',
+  '  survey [path] [--json]',
+  '  enroll [path] [--write] [--only <kinds>] [--exclude <id>] [--class <c>] [--arcstack-version <v>] [--allow-dirty]',
+  '  handbook [path] [--write] [--target agents|claude|both]',
+  '  skill install [--claude] [--codex] [--dir <path>] [--write]',
   '  doctor [--json]',
   '  gate0 [--live --yes-risk] [--arcstack-version <pin>] [--out <dir>]',
   '  boundary-check [--dry] [--yes-risk] [--valid-days <1-90>] [--out <dir>]',
@@ -38,7 +46,7 @@ export const USAGE = [
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, gate0, init, packet, plan, release, resume, run, start, status };
+const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, gate0, handbook, init, packet, plan, release, resume, run, skill, start, status, survey };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;
