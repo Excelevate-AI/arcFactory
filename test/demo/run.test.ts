@@ -79,6 +79,49 @@ test('runDemo reports a crashed scenario on stderr and exits 1', async () => {
   assert.equal(err.join(''), 'demo failed: git is not installed\n');
 });
 
+test('--open hands the factory-floor snapshot to the injected opener; without the flag nothing is ever opened', async () => {
+  const floor = { path: '/tmp/arcfactory-demo-x/floor/floor.html', assertions: [] };
+  const opened: string[] = [];
+  const a = fakeIo();
+  a.io.openBrowser = async (t) => { opened.push(t); return true; };
+  assert.equal(await runDemo(a.io, canned({ floor }), {}), 0);
+  assert.equal(await runDemo(a.io, canned({ floor }), { open: false }), 0);
+  assert.deepEqual(opened, [], 'the opener must not be called without --open');
+  assert.equal(await runDemo(a.io, canned({ floor }), { open: true }), 0);
+  assert.deepEqual(opened, [floor.path]);
+});
+
+test('--open prints the path to open by hand when no browser starts, and says so when the demo wrote no page', async () => {
+  const floor = { path: '/tmp/arcfactory-demo-x/floor/floor.html', assertions: [] };
+  const a = fakeIo();
+  a.io.openBrowser = async () => false;
+  assert.equal(await runDemo(a.io, canned({ floor }), { open: true }), 0);
+  assert.match(a.out.join(''), /Could not open a browser\. Open this yourself: \/tmp\/arcfactory-demo-x\/floor\/floor\.html\n/);
+  const b = fakeIo();
+  b.io.openBrowser = async () => { throw new Error('must not be called'); };
+  assert.equal(await runDemo(b.io, canned(), { open: true }), 0);
+  assert.match(b.out.join(''), /--open: the demo wrote no factory-floor page, so there is nothing to open\./);
+});
+
+test('arcfactory demo --open runs the real scenario and opens only the snapshot it wrote; a bad flag is a usage error', { timeout: 240_000 }, async () => {
+  const bad = fakeIo();
+  assert.equal(await main(['demo', '--bogus'], bad.io), 3);
+  assert.match(bad.err.join(''), /usage: arcfactory demo \[--open\]/);
+  const { io, out } = fakeIo();
+  io.clock = { now: () => new Date() };
+  const opened: string[] = [];
+  io.openBrowser = async (t) => { opened.push(t); return true; };
+  const code = await main(['demo', '--open'], io);
+  const text = out.join('');
+  const dir = /Demo directory \(kept for inspection\): (.+)\n/.exec(text)?.[1];
+  try {
+    assert.equal(code, 0, text.slice(-1500));
+    assert.equal(opened.length, 1);
+    assert.match(opened[0]!, /floor[\\/]floor\.html$/);
+    assert.ok(existsSync(opened[0]!));
+  } finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('arcfactory demo runs the real scenario end to end and exits 0', { timeout: 240_000 }, async () => {
   const { io, out } = fakeIo();
   io.clock = { now: () => new Date() };

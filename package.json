@@ -1,11 +1,44 @@
 {
   "name": "arcfactory",
   "version": "0.1.0",
-  "description": "arcFactory V1: local controller that carries an engineering decision to an exact, independently checked candidate with portable proof.",
+  "description": "A local controller that carries an engineering decision to an exact, independently checked candidate with portable proof. Alpha: for your own repositories only.",
+  "keywords": [
+    "agents",
+    "ai-coding",
+    "verification",
+    "proof",
+    "provenance",
+    "cli",
+    "local-first",
+    "code-review"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Excelevate-AI/arcFactory.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Excelevate-AI/arcFactory/issues"
+  },
+  "homepage": "https://github.com/Excelevate-AI/arcFactory#readme",
   "private": true,
   "type": "module",
-  "bin": { "arcfactory": "bin/arcfactory.mjs" },
-  "engines": { "node": ">=22.18" },
+  "bin": {
+    "arcfactory": "bin/arcfactory.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "skills/",
+    "docs/",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "test": "node --test --test-timeout=300000 \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",

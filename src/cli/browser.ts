@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
+import type { Io } from './io.ts';
 
 /**
  * The one command that opens a page in the default browser, as a fixed argument vector: never a shell string, never user text beyond the one
@@ -27,4 +28,10 @@ export function openInBrowser(platform: string, target: string): Promise<boolean
       child.once('spawn', () => { child.unref(); resolve(true); });
     } catch { resolve(false); }
   });
+}
+
+/** Opens `target` through the injected launcher (tests) or the real one, and prints where to find it by hand when no browser started. Only ever called for an explicit `--open`. */
+export async function launchBrowser(io: Io, target: string): Promise<void> {
+  const opened = await (io.openBrowser ?? ((t: string) => openInBrowser(io.platform, t)))(target);
+  if (!opened) io.stdout.write(`Could not open a browser. Open this yourself: ${target}\n`);
 }

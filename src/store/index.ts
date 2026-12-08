@@ -1,4 +1,4 @@
-export { projectStateDir } from './state-dir.ts';
+export { projectStateDir, userDataRoot } from './state-dir.ts';
 export type { StateDirInput } from './state-dir.ts';
 export { openRunStore, openRunLogReadOnly } from './store.ts';
 export type { RunStore, RunLogReader } from './store.ts';

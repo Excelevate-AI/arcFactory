@@ -50,6 +50,10 @@ never run a script from this repository to "find out" what it does. I will run t
    then draft docs/arcfactory/map.json with one small slice, run "arcfactory plan validate", and give me the map to approve myself. When I have approved it:
      arcfactory run S1
    Report the result exactly as arcfactory prints it. "ready_for_owner_review" is not done, accepted or mergeable; the decision is mine.
+
+8. If a command or an instruction in the docs did not behave as documented, record it, in your own words and without pasting secrets:
+     arcfactory snag "<what you ran, what the docs said, what happened>" --command <name>
+   Then tell me. Never send a snag anywhere; I will read "arcfactory snag list --text" and decide what to share.
 ```
 
 ## What each step writes
@@ -65,6 +69,9 @@ never run a script from this repository to "find out" what it does. I will run t
 | `skill install --write` | `<home>/.claude/skills/arcfactory/SKILL.md` and `<home>/.codex/skills/arcfactory/SKILL.md` (or `<dir>/arcfactory/SKILL.md`) | overwrite a file that lacks the arcFactory marker, edit a shell startup file |
 | `init` | the project's approval key outside the repository, and a fingerprint record in the private run log | |
 | `doctor` | nothing | |
+| `snag "<text>"` | one redacted line in a small file under the arcFactory data directory (outside every repository, no recipe needed) | send anything anywhere, touch the run log, the approval key or any run state |
+| `snag list [--text]`, `stats` | nothing (`stats` reads only this project's run log and creates no directory) | repair or append to the log |
+| `demo --open` | a temporary directory, then opens the floor page it wrote in your default browser (only with the flag) | |
 
 ## How far this goes, honestly
 

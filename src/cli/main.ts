@@ -19,7 +19,9 @@ import * as requirements from './commands/requirements.ts';
 import * as resume from './commands/resume.ts';
 import * as run from './commands/run.ts';
 import * as skill from './commands/skill.ts';
+import * as snag from './commands/snag.ts';
 import * as start from './commands/start.ts';
+import * as stats from './commands/stats.ts';
 import * as status from './commands/status.ts';
 import * as survey from './commands/survey.ts';
 
@@ -39,6 +41,8 @@ export const USAGE = [
   '  plan validate|show|approve|revise',
   '  requirements init|check|show|approve',
   '  status [--json] [--source]',
+  '  stats [--json] [--project <path>] [--since <date>]',
+  '  snag "<text>" [--command <name>] [--json] | snag list [--json | --text]',
   '  floor [--static] [--out <file>] [--open] [--port <n>]',
   '  pack <sliceId> [--role maker|checker|repair] [--bytes N] [--section <id>] [--json]',
   '  lens build|find|users|blast|route|mcp',
@@ -48,13 +52,13 @@ export const USAGE = [
   '  packet [export <dest>] [--slice <id>]',
   '  approve <waitingId> --as "<Name>"',
   '  clean [--yes]',
-  '  demo',
+  '  demo [--open]',
   '',
   'Run "arcfactory <command> --help" for one command.',
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, lens, pack, packet, plan, release, requirements, resume, run, skill, start, status, survey };
+const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, lens, pack, packet, plan, release, requirements, resume, run, skill, snag, start, stats, status, survey };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;

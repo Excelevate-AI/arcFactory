@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { projectStateDir } from '../../src/store/index.ts';
+import { projectStateDir, userDataRoot } from '../../src/store/index.ts';
 
 test('posix: uses XDG_STATE_HOME when set', () => {
   const r = projectStateDir({
@@ -116,4 +116,16 @@ test('the default realpath sees a real symlink that points the state root into t
   const ok2 = join(root, 'link2');
   symlinkSync(other, ok2, 'junction');
   assert.equal(projectStateDir({ projectId: 'p', repoRoot: repo, userDataDir: ok2 }).ok, true);
+});
+
+test('userDataRoot is the directory that holds projects/ and the other per-user files (snags), for both platforms', () => {
+  assert.deepEqual(userDataRoot({ platform: 'linux', env: { XDG_STATE_HOME: '/xdg/state', HOME: '/home/rich' } }), { ok: true, value: '/xdg/state/arcfactory' });
+  assert.deepEqual(userDataRoot({ platform: 'linux', env: { HOME: '/home/rich' } }), { ok: true, value: '/home/rich/.local/state/arcfactory' });
+  assert.deepEqual(userDataRoot({ platform: 'win32', env: { LOCALAPPDATA: 'C:\\Users\\rich\\AppData\\Local' } }), { ok: true, value: 'C:\\Users\\rich\\AppData\\Local\\arcfactory' });
+  assert.deepEqual(userDataRoot({ platform: 'win32', env: { USERPROFILE: 'C:\\Users\\rich' } }), { ok: true, value: 'C:\\Users\\rich\\AppData\\Local\\arcfactory' });
+  assert.equal(userDataRoot({ platform: 'linux', env: {} }).ok, false);
+  assert.equal(userDataRoot({ platform: 'win32', env: {} }).ok, false);
+  const root = userDataRoot({ platform: 'linux', env: { XDG_STATE_HOME: '/xdg/state' } });
+  const dir = projectStateDir({ projectId: 'p', repoRoot: '/work/repo', platform: 'linux', env: { XDG_STATE_HOME: '/xdg/state' }, realpath: (x) => x });
+  assert.ok(root.ok && dir.ok && dir.value.startsWith(`${root.value}/projects/`), 'projectStateDir is built on the same root');
 });

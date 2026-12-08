@@ -35,3 +35,5 @@ Glossary only. Behavior lives in `docs/PRD.md`; structure in `docs/DESIGN.md`.
 **Gate 0**: The release gate proving the real Claude Code and arcStack pair can honour the bridge and its side-effect controls. Not satisfiable inside this repository alone.
 
 **Demo vs V1**: A demo runs the real controller on labeled synthetic fixtures. Nothing simulated may be called observed.
+
+**Snag**: A short note of friction (a command or instruction that did not behave as documented), redacted best-effort and stored on the owner's machine only, outside every repository. It is not part of the run log and is never evidence for any gate.

@@ -4,7 +4,7 @@ import { buildFloorModel } from '../../floor/model.ts';
 import { GENERATOR, renderFloorPage } from '../../floor/render.ts';
 import { startFloorServer } from '../../floor/server.ts';
 import { parseOrUsage, usageError } from '../args.ts';
-import { openInBrowser } from '../browser.ts';
+import { launchBrowser } from '../browser.ts';
 import { reportFailure } from '../errors.ts';
 import { floorInputsFor, floorVersionFor } from '../floorSource.ts';
 import type { Io } from '../io.ts';
@@ -89,7 +89,7 @@ export async function run(args: string[], io: Io): Promise<number> {
       'It is a read-only picture derived from the run log; it contains local paths and log text, so read it before you share it.',
       '',
     ].join('\n'));
-    if (p.values.open) await launch(io, out);
+    if (p.values.open) await launchBrowser(io, out);
     return 0;
   }
 
@@ -103,7 +103,7 @@ export async function run(args: string[], io: Io): Promise<number> {
     return reportFailure(io, { error: `the live view could not start: ${(e as Error).message}`, stage: 'floor', workChanged: 'no', next: 'Choose another port with --port, or leave it out so a free one is used.' });
   }
   io.stdout.write([`Factory floor (live, read-only): ${server.url}`, '', ...NOTICE, ''].join('\n'));
-  if (p.values.open) await launch(io, server.url);
+  if (p.values.open) await launchBrowser(io, server.url);
 
   await new Promise<void>((done) => {
     const stop = (): void => { process.off('SIGINT', stop); process.off('SIGTERM', stop); done(); };
@@ -117,9 +117,4 @@ export async function run(args: string[], io: Io): Promise<number> {
 
 function isLink(path: string): boolean {
   try { return lstatSync(path).isSymbolicLink(); } catch { return false; }
-}
-
-async function launch(io: Io, target: string): Promise<void> {
-  const opened = await (io.openBrowser ?? ((t: string) => openInBrowser(io.platform, t)))(target);
-  if (!opened) io.stdout.write(`Could not open a browser. Open this yourself: ${target}\n`);
 }

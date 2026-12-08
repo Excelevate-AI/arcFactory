@@ -25,6 +25,24 @@ function slugOf(projectId: string): string {
 }
 
 /**
+ * The arcfactory data root: the directory that holds `projects/` and the other user-level files (boundary reports, snags). Pure.
+ * Windows: %LOCALAPPDATA%\arcfactory; elsewhere $XDG_STATE_HOME or ~/.local/state, then /arcfactory.
+ */
+export function userDataRoot(input: { env?: Record<string, string | undefined>; platform?: string } = {}): Result<string> {
+  const env = input.env ?? process.env;
+  const win = (input.platform ?? process.platform) === 'win32';
+  const p = win ? path.win32 : path.posix;
+  if (win) {
+    const local = env.LOCALAPPDATA ?? (env.USERPROFILE ? p.join(env.USERPROFILE, 'AppData', 'Local') : undefined);
+    if (!local) return fail('cannot locate the state directory: LOCALAPPDATA and USERPROFILE are unset');
+    return ok(p.join(local, 'arcfactory'));
+  }
+  const base = env.XDG_STATE_HOME || (env.HOME ? p.join(env.HOME, '.local', 'state') : undefined);
+  if (!base) return fail('cannot locate the state directory: XDG_STATE_HOME and HOME are unset');
+  return ok(p.join(base, 'arcfactory'));
+}
+
+/**
  * Project-scoped private state directory, always outside the repo. Pure: nothing is created or read.
  * Windows: %LOCALAPPDATA%\arcfactory; elsewhere $XDG_STATE_HOME or ~/.local/state, then /arcfactory/projects/<slug>-<hash>.
  */
@@ -39,15 +57,9 @@ export function projectStateDir(input: StateDirInput): Result<string> {
 
   let root = input.userDataDir;
   if (root === undefined) {
-    if (win) {
-      const local = env.LOCALAPPDATA ?? (env.USERPROFILE ? p.join(env.USERPROFILE, 'AppData', 'Local') : undefined);
-      if (!local) return fail('cannot locate the state directory: LOCALAPPDATA and USERPROFILE are unset');
-      root = p.join(local, 'arcfactory');
-    } else {
-      const base = env.XDG_STATE_HOME || (env.HOME ? p.join(env.HOME, '.local', 'state') : undefined);
-      if (!base) return fail('cannot locate the state directory: XDG_STATE_HOME and HOME are unset');
-      root = p.join(base, 'arcfactory');
-    }
+    const found = userDataRoot({ env, platform: input.platform });
+    if (!found.ok) return found;
+    root = found.value;
   }
   if (!p.isAbsolute(root)) return fail(`state directory root must be an absolute path: ${root}`);
 

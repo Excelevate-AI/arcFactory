@@ -1,10 +1,10 @@
 # PR2 plan: adoption, a visible factory floor, and a complete open-source kit
 
-**Status:** plan only; nothing in it is built. PR #1 is merged (`3c183a3`): the verified engine (isolated maker, exact-candidate receipts, fresh-context checker, signed approvals, boundary measurement and enforcement). **Gate 4 is still not met** and nothing here changes that: this plan adds the parts a verified engine lacks to be adopted, understood and shared. It does not weaken any rule of ADR-004.
+**Status (updated after workstream F):** workstreams A to F are built in code (A adoption, B factory floor, C requirements ledger, D slice pack, E lens, F snags, stats and open-source packaging); PR #1 is merged (`3c183a3`) and the PR2 work is not merged. **Gate 4 is still not met** and nothing here changes that: this plan adds the parts a verified engine lacks to be adopted, understood and shared. It does not weaken any rule of ADR-004. **Still owed:** a maintainer's decisions and actions (re-deciding ADR-004 before any public release, flipping `private`, publishing, switching on private vulnerability reporting, the first run of the draft-release workflow, which has only been structurally tested, never run); Windows CI confirmation for the F work; independent review of F; a timed readback and a screen-reader pass of the factory floor; and everything under "Unchanged and still owed (Gate 4)" below.
 
 ## Why this plan exists
 
-A study of a comparable open-source kit (Genesis, MIT, `ayush488-glitch/genesis-kit`, read statically, never run) showed it is strong where arcFactory is weak and weak where arcFactory is strong:
+A static study of a comparable open-source kit (read, never run) showed it is strong where arcFactory is weak and weak where arcFactory is strong:
 
 | | Strong | Weak |
 |---|---|---|
@@ -68,7 +68,7 @@ The user-visible centre of PR2. Principles, all ours to uphold:
 - Done when: determinism, incremental-equals-full, ambiguity, and read-only (no write path) tests pass; coverage limits are printed.
 
 ### F. Snags, stats and open-source packaging
-- `snag` records friction (a command or instruction that did not behave as documented) as a local, redacted event; `stats` reports from our log: slices ready for review, repair rounds, checker findings, human interventions per ready slice. Nothing is called an improvement without a before and after.
+- `snag` records friction (a command or instruction that did not behave as documented) as a local, redacted record in a small file outside every repository (a deliberate change from "event": it is not in the run log, which a snag must never be able to touch); `stats` reports from our log: slices ready for review, repair rounds, checker findings, human interventions per ready slice. Nothing is called an improvement without a before and after.
 - Packaging: README rewritten around the pipeline and the proof story with an architecture figure and an honest status banner; LICENSE (your decision below); CONTRIBUTING, SECURITY, issue and PR templates, CHANGELOG; a demo with `--open`; a draft-release workflow with checksum. Publishing anywhere stays a maintainer action.
 
 ## Deliberately later (not in PR2)
