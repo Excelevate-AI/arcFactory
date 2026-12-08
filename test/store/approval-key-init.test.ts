@@ -198,3 +198,26 @@ test('eight processes racing `init` end with one key and exactly one creation re
     assert.equal(logOf(r.stateDir).filter((e) => e.type === 'key.created').length, 1);
   } finally { r.done(); }
 });
+
+test('a key file another process is still writing is waited for, not refused as malformed (the `init` race)', async (t) => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { spawn } = await import('node:child_process');
+  const root = mkdtempSync(join(tmpdir(), 'arcf-keywait-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'projects', 'p-wait');
+  const keys = join(root, 'keys');
+  mkdirSync(state, { recursive: true });
+  mkdirSync(keys, { recursive: true });
+  const file = approvalKeyFile({ stateDir: state, keysDir: keys });
+  writeFileSync(file, ''); // the creator has made the file but not yet written its contents
+  const finish = spawn(process.execPath, ['-e', `setTimeout(() => require('node:fs').writeFileSync(${JSON.stringify(file)}, '${'ab'.repeat(32)}\\n'), 80)`], { stdio: 'ignore' });
+  const done = new Promise<void>((resolve) => finish.on('close', () => resolve()));
+  const r = initApprovalKey({ stateDir: state, keysDir: keys, clock: { now: () => new Date('2026-12-06T10:00:00.000Z') } });
+  await done;
+  assert.ok(r.ok, r.ok ? '' : r.errors.join('; '));
+  // The completed key is real but nobody recorded it: refused WITH its fingerprint (never "unreadable", never adopted).
+  assert.equal(r.value.kind, 'refused');
+  assert.match(String((r.value as { fingerprint: string | null }).fingerprint), /^[0-9a-f]{16}$/);
+});

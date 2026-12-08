@@ -8,6 +8,9 @@ import { tempDir } from '../workspace/helpers.ts';
 import { rmRetry } from '../rm-retry.ts';
 import { snapshot } from './helpers.ts';
 
+/** What the installer writes: the checked-out text with LF line endings, whatever core.autocrlf did to the checkout. */
+const bundledText = (): string => { const r = readBundledSkill(); assert.ok(r.ok); return r.ok ? r.value : ''; };
+
 test('the bundled skill is read from the repository, has valid front matter and the marker line', () => {
   const t = readBundledSkill();
   assert.ok(t.ok, t.ok ? '' : t.errors.join('; '));
@@ -38,7 +41,7 @@ test('skill install is dry by default and lists both homes; --write creates both
     assert.equal(w.code, 0, w.err);
     for (const d of ['.claude', '.codex']) {
       const f = join(home, d, 'skills', 'arcfactory', 'SKILL.md');
-      assert.equal(readFileSync(f, 'utf8'), readFileSync(BUNDLED_SKILL_PATH, 'utf8'));
+      assert.equal(readFileSync(f, 'utf8'), bundledText());
       assert.deepEqual(readdirSync(join(home, d, 'skills', 'arcfactory')), ['SKILL.md']);
     }
     assert.ok(!existsSync(join(home, '.bashrc')) && !existsSync(join(home, '.zshrc')) && !existsSync(join(home, '.profile')));
@@ -94,7 +97,7 @@ test('our own marked file is updated when its text differs, and the report says 
     assert.match(readFileSync(f, 'utf8'), /old\n$/);
     const w = await h.run('skill', 'install', '--dir', dir, '--write');
     assert.match(w.out, /^updated: .*SKILL\.md \(our marked file differed\)/);
-    assert.equal(readFileSync(f, 'utf8'), readFileSync(BUNDLED_SKILL_PATH, 'utf8'));
+    assert.equal(readFileSync(f, 'utf8'), bundledText());
   } finally { rmRetry(dir); h.cleanup(); }
 });
 
