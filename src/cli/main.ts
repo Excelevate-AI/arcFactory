@@ -1,6 +1,7 @@
 import { reportFailure } from './errors.ts';
 import type { Io } from './io.ts';
 import * as approve from './commands/approve.ts';
+import * as boundaryCheck from './commands/boundary-check.ts';
 import * as clean from './commands/clean.ts';
 import * as demo from './commands/demo.ts';
 import * as doctor from './commands/doctor.ts';
@@ -20,6 +21,7 @@ export const USAGE = [
   'commands:',
   '  doctor [--json]',
   '  gate0 [--live --yes-risk] [--arcstack-version <pin>] [--out <dir>]',
+  '  boundary-check [--dry] [--yes-risk] [--valid-days <1-90>] [--out <dir>]',
   '  init [--project <id> --arcstack <version>] [--rotate-key]',
   '  start "<goal>"',
   '  plan validate|show|approve|revise',
@@ -36,7 +38,7 @@ export const USAGE = [
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, clean, demo, doctor, gate0, init, packet, plan, release, resume, run, start, status };
+const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, gate0, init, packet, plan, release, resume, run, start, status };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;

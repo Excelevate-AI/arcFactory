@@ -213,7 +213,7 @@ export type EventType =
   | 'approval.granted' | 'approval.refused' | 'approval.waiting'
   | 'decision.queued' | 'assumption.recorded'
   | 'packet.generated' | 'packet.exported' | 'release.presented'
-  | 'lock.acquired' | 'lock.released' | 'key.created' | 'note';
+  | 'lock.acquired' | 'lock.released' | 'key.created' | 'boundary.receipt' | 'note';
 
 /** One line of the private, append-only run log (ADR-001). */
 export interface RunEvent {
@@ -256,4 +256,10 @@ export interface EventDataShapes {
    * the raw key bytes, never the key. The ledger honours approvals only while the key on disk has a fingerprint recorded here (N10).
    */
   'key.created': { fingerprint: string; createdBy: 'arcfactory'; createdAt: Iso; rotatedFrom?: string };
+  /**
+   * A signed record that `arcfactory boundary-check` measured one maker runner configuration (src/boundary/receipt.ts): the runner digest, a
+   * verdict per probe, the overall result and the period it is valid for. Every field is covered by `receiptMac`. Only a `passing` result
+   * measured exactly this configuration, on a fictional fixture; it is evidence that the measurement was made, not a boundary.
+   */
+  'boundary.receipt': { format: 1; projectId: string; runnerDigest: string; result: 'passing' | 'failed' | 'inconclusive'; probes: Array<{ id: string; verdict: string }>; checkedAt: Iso; validUntil: Iso; validityMs: number; platform: string; nodeVersion: string; fixture: 'fictional'; note: string; receiptMac: string };
 }
