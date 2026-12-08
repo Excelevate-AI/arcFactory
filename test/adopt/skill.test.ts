@@ -121,3 +121,18 @@ test('without a resolvable HOME the command asks for HOME or --dir instead of gu
     assert.match(r.err, /next: Set HOME .* or pass --dir/);
   } finally { h.cleanup(); }
 });
+
+test('a CRLF checkout of the bundled skill (core.autocrlf on Windows) is read, validated and installed as LF', async (t) => {
+  const { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'arcf-skill-crlf-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'skills', 'arcfactory'), { recursive: true });
+  const crlf = join(dir, 'skills', 'arcfactory', 'SKILL.md');
+  writeFileSync(crlf, readFileSync(BUNDLED_SKILL_PATH, 'utf8').replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'));
+  const r = readBundledSkill(crlf);
+  assert.ok(r.ok, r.ok ? '' : r.errors.join('; '));
+  assert.equal(r.ok && r.value.includes('\r'), false, 'the text handed to the installer carries no CR');
+  assert.match(r.ok ? r.value : '', /^---\nname: arcfactory\ndescription: .{20,}\n---\n/);
+});

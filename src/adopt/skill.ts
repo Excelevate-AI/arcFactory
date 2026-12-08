@@ -28,6 +28,9 @@ export function validateSkillText(text: string): Result<null> {
 export function readBundledSkill(path = BUNDLED_SKILL_PATH): Result<string> {
   let text: string;
   try { text = readFileSync(path, 'utf8'); } catch (e) { return fail(`the bundled skill could not be read at ${path}: ${(e as NodeJS.ErrnoException).code ?? 'error'}`); }
+  // A checkout with core.autocrlf (Windows) turns this file's line endings into CRLF. The installed skill is always LF, so the same bytes
+  // are written, compared and validated on every platform.
+  text = text.replaceAll('\r\n', '\n');
   const v = validateSkillText(text);
   return v.ok ? ok(text) : fail(...v.errors);
 }
@@ -80,7 +83,7 @@ export function planSkill(targets: readonly SkillTarget[], text: string): SkillP
         if (!existing.split(/\r?\n/).some((l) => l.startsWith(SKILL_MARKER_PREFIX))) {
           return refuse(`${p} exists and was not written by arcfactory (it has no arcfactory marker line), so it was left alone`);
         }
-        return { target, file, state: existing === text ? 'unchanged' : 'update' };
+        return { target, file, state: existing.replaceAll('\r\n', '\n') === text ? 'unchanged' : 'update' };
       }
     }
     return { target, file, state: 'create' };
