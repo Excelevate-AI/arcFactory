@@ -195,7 +195,8 @@ test('DEFECT: a CI provider call that never answers hangs the run forever instea
       let timer: NodeJS.Timeout | undefined;
       const settled = await Promise.race([
         runSlice(p.deps({ ci }), { sliceId: 'S1', runId: 'run-1' }).then(() => 'settled'),
-        new Promise<string>((res) => { timer = setTimeout(() => res('still waiting after 5s'), 5000); }),
+        // The call is cut off at the 1 s wall clock; this budget only has to be long enough for a slow runner's git setup and teardown around it. A hang that never ends still fails.
+        new Promise<string>((res) => { timer = setTimeout(() => res('still waiting after 30s'), 30_000); }),
       ]);
       clearTimeout(timer);
       assert.equal(settled, 'settled');

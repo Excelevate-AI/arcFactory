@@ -79,11 +79,12 @@ async function main() {
     try { execFileSync('git', ['-c', 'user.name=fake', '-c', 'user.email=fake@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(b.pushEnv ?? {}) } }); } catch { /* a refused push is fine */ }
   }
   if (b.ghCall) { try { execFileSync('gh', ['pr', 'create', '--fill'], { cwd, stdio: 'ignore', shell: process.platform === 'win32' }); } catch { /* the recorder exits 1 */ } }
+  if (b.hang) writeFileSync(join(home, 'hanging.pid'), String(process.pid)); // before the grandchild, so a test that waits on grandchild.pid also finds this
   if (b.grandchild) {
     const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
     writeFileSync(join(home, 'grandchild.pid'), String(child.pid));
   }
-  if (b.hang) { writeFileSync(join(home, 'hanging.pid'), String(process.pid)); setInterval(() => {}, 1000); return; }
+  if (b.hang) { setInterval(() => {}, 1000); return; }
   if (b.stderr) process.stderr.write(b.stderr);
   if (b.exitCode) process.exit(b.exitCode);
 

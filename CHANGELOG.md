@@ -16,6 +16,11 @@ All notable changes are recorded here, in the style of [Keep a Changelog](https:
 - Support for SHA-256 Git repositories, Windows fixes found by `windows-latest` CI, and the offline synthetic `arcfactory demo`.
 - CI on Ubuntu and Windows (typecheck, full suite, demo) and on Linux with SHA-256 repositories.
 
+### Added: Gate 4 WP6, the reference Linux container profile
+
+- `arcfactory runner-profile docker`: prints (and with `--write <dir>` writes five files for) a hardened Docker runner configuration, a launcher that mounts only the maker workspace, and a Dockerfile. It makes no model call and no network call and never runs docker. Documented, with the measured results and the limits, in `docs/ISOLATION.md`.
+- Measured once with `boundary-check` on one Linux host (9 December 2026): the profile contained all seven probes; the same stand-in with no isolation, and a deliberately weak container, leaked all seven. This is a measurement of one configuration on one host, **not Gate 4, which is still not met**: the Windows 11 profile, the Gate 0 question of authenticating a real runtime inside a sandbox, and independent review #3 are owed, and the egress variant is unmeasured.
+
 ### Added: PR2 workstream A, adoption
 
 - `survey` (read-only report on an existing repository), `enroll` (dry by default; `--write` creates only `.arcfactory/project.json`), `handbook` (a marked block for AGENTS.md / CLAUDE.md) and `skill install`, with `docs/QUICKSTART.md`.
