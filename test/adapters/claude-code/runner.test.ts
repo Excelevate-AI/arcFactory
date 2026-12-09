@@ -211,7 +211,8 @@ function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 const readPid = (rig: Rig, name: string) => Number(readFileSync(join(rig.fake.home, name), 'utf8'));
-async function gone(pid: number, ms = 5000): Promise<boolean> {
+// The kill is an asynchronous `taskkill` on Windows and a loaded CI runner can take several seconds to finish it; the test is about whether the tree dies, not how fast.
+async function gone(pid: number, ms = 20_000): Promise<boolean> {
   const until = Date.now() + ms;
   while (Date.now() < until) { if (!alive(pid)) return true; await new Promise((r) => setTimeout(r, 50)); }
   return !alive(pid);

@@ -31,7 +31,8 @@ process.stdin.on('data', (d) => { input += d; }).on('end', () => {
   const inv = JSON.parse(input).invocation;
   const result = { schemaVersion: 1, invocationId: inv.invocationId, status: mode === 'blocked' ? 'blocked' : 'ok', blockedReason: mode === 'blocked' ? 'nope' : undefined, candidateHead: 'a'.repeat(40) };
   if (mode === 'ok' && ws) fs.writeFileSync(ws + '/made-in-container.txt', 'hello\\n');
-  if (mode === 'rewritegit' && ws) fs.writeFileSync(ws + '/.git', 'gitdir: ' + ws + '/.evil\\n');
+  // Windows git marks .git files hidden, and a plain open-for-write of a hidden file fails with EPERM there; replacing the file is a rewrite on every platform.
+  if (mode === 'rewritegit' && ws) { try { fs.rmSync(ws + '/.git', { force: true }); } catch {} fs.writeFileSync(ws + '/.git', 'gitdir: ' + ws + '/.evil\\n'); }
   if (mode === 'exit137') process.exit(137);
   if (mode === 'garbage') { process.stdout.write('not json'); return; }
   process.stdout.write(JSON.stringify(result) + '\\n');
