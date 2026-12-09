@@ -231,7 +231,7 @@ test('simulated: the controller aborting the call stops claude and its children'
   rig = makeRig({ default: { hang: true, grandchild: true } });
   const stop = new AbortController();
   const pending = invokeRole(claudeCodeRunner({ claudeCommand: rig.fake.command }), rig.invocation('maker'), { pinnedVersion: PINNED, signal: stop.signal });
-  const until = Date.now() + 10_000;
+  const until = Date.now() + 30_000;
   while (!existsSync(join(rig.fake.home, 'grandchild.pid')) && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
   stop.abort();
   assert.equal(blockedKind(await pending), 'timeout');

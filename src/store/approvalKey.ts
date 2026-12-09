@@ -199,7 +199,9 @@ export function initApprovalKey(input: KeyInitInput): Result<KeyInitOutcome> {
   const made = createApprovalKey(input);
   if (!made.ok) {
     // Lost a race to another process that created the key between our read and our write: it is not ours, so it is not adopted.
-    const now = readKey(keyFile);
+    // The winner may still be writing its file (empty, or on Windows locked): look again briefly before giving up, as for the first read.
+    let now = readKey(keyFile);
+    for (let i = 0; i < 40 && !now.ok; i += 1) { pauseMs(25); now = readKey(keyFile); }
     if (now.ok && now.value !== null) {
       return ok({ kind: 'refused', keyFile, fingerprint: keyFingerprint(now.value), reason: 'another process created the key at the same moment; run "arcfactory init" again to see whether it was recorded' });
     }

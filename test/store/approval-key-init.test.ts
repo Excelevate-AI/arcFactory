@@ -221,3 +221,31 @@ test('a key file another process is still writing is waited for, not refused as 
   assert.equal(r.value.kind, 'refused');
   assert.match(String((r.value as { fingerprint: string | null }).fingerprint), /^[0-9a-f]{16}$/);
 });
+
+test('a racer that loses the exclusive create waits for the winner to finish writing instead of reporting a failure (the `init` race, losing side)', async (t) => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { spawn } = await import('node:child_process');
+  const root = mkdtempSync(join(tmpdir(), 'arcf-keylose-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'projects', 'p-lose');
+  const keys = join(root, 'keys');
+  mkdirSync(state, { recursive: true });
+  mkdirSync(keys, { recursive: true });
+  const file = approvalKeyFile({ stateDir: state, keysDir: keys });
+  let finisher: Promise<void> | undefined;
+  // The key is absent at our first read. Another process then wins the create, between our read and our write: the winner has made
+  // the file but not yet written it. The source of random bytes is the moment in between, so it plays the winner.
+  const randomBytes = (n: number): Uint8Array => {
+    writeFileSync(file, '');
+    const finish = spawn(process.execPath, ['-e', `setTimeout(() => require('node:fs').writeFileSync(${JSON.stringify(file)}, '${'cd'.repeat(32)}\\n'), 150)`], { stdio: 'ignore' });
+    finisher = new Promise<void>((resolve) => finish.on('close', () => resolve()));
+    return new Uint8Array(n).fill(7);
+  };
+  const r = initApprovalKey({ stateDir: state, keysDir: keys, randomBytes, clock: { now: () => new Date('2026-12-06T10:00:00.000Z') } });
+  await finisher;
+  assert.ok(r.ok, r.ok ? '' : r.errors.join('; '));
+  assert.equal(r.value.kind, 'refused', 'the winner\'s key is not ours: refused, never adopted, and never a failure');
+  assert.match(String((r.value as { reason?: string }).reason), /another process created the key/);
+});
