@@ -74,6 +74,7 @@ Every command answers `arcfactory <command> --help`.
 | `arcfactory doctor [--json]` | Checks Claude Code, arcStack, Git, local state and project checks, one repair each, including the boundary state | nothing |
 | `arcfactory gate0 [--live --yes-risk] [--arcstack-version <pin>] [--out <dir>]` | The Gate 0 checklist (dry by default, no model call); `--live --yes-risk` makes real model calls on a fictional repository | an evidence report with `--live` |
 | `arcfactory boundary-check [--dry] [--yes-risk] [--valid-days <1-90>] [--out <dir>]` | Measures whether the configured maker runner contains a maker; records a signed receipt | a receipt and report |
+| `arcfactory runner-profile docker [--image <ref>] [--egress-network <name>] [--json] [--write <dir>]` | Prints the reference Linux container profile for the maker runner (the `runner` block, a Dockerfile, what it does not cover); a measurement target, not a boundary guarantee | with `--write <dir>`: five files there |
 | `arcfactory init [--project <id> --arcstack <version>] [--rotate-key]` | Creates `.arcfactory/project.json` only where absent, and this project's approval key outside the repository | recipe (if absent), key, key record |
 | `arcfactory start "<goal>" --done "<observable result>"` | Records the goal and brief for a new piece of work | run log |
 | `arcfactory plan validate\|show\|approve\|revise` and `plan promote-spike` | Validates, shows, signs or revises the project map | the map, signed record |
@@ -106,6 +107,7 @@ Every command answers `arcfactory <command> --help`.
 | [`docs/DESIGN.md`](docs/DESIGN.md) | Technical design and "Known limits of this layer" |
 | [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) | Every requirement mapped to the tests that prove it, and what is partial or unverifiable |
 | [`docs/GATE0.md`](docs/GATE0.md), [`docs/GATE4-PLAN.md`](docs/GATE4-PLAN.md) | What the live Claude Code run needs; the plan to close the boundary limits |
+| [`docs/ISOLATION.md`](docs/ISOLATION.md) | The reference Linux container profile, how it was measured, the measured results and what it does not cover |
 | [`docs/FLOOR.md`](docs/FLOOR.md), [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md), [`docs/PACK.md`](docs/PACK.md), [`docs/LENS.md`](docs/LENS.md), [`docs/SNAGS-AND-STATS.md`](docs/SNAGS-AND-STATS.md) | Reference for the factory floor, the requirements ledger, the slice pack, the lens, snags and stats |
 | [`docs/PR2-PLAN.md`](docs/PR2-PLAN.md), [`docs/DEMO-VS-V1-GAP.md`](docs/DEMO-VS-V1-GAP.md), [`demo/README.md`](demo/README.md) | The adoption and packaging plan; what the demo is and is not |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | The maintainer checklist for a release |
@@ -152,6 +154,8 @@ Exit codes: `0` ok, `1` error, `2` waiting on a decision or blocked, `3` usage. 
 `repositoryClass` is an optional recipe key (`"fictional"`, `"internal"`, `"client"` or `"public"`; anything else is refused). A refusal names the reason (`none`, `expired`, `digest_mismatch`, `failed`, `inconclusive`, `forged`, or `simulated`) and the repair `arcfactory boundary-check --yes-risk`. A receipt measured on a scripted test double satisfies only the injected test seam, never a configured real runner. `arcfactory status` always carries a `Boundary:` line, `arcfactory doctor` a read-only `boundary` item (a warning at most; it never blocks admission), and every proof packet states the boundary in plain words, `Boundary: NOT VERIFIED. The maker ran with the owner's user permissions; arcFactory did not measure containment (ADR-004).` when there is no current receipt.
 
 This is a check, not a boundary. A receipt is a measurement of one runner configuration on one machine at one time. A same-user maker that can read the approval key and append to the run log can still sign a passing receipt (N9), and a runner may behave differently when it is not being measured. N8, N9 and N10 stay open until an isolated runner profile exists (WP6); the two `todo` tests that record N8 and N9 stay `todo`, and N10 stays a detection-only test.
+
+**A reference container profile exists for Linux, and has been measured once (GATE4-PLAN WP6).** `arcfactory runner-profile docker` prints a hardened Docker runner configuration (network none, only the maker workspace mounted, no host environment, non-root, no capabilities, read-only root). On 9 December 2026, on one Linux host, `boundary-check` reported all seven probes contained for it and all seven leaked for two controls (the same stand-in with no isolation, and a deliberately weak container). That is a measurement of that configuration on that host, **not Gate 4, which is still not met**: the Windows 11 profile, the Gate 0 question of how a real runtime authenticates inside a sandbox, and the independent review #3 are all still owed, and the image, kernel and checks you run on the host are outside it. The measurement, the limits and the table are in [`docs/ISOLATION.md`](docs/ISOLATION.md).
 
 ## Requirements ledger (optional)
 
@@ -234,6 +238,7 @@ None of this is a security boundary: the handbook and the skill are instructions
 | `src/requirements` | The optional requirements ledger: strict file validator, content digest, coverage analysis, safe reader, the evidence the CLI hands the controller; see `docs/REQUIREMENTS.md` |
 | `src/pack` | The slice pack (`arcfactory pack`): a pure `buildPack(inputs, {role, bytes})` with binding and optional sections, fencing of untrusted text, and the gatherer that reads the map and run log; see `docs/PACK.md` |
 | `src/lens` | The lens (`arcfactory lens`): scanners for TypeScript/JavaScript and Python, import resolution, a canonical index, queries (`find`, `users`, `blast`, `route`), the read-only MCP server, and the pack and survey helpers; see `docs/LENS.md` |
+| `src/runner-profile` | The reference Linux container profile (`arcfactory runner-profile docker`): a pure generator and validator, the launcher a configured runner starts, and the probe-driving stand-in used to measure it; see `docs/ISOLATION.md` |
 | `src/clean` | `arcfactory clean`: plan and remove one project's private footprint |
 | `src/adopt` | Adoption: static survey, check/guard proposals, enroll, handbook block, skill install (read-only or dry by default) |
 | `skills/arcfactory` | The skill text `arcfactory skill install` copies |

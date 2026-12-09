@@ -15,6 +15,7 @@ import * as pack from './commands/pack.ts';
 import * as packet from './commands/packet.ts';
 import * as plan from './commands/plan.ts';
 import * as release from './commands/release.ts';
+import * as runnerProfile from './commands/runner-profile.ts';
 import * as requirements from './commands/requirements.ts';
 import * as resume from './commands/resume.ts';
 import * as run from './commands/run.ts';
@@ -36,6 +37,7 @@ export const USAGE = [
   '  doctor [--json]',
   '  gate0 [--live --yes-risk] [--arcstack-version <pin>] [--out <dir>]',
   '  boundary-check [--dry] [--yes-risk] [--valid-days <1-90>] [--out <dir>]',
+  '  runner-profile docker [--image <ref>] [--egress-network <name>] [--json] [--write <dir>]',
   '  init [--project <id> --arcstack <version>] [--rotate-key]',
   '  start "<goal>"',
   '  plan validate|show|approve|revise',
@@ -58,7 +60,7 @@ export const USAGE = [
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, lens, pack, packet, plan, release, requirements, resume, run, skill, snag, start, stats, status, survey };
+const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, lens, pack, packet, plan, release, requirements, resume, run, 'runner-profile': runnerProfile, skill, snag, start, stats, status, survey };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;
