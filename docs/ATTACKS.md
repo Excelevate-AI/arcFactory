@@ -77,7 +77,7 @@ The tests in `test/attacks` check the machinery and the guards:
 
 - every attack, run for real: control all signals true, shipped all false, `BLOCKED`;
 - a double with no guard gives `BREACHED` and exit 1; a double whose control does not succeed gives `VACUOUS`; a double that throws gives `ERROR`; neither of the last two exits 0;
-- **mutation checks**: for A01, A03, A04, A05, A06, A07 and A08 the test copies `src`, `bin` and `package.json` to a temporary directory, removes the shipped guard in the copy (a one-line edit), runs `arcfactory attacks --json --only <id>` there and expects `BREACHED` and exit 1, then restores the file byte for byte and expects `BLOCKED` again. The working tree is never edited, and a test checks that the files are unchanged.
+- **mutation checks**: for all eleven attacks (A02 is covered by two mutations, the harness report and the verdict count) the test copies `src`, `bin` and `package.json` to a temporary directory, removes the shipped guard in the copy (a one-line edit), runs `arcfactory attacks --json --only <id>` there and expects `BREACHED` and exit 1, then restores the file byte for byte and expects `BLOCKED` again. The working tree is never edited, and a test checks that the files are unchanged.
 
 ## Limits
 

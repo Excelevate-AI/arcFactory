@@ -55,3 +55,55 @@ jobs:
         run: npm test
       - name: Demo
         run: node bin/arcfactory.mjs demo
+
+  # The live Docker tests skip unless Docker and their images are already present, so the `check` job never runs them. This job pulls the images
+  # (the tests themselves never pull), runs exactly those tests, and fails if any of them was skipped, so a missing image cannot pass silently.
+  # It measures this driver on a GitHub-hosted Ubuntu runner only. It is not Gate 4 and says nothing about Windows 11.
+  live-docker:
+    name: live docker tests and attacks (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Configure git identity for test repositories
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+          git config --global core.autocrlf false
+      - run: npm ci
+      - name: Pull the images the live tests expect
+        shell: bash
+        run: |
+          docker info > /dev/null
+          for image in node:22-alpine node:22-bookworm; do
+            for attempt in 1 2 3; do
+              docker pull "$image" && break
+              [ "$attempt" = 3 ] && { echo "::error::could not pull $image"; exit 1; }
+              sleep $((attempt * 10))
+            done
+          done
+      - name: Live Docker tests (none may be skipped)
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-timeout=300000 --test-reporter=tap \
+            test/rooms/docker.integration.test.ts \
+            test/judge/docker.live.test.ts \
+            test/runner-profile/docker.integration.test.ts \
+            test/runner-profile/rooms.integration.test.ts | tee live-docker.tap
+          if ! grep -Eq '^# pass [1-9]' live-docker.tap; then
+            echo "::error::no live Docker test passed"
+            exit 1
+          fi
+          if grep -Eq '^# (skipped|todo|cancelled) [1-9]' live-docker.tap; then
+            echo "::error::a live Docker test was skipped, left todo or cancelled; it did not run"
+            grep -E '# SKIP|# TODO' live-docker.tap || true
+            exit 1
+          fi
+      - name: Attacks (every selected attack must be BLOCKED)
+        run: node bin/arcfactory.mjs attacks

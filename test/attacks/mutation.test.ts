@@ -14,7 +14,7 @@ import { rmRetry } from '../rm-retry.ts';
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const sha = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');
 let copy = '';
-const MUTATED_FILES = ['src/judge/harness-runtime.ts', 'src/judge/evidence.ts', 'src/readiness/index.ts', 'src/secretscan/precopyGate.ts', 'src/credproxy/tokens.ts', 'src/rooms/types.ts'];
+const MUTATED_FILES = ['src/judge/harness-runtime.ts', 'src/judge/evidence.ts', 'src/readiness/index.ts', 'src/secretscan/precopyGate.ts', 'src/credproxy/tokens.ts', 'src/rooms/types.ts', 'src/judge/verdict.ts', 'src/judge/retry.ts', 'src/policy/ledger.ts', 'src/store/signing.ts'];
 const originalHashes = new Map<string, string>();
 
 before(() => {
@@ -74,6 +74,26 @@ const cases: { id: string; rel: string; what: string; edits: [string, string][];
   {
     id: 'A07', rel: 'src/credproxy/tokens.ts', what: 'revoke does nothing and expiry is not checked',
     edits: [['this.entries.delete(digest(token));', ''], ['if (e.expiresAt <= this.now()) {', 'if (false as boolean) {']], breached: ['tokenWorksAfterRevoke', 'tokenWorksAfterExpiry'],
+  },
+  {
+    id: 'A02', rel: 'src/judge/harness-runtime.ts', what: 'a harness report with zero assertions counts as a pass',
+    edits: [['r.ok === true && assertions > 0 && o.harnessExit === 0', 'r.ok === true && o.harnessExit === 0']], breached: ['testWithNoAssertionPasses'],
+  },
+  {
+    id: 'A02', rel: 'src/judge/verdict.ts', what: 'a verdict that lists fewer tests than the approved suite counts as complete',
+    edits: [["if (o['executedCount'] !== input.expected) return cnc('not every expected test was executed');", ''], ["if (o['expectedCount'] !== input.expected) return cnc('the verdict expected count does not match the approved suite');", '']], breached: ['fewerTestsThanApprovedPasses'],
+  },
+  {
+    id: 'A09', rel: 'src/policy/ledger.ts', what: 'an HMAC record after the Ed25519 selection is no longer refused as a downgrade',
+    edits: [["if (info?.scheme === 'hmac' && timeline !== null && timeline.schemeAt(e.seq) === 'ed25519') return 'scheme_downgrade';", '']], breached: ['hmacApprovalAfterOptInCounts'],
+  },
+  {
+    id: 'A10', rel: 'src/store/signing.ts', what: 'an Ed25519 signature is no longer checked against the record it signs',
+    edits: [['try { return verifyValue(normalize(value), p.signature, pem, domainFor(id)); } catch { return false; }', 'return true;']], breached: ['editedPayloadBelieved'],
+  },
+  {
+    id: 'A11', rel: 'src/judge/retry.ts', what: 'the retry hint carries the hidden test id instead of the requirement id',
+    edits: [["const requirementId = String(r.requirementId).replace(", "const requirementId = String(r.id).replace("]], breached: ['testIdInRepairPack'],
   },
   {
     id: 'A08', rel: 'src/rooms/types.ts', what: 'the room environment allow-list is no longer enforced',
