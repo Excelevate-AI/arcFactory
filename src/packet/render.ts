@@ -55,6 +55,15 @@ export function renderMarkdown(j: PacketJson): string {
     if (q.covered.length) L.push(...table(['Requirement', 'Kind', 'Text', 'Source'], q.covered.map((c) => [c.id, c.kind, c.text, q.source])));
   }
 
+  if (j.judge) {
+    L.push('## Judge (hidden tests)', '', escapeControl(j.judge.line), '');
+    L.push(...table(['Check', 'Suite', 'State', 'Requirements', 'Suite digest', 'Judge image', 'Reason code', 'Not met'],
+      j.judge.checks.map((c) => [c.checkId, c.suiteId, c.state, c.requirements.join(', ') || 'none', c.suiteDigest ?? 'none', c.imageId ?? 'none', c.reasonCode ?? 'none',
+        c.unmet.map((u) => `${u.requirementId} (${u.failureCategory})`).join(', ') || 'none'])));
+    L.push(`Judged by approved hidden tests: ${escapeControl(j.judge.judgedRequirements.join(', ') || 'none')}`, '');
+    L.push('### Not checked', '', ...bullets(j.judge.notChecked, 'Nothing: every judge check passed on this candidate.'));
+  }
+
   L.push('## Outcome and candidate identity', '');
   L.push(...table(['Field', 'Value', 'Source', 'State'], [
     ['Project', j.projectId, '', ''],

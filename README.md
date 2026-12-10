@@ -79,6 +79,7 @@ Every command answers `arcfactory <command> --help`.
 | `arcfactory start "<goal>" --done "<observable result>"` | Records the goal and brief for a new piece of work | run log |
 | `arcfactory plan validate\|show\|approve\|revise` and `plan promote-spike` | Validates, shows, signs or revises the project map | the map, signed record |
 | `arcfactory requirements init\|check\|show\|approve` | The optional requirements ledger | with `init --write` / `approve` |
+| `arcfactory judge add\|list\|show\|approve` | Hidden tests kept outside the repository, judged in an offline room as a check kind (see [docs/JUDGE.md](docs/JUDGE.md)) | `add` writes the private state directory; `approve` signs a record and needs a terminal |
 | `arcfactory status [--json] [--source]` | One screen: state, what is blocked, the one next action, the boundary line | nothing |
 | `arcfactory stats [--json] [--project <path>] [--since <date>]` | Counts from this project's own run log: ready slices, repair rounds, findings, stop reasons, interventions | nothing |
 | `arcfactory snag "<text>" [--command <name>]` and `snag list [--text]` | Records friction locally, redacted; lists or exports it as plain text | one local file |

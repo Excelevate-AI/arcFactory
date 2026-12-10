@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildPacket, exportPacket, fiveLineReport, renderJson, sealOf, verifySources } from '../packet/index.ts';
-import type { PacketRequirementsInput, SourceRef } from '../packet/index.ts';
+import type { PacketJudgeInput, PacketRequirementsInput, SourceRef } from '../packet/index.ts';
 import type { RequirementsEvidence } from '../requirements/evidence.ts';
 import { isSimulated } from '../bridge/index.ts';
 import { sha256Hex } from '../domain/digest.ts';
@@ -44,6 +44,30 @@ function packetRequirements(e: RequirementsEvidence): PacketRequirementsInput {
   };
 }
 
+/**
+ * The packet's view of the slice's judge checks: the state readiness reached for each (so a pass is shown only when its receipt is bound to the approved suite
+ * and image), the requirement ids, and the coarse reason. Nothing from a test. Absent when the slice has no judge check.
+ */
+function packetJudge(st: RunState, receipts: CheckReceipt[]): PacketJudgeInput | undefined {
+  const defs = st.frozen!.checks.filter((c) => c.kind === 'judge' && c.judge !== undefined && st.frozen!.slice.checkIds.includes(c.id));
+  if (defs.length === 0) return undefined;
+  return {
+    checks: defs.map((def) => {
+      const ready = st.readiness?.checkStates[def.id];
+      const mine = receipts.filter((r) => r.checkId === def.id && r.judge !== undefined).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+      const latest = mine.at(-1);
+      const b = latest?.judge;
+      const state = ready === 'pass' ? 'pass' : ready === 'fail' ? 'fail' : ready === 'blocked' ? 'could_not_check' : ready === 'stale' ? 'STALE' : 'not_run';
+      const ev = st.deps.judgeSuites?.[def.judge!.suiteId];
+      return {
+        checkId: def.id, suiteId: def.judge!.suiteId, suiteDigest: b?.suiteDigest || null, imageId: b?.imageId || null, state,
+        requirements: b?.requirements ?? (ev && ev.state !== 'unreadable' ? ev.requirements : []),
+        reasonCode: b?.reasonCode ?? null, unmet: b?.unmet ?? [],
+      };
+    }),
+  };
+}
+
 export async function stagePacket(st: RunState): Promise<void> {
   const { deps } = st;
   const candidate = st.candidate;
@@ -81,16 +105,20 @@ export async function stagePacket(st: RunState): Promise<void> {
 
   const reproduction = [
     `git diff ${candidate.base} ${candidate.head}`,
-    ...frozen.checks.filter((c) => c.required).map((c) => `${[c.command, ...c.args].join(' ')}   (check ${c.id}, run in a checkout of ${head7})`),
+    ...frozen.checks.filter((c) => c.required).map((c) => (c.kind === 'judge'
+      ? `(check ${c.id}: hidden judge suite ${c.judge?.suiteId ?? '?'}; it is held outside the repository and cannot be reproduced from it)`
+      : `${[c.command, ...c.args].join(' ')}   (check ${c.id}, run in a checkout of ${head7})`)),
   ];
   const pendingApprovals = st.waiting.filter((w) => w.kind === 'approval').map((w) => ({ action: w.action, target: w.target }));
 
+  const judgeInput = packetJudge(st, receipts);
   const packet = buildPacket({
     map: deps.map, slice: frozen.slice, policy: deps.policy, candidate, receipts, checkerResult: checker,
     readiness: { state: readiness.state, reasons: readiness.reasons }, pendingApprovals, knownGaps, generatedAt: at, sources,
     sourceCheck, simulated, reproduction,
     ...(evidence ? { boundary: evidence } : {}),
     ...(req ? { requirements: packetRequirements(req) } : {}),
+    ...(judgeInput ? { judge: judgeInput } : {}),
   });
   st.fiveLineReport = fiveLineReport({
     slice: frozen.slice, candidate, receipts, checkerResult: checker, readiness: { state: packet.json.status, reasons: packet.json.reasons },

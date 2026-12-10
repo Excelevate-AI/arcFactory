@@ -1,5 +1,6 @@
 import type { BoundaryEvidence } from '../boundary/enforce.ts';
 import type { RequirementsEvidence } from '../requirements/evidence.ts';
+import type { JudgeSuiteEvidence } from '../judge/evidence.ts';
 import type { Approval, CheckState, Iso, ProjectMap, ProjectPolicy, RunEvent, SliceLabel } from '../domain/types.ts';
 
 /** What the caller knows about linked artifacts on disk. Keys: a repo path, `receipt:<receipt id>` or `event:<seq>`. */
@@ -30,6 +31,8 @@ export interface StatusInput {
    * map that opts in is shown as "not checked", never as approved.
    */
   requirements?: RequirementsEvidence;
+  /** What the project says about each hidden judge suite, by suite id. A judge pass without an approved matching suite is shown as stale, never green. */
+  judgeSuites?: Record<string, JudgeSuiteEvidence>;
 }
 
 /** `unavailable` is shown for a check whose receipt file/record is gone; it is never green. */

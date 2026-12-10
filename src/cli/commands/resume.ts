@@ -10,6 +10,7 @@ import { describeOutcome, exitFor } from '../outcome.ts';
 import { loadProject, openStore } from '../project.ts';
 import { refusedForUnsignedPlan, signatureCheck, verifiedApprovals } from '../approvals.ts';
 import { refusedForRequirements, requirementsEvidenceFor } from '../requirementsGate.ts';
+import { judgeProviderFor, judgeSuitesFor } from '../judgeGate.ts';
 import { boundaryConfirmationLines, boundaryEvidenceFor, refusedForBoundary } from '../boundary.ts';
 import { resolveRunner } from '../runner.ts';
 import type { Mode } from '../../domain/types.ts';
@@ -111,6 +112,10 @@ export async function run(args: string[], io: Io): Promise<number> {
     deps.boundary = boundaryEvidenceFor(io, ctx, fresh.ok ? fresh.value : events.ok ? events.value : []);
     const requirements = requirementsEvidenceFor(ctx, mapResult.value, ledger);
     if (requirements) deps.requirements = requirements;
+    const judgeSuites = judgeSuitesFor(ctx, ledger);
+    if (judgeSuites) deps.judgeSuites = judgeSuites;
+    const judgeProvider = judgeProviderFor(io, ctx);
+    if (judgeProvider) deps.judge = judgeProvider;
     const outcome = await recovery.resumeRun(deps, { ...opts, approvals: ledger.approvals, isAuthentic: ledger.isAuthentic, signatureCheck: signatureCheck(ctx) });
     io.stdout.write(describeReport(outcome));
     if (outcome.outcome) {

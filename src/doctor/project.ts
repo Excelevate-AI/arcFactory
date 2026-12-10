@@ -32,6 +32,12 @@ export function projectItems(
     }
     : { id: 'checks-configured', stage: 'project', status: 'ok', message: `${required.length} required check(s) configured.` });
   for (const c of policy.value.checks) {
+    const label0 = c.required ? `Required check "${c.id}"` : `Optional check "${c.id}"`;
+    if (c.kind === 'judge') {
+      // A judge check runs no command on the host: it needs an approved suite and a judge image, which the controller checks when the check runs.
+      items.push({ id: `check:${c.id}`, stage: 'project', status: 'ok', message: `${label0}: judged by hidden suite "${c.judge?.suiteId ?? '?'}" in an offline room (suite approval and image are checked when it runs).` });
+      continue;
+    }
     const found = resolveCommand(c.command, join(repoRoot, c.cwd ?? ''), ctx);
     const label = c.required ? `Required check "${c.id}"` : `Optional check "${c.id}"`;
     if (!found) {

@@ -2,6 +2,7 @@ import type { RoleRunner } from '../bridge/index.ts';
 import type { DoctorProbes } from '../doctor/index.ts';
 import type { Clock, ProjectPolicy } from '../domain/types.ts';
 import type { CiProvider, IdSource } from '../controller/index.ts';
+import type { JudgeProvider } from '../judge/provider.ts';
 
 /** Everything the CLI touches in the outside world. Tests inject all of it; `bin/arcfactory.mjs` supplies the real one. */
 export interface Io {
@@ -21,6 +22,8 @@ export interface Io {
   probes?: Partial<DoctorProbes>;
   ids?: IdSource;
   ci?: CiProvider;
+  /** The hidden-test judge seam. Absent: the Docker judge (src/judge/docker-provider.ts) is used when, and only when, the recipe has a judge check. */
+  judge?: JudgeProvider;
   /**
    * Crash seam, test only. Commands that finish a multi-file change call it at named points between the steps
    * (for example "map.json:renamed"); a test's hook kills the process there. Absent in production.

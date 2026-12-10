@@ -1,7 +1,7 @@
 import { redactInto } from './redact.ts';
 import type { RedactTally } from './redact.ts';
 import type {
-  AcceptanceRow, BoundaryRow, BuildPacketInput, CheckerRow, EvidenceState, PacketJson, ReceiptRow, RequirementsRow, SourceRef, SourceRow, SourceState,
+  AcceptanceRow, BoundaryRow, BuildPacketInput, CheckerRow, EvidenceState, JudgeRow, PacketJson, ReceiptRow, RequirementsRow, SourceRef, SourceRow, SourceState,
 } from './types.ts';
 
 export const READY_LINE = 'READY FOR OWNER REVIEW (not accepted, not merged, not deployed)';
@@ -72,6 +72,29 @@ function requirementsRow(input: BuildPacketInput, sourceOf: (kind: SourceRef['ki
     line: `Requirements: approved by ${r.approver} for ledger ${r.digest.slice(0, 12)}; this slice declares ${declared.length} of ${r.requirements.length}. ${REQUIREMENTS_LIMIT_LINE}`,
     declared, covered, path: r.path, digest: r.digest.slice(0, 12), approver: r.approver, approvalId: r.approvalId, approvedAt: r.at,
     source: sourceOf('event'),
+  };
+}
+
+export const JUDGE_LIMIT_LINE = 'A judge pass means the owner-approved hidden tests passed on this exact head in an offline room. It is not proof beyond what those tests exercise, and the tests are not shown here.';
+
+/** The judge row: requirement ids, states and coarse categories only. A check that did not pass is listed under "not checked", never counted as covered. */
+function judgeRow(j: NonNullable<BuildPacketInput['judge']>): JudgeRow {
+  const checks: JudgeRow['checks'] = j.checks.map((c) => ({
+    checkId: c.checkId, suiteId: c.suiteId, state: c.state, requirements: [...c.requirements],
+    suiteDigest: c.suiteDigest ? c.suiteDigest.slice(0, 12) : null,
+    imageId: c.imageId ? c.imageId.replace(/^sha256:/, '').slice(0, 12) : null,
+    reasonCode: c.reasonCode, unmet: c.unmet.map((u) => ({ ...u })),
+  }));
+  const judgedRequirements = [...new Set(checks.filter((c) => c.state === 'pass').flatMap((c) => c.requirements))].sort();
+  const notChecked = checks.filter((c) => c.state !== 'pass').map((c) => {
+    const why = c.state === 'fail' ? `a hidden test failed${c.unmet.length > 0 ? ` (${c.unmet.map((u) => `${u.requirementId}: ${u.failureCategory}`).join(', ')})` : ''}`
+      : c.state === 'could_not_check' ? `could not check (${c.reasonCode ?? 'no reason recorded'})`
+        : c.state === 'STALE' ? 'the receipt is stale or not bound to the approved suite and image' : 'it has not run on this candidate';
+    return `${c.requirements.length > 0 ? c.requirements.join(', ') : `check ${c.checkId}`}: not judged (hidden suite ${c.suiteId}, check ${c.checkId}): ${why}`;
+  });
+  return {
+    line: `Judge: ${checks.length} hidden-test check${checks.length === 1 ? '' : 's'}; ${judgedRequirements.length > 0 ? `judged by approved hidden tests: ${judgedRequirements.join(', ')}` : 'no requirement is judged on this candidate'}. ${JUDGE_LIMIT_LINE}`,
+    checks, judgedRequirements, notChecked,
   };
 }
 
@@ -181,6 +204,7 @@ export function buildModel(input: BuildPacketInput): Model {
     acceptance, receipts, checker,
     boundary: boundaryRow(input, eventRef('boundary.receipt')),
     ...(input.map.requirements ? { requirements: requirementsRow(input, eventRef('requirements.approved')) } : {}),
+    ...(input.judge && input.judge.checks.length > 0 ? { judge: judgeRow(input.judge) } : {}),
     knownGaps: [...input.knownGaps],
     pendingApprovals: input.pendingApprovals.map((a) => ({ action: a.action, target: a.target })),
     reproduction: [...input.reproduction],

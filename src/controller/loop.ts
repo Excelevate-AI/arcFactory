@@ -30,7 +30,7 @@ function findingFromReceipt(st: RunState, r: CheckReceipt): CheckerFinding {
   return {
     id: `check-${r.checkId}`, severity: 'blocker', summary: `required check ${r.checkId} failed (${r.cause ?? 'fail'})`,
     assertion: `check ${r.checkId} exits 0 on candidate ${r.candidateHead.slice(0, 7)}: ${r.outputExcerpt.trim().slice(-300)}`,
-    reproduction: def ? [def.command, ...def.args].join(' ') : r.checkId,
+    reproduction: def?.kind === 'judge' ? `hidden judge check ${r.checkId}: the tests are held outside the repository and are not shown to the maker` : def ? [def.command, ...def.args].join(' ') : r.checkId,
     ...(item ? { acceptanceId: item.id } : {}),
   };
 }

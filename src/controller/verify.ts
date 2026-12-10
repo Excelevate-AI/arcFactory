@@ -6,6 +6,7 @@ import type { Workspace } from '../workspace/index.ts';
 import type { PristineView } from './pristine.ts';
 import { raceAbort, throwIfAborted } from './cancel.ts';
 import { remainingMs } from './invoke.ts';
+import { judgeReceipt } from './judgeCheck.ts';
 import { reviewPathsFor } from './review.ts';
 import { boundary, emit } from './state.ts';
 import type { RunState } from './state.ts';
@@ -44,6 +45,12 @@ async function ciReceipt(st: RunState, def: CheckDefinition, candidate: Candidat
   return { ...validated.value, definitionDigest: digestOf(def) };
 }
 
+/** The digest of the suite the owner has approved for a judge check right now, or null when there is none. */
+function judgeSuiteDigestNow(st: RunState, def: CheckDefinition): string | null {
+  const ev = st.deps.judgeSuites?.[def.judge?.suiteId ?? ''];
+  return ev?.state === 'approved' ? ev.digest : null;
+}
+
 /**
  * Run every required check the slice depends on against the committed bytes of the candidate head, in a pristine
  * materialization of it (never the maker's worktree). Returns null when that materialization failed; the run is then blocked.
@@ -54,11 +61,14 @@ export async function runChecks(st: RunState, attempt: number, view: PristineVie
     if (!def.required) continue;
     throwIfAborted(st, 'about to run checks');
     const recorded = st.input.resume?.attempt === attempt
-      ? st.receipts.find((r) => r.checkId === def.id && r.candidateHead === candidate.head && r.definitionDigest === digestOf(def))
+      ? st.receipts.find((r) => r.checkId === def.id && r.candidateHead === candidate.head && r.definitionDigest === digestOf(def)
+        // A judge receipt is reused only for the suite content approved now; an older suite's verdict is observed again.
+        && (def.kind !== 'judge' || (r.judge !== undefined && judgeSuiteDigestNow(st, def) === r.judge.suiteDigest)))
       : undefined;
     if (recorded) { receipts.push(recorded); continue; } // observed before the crash on this exact head and definition
     let work: Promise<CheckReceipt>;
     if (def.kind === 'ci') work = ciReceipt(st, def, candidate);
+    else if (def.kind === 'judge') work = judgeReceipt(st, def, candidate);
     else {
       const cwd = await view.ensure();
       if (cwd === null) return null;

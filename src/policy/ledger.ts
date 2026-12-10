@@ -73,6 +73,26 @@ export function requirementsApprovalPayload(r: RequirementsApprovalRecord): unkn
   return { format: 'arcfactory.requirements.approval/1', projectId: r.projectId, approver: r.approver, approvalId: r.approvalId, at: r.at, requirementsDigest: r.requirementsDigest };
 }
 
+/**
+ * A signed human approval of the exact CONTENT of one hidden-test suite (src/judge): which project, which suite id, and the suite's content digest.
+ * Not bound to a plan revision or a candidate (a suite outlives both), but to the digest alone: a changed test, label or regression mark is a different
+ * suite and is not approved. `judge approve` records `{ ...record, approvalMac }` as a `judge.suite.approved` event. It is the same signing key and the
+ * same ledger as every other approval; only the signed record differs.
+ */
+export interface JudgeSuiteApprovalRecord {
+  projectId: string;
+  suiteId: string;
+  suiteDigest: string;
+  approver: string;
+  approvalId: string;
+  at: string;
+}
+
+/** What a suite approval's MAC covers: every field of the record, under a format tag different from every other approval's. */
+export function judgeSuiteApprovalPayload(r: JudgeSuiteApprovalRecord): unknown {
+  return { format: 'arcfactory.judge.suite.approval/1', projectId: r.projectId, suiteId: r.suiteId, suiteDigest: r.suiteDigest, approver: r.approver, approvalId: r.approvalId, at: r.at };
+}
+
 export interface ForgedApproval {
   seq: number;
   runId: string;
@@ -96,6 +116,10 @@ export interface ApprovalLedger {
   requirementsApprovals: Array<RequirementsApprovalRecord & { seq: number }>;
   /** `requirements.approved` events that are unsigned, mis-signed, incomplete or under an unrecorded key. They count as absent. */
   forgedRequirements: Array<{ seq: number; claims: string; reason: 'bad_signature' | 'key_unrecorded' }>;
+  /** Hidden-suite approvals (`judge.suite.approved` events) whose signature verifies, with the event number that records each. */
+  judgeSuiteApprovals: Array<JudgeSuiteApprovalRecord & { seq: number }>;
+  /** `judge.suite.approved` events that are unsigned, mis-signed, incomplete or under an unrecorded key. They count as absent. */
+  forgedJudgeSuites: Array<{ seq: number; claims: string; reason: 'bad_signature' | 'key_unrecorded' }>;
   /** Whether the key on disk is one `arcfactory init` recorded; null when the check did not say which key it uses. */
   keyTrust: KeyTrust | null;
   /** Why no approval is believed although the key may verify them (a key with no, or a different, creation record); null when there is none. */
@@ -121,6 +145,16 @@ function requirementsRecordOf(d: Record<string, unknown>): RequirementsApprovalR
   const { projectId, approver, approvalId, at, requirementsDigest } = d;
   if (!isStr(projectId) || !isStr(approver) || !isStr(approvalId) || !isStr(at) || !isStr(requirementsDigest)) return null;
   return { projectId, approver, approvalId, at, requirementsDigest };
+}
+
+function judgeSuiteRecordOf(d: Record<string, unknown>): JudgeSuiteApprovalRecord | null {
+  const { projectId, suiteId, suiteDigest, approver, approvalId, at } = d;
+  if (!isStr(projectId) || !isStr(suiteId) || !isStr(suiteDigest) || !isStr(approver) || !isStr(approvalId) || !isStr(at)) return null;
+  return { projectId, suiteId, suiteDigest, approver, approvalId, at };
+}
+
+function judgeSuiteAsApproval(r: JudgeSuiteApprovalRecord, runId: string): Approval {
+  return { id: r.approvalId, approver: r.approver, action: 'approve_judge_suite', target: `${r.projectId}/${r.suiteId}`, scope: 'judge-suite', runId, grantedAt: r.at, expiresAt: r.at };
 }
 
 function requirementsAsApproval(r: RequirementsApprovalRecord, runId: string): Approval {
@@ -198,8 +232,21 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
     if (check && !check(requirementsAsApproval(record, e.runId), d['approvalMac'], requirementsApprovalPayload(record))) { forgedRequirements.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
     requirementsApprovals.push({ ...record, seq: e.seq });
   }
+  const judgeSuiteApprovals: ApprovalLedger['judgeSuiteApprovals'] = [];
+  const forgedJudgeSuites: ApprovalLedger['forgedJudgeSuites'] = [];
+  for (const e of events) {
+    if (e.type !== 'judge.suite.approved') continue;
+    const d = e.data;
+    const record = judgeSuiteRecordOf(d);
+    const claims = String(d['approvalId'] ?? 'unknown');
+    if (record === null) { if (check) forgedJudgeSuites.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
+    if (keyProblem !== null) { forgedJudgeSuites.push({ seq: e.seq, claims, reason: 'key_unrecorded' }); continue; }
+    // Fail closed: without a check there is no signature to believe, and a suite approval is never "trusted code handing in events" (library callers pass a check).
+    if (!check || !check(judgeSuiteAsApproval(record, e.runId), d['approvalMac'], judgeSuiteApprovalPayload(record))) { forgedJudgeSuites.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
+    judgeSuiteApprovals.push({ ...record, seq: e.seq });
+  }
   return {
-    approvals, forged, planApprovals, forgedPlans, requirementsApprovals, forgedRequirements, keyTrust, keyProblem,
+    approvals, forged, planApprovals, forgedPlans, requirementsApprovals, forgedRequirements, judgeSuiteApprovals, forgedJudgeSuites, keyTrust, keyProblem,
     isAuthentic: (a) => believed.has(canonicalJson(a)),
     settles(e) {
       if (!check) return true;

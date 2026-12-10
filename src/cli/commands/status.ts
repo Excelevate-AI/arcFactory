@@ -8,6 +8,7 @@ import { parseOrUsage } from '../args.ts';
 import type { Io } from '../io.ts';
 import { signatureCheck, verifiedApprovals } from '../approvals.ts';
 import { requirementsEvidenceFor } from '../requirementsGate.ts';
+import { judgeSuitesFor } from '../judgeGate.ts';
 import { boundaryEvidenceFor } from '../boundary.ts';
 import { EVENT_LOG, hasRunState, loadProject, readEvents } from '../project.ts';
 
@@ -34,9 +35,11 @@ export async function run(args: string[], io: Io): Promise<number> {
     [POLICY_FILE]: mtime(join(ctx.repoRoot, ...POLICY_FILE.split('/'))),
     ...(mapExists ? { [MAP_FILE]: mtime(mapFile) } : {}),
   };
+  const judgeSuites = judgeSuitesFor(ctx, verifiedApprovals(ctx, events, null));
   const model = projectStatus({
     map: mapResult.ok ? mapResult.value : null, policy: ctx.policy, events, now: io.clock.now().toISOString(), sourceTimes, signatureCheck: signatureCheck(ctx), boundary: boundaryEvidenceFor(io, ctx, events),
     ...(mapResult.ok && mapResult.value.requirements ? { requirements: requirementsEvidenceFor(ctx, mapResult.value, verifiedApprovals(ctx, events, null)) } : {}),
+    ...(judgeSuites ? { judgeSuites } : {}),
   });
   if (p.values.json) { io.stdout.write(statusAsJson(model)); return 0; }
 

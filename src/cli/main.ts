@@ -16,6 +16,7 @@ import * as packet from './commands/packet.ts';
 import * as plan from './commands/plan.ts';
 import * as release from './commands/release.ts';
 import * as runnerProfile from './commands/runner-profile.ts';
+import * as judge from './commands/judge.ts';
 import * as requirements from './commands/requirements.ts';
 import * as resume from './commands/resume.ts';
 import * as run from './commands/run.ts';
@@ -42,6 +43,7 @@ export const USAGE = [
   '  start "<goal>"',
   '  plan validate|show|approve|revise',
   '  requirements init|check|show|approve',
+  '  judge add|list|show|approve',
   '  status [--json] [--source]',
   '  stats [--json] [--project <path>] [--since <date>]',
   '  snag "<text>" [--command <name>] [--json] | snag list [--json | --text]',
@@ -60,7 +62,7 @@ export const USAGE = [
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, lens, pack, packet, plan, release, requirements, resume, run, 'runner-profile': runnerProfile, skill, snag, start, stats, status, survey };
+const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, judge, lens, pack, packet, plan, release, requirements, resume, run, 'runner-profile': runnerProfile, skill, snag, start, stats, status, survey };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;

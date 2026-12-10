@@ -1,8 +1,10 @@
 // Adapted from VeriFact (MIT, same author). See NOTICE.
+import type { ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { assertNoForbiddenDockerArgs, assertRoomHardened, BASE_HARDENING, limitFlags } from './docker-args.ts';
 import { DEFAULT_GATE_IMAGE, DEFAULT_PROXY_HOST, EGRESS_ALIAS, EGRESS_PORT, gateCreateArgs } from './egress-gate.ts';
 import { RoomError } from './errors.ts';
+import { spawnTrusted } from './exec.ts';
 import type { CommandRunner, ExecResult } from './exec.ts';
 import { assertFreshHostDest, assertSafeCopiedTree, assertSafeHostSource, assertSafeRoomPath } from './transfer.ts';
 import { assertLive, validateRoomEnv } from './types.ts';
@@ -25,6 +27,8 @@ export interface ContainerDriverOptions {
   gateImage?: string;
   /** The name the gate uses for the host. Default `host.docker.internal`. On Linux the credential proxy must then listen on an address the docker host gateway reaches. */
   proxyHost?: string;
+  /** Streaming spawn for `spawnExec` (long-lived `docker exec -i` with live stdio). Default: `spawnTrusted`. Injected in tests. */
+  spawner?: (cmd: string, args: string[]) => ChildProcess;
 }
 
 /**
@@ -43,6 +47,7 @@ export class HardenedContainerDriver implements RoomDriver {
   private readonly timeoutMs: number;
   private readonly gateImage: string;
   private readonly proxyHost: string;
+  private readonly spawner: (cmd: string, args: string[]) => ChildProcess;
 
   constructor(opts: ContainerDriverOptions) {
     this.runner = opts.runner;
@@ -50,6 +55,7 @@ export class HardenedContainerDriver implements RoomDriver {
     this.timeoutMs = opts.dockerTimeoutMs ?? 120_000;
     this.gateImage = opts.gateImage ?? DEFAULT_GATE_IMAGE;
     this.proxyHost = opts.proxyHost ?? DEFAULT_PROXY_HOST;
+    this.spawner = opts.spawner ?? ((cmd, args) => spawnTrusted(cmd, args));
     if (!IMAGE_RE.test(this.gateImage)) throw new RoomError(`invalid gate image "${this.gateImage}"`);
     this.labels = ['--label', 'arcfactory.managed=true'];
     for (const [k, v] of Object.entries(opts.labels ?? {})) {
@@ -144,6 +150,27 @@ export class HardenedContainerDriver implements RoomDriver {
       return { exitCode: null, stdout: r.stdout, stderr: r.stderr, timedOut: true };
     }
     return { exitCode: r.code, stdout: r.stdout, stderr: r.stderr, timedOut: false };
+  }
+
+  /**
+   * A long-lived `docker exec -i` with live stdio, for host-brokered pipes between two room processes (the judge's hidden-test harness and its code
+   * host). The caller owns the returned process and must end it. The same user, path and docker-option rules as `run` apply.
+   */
+  spawnExec(handle: RoomHandle, cmd: string[], opts: { user: string; workdir?: string; tmpdir?: string }): ChildProcess {
+    assertLive(handle);
+    if (cmd.length === 0) throw new RoomError('room command is empty');
+    if (!USER_RE.test(opts.user)) throw new RoomError(`invalid room user "${opts.user}"`);
+    const flags = ['exec', '-i', '-u', opts.user];
+    if (opts.workdir !== undefined) {
+      assertSafeRoomPath(opts.workdir);
+      flags.push('-w', opts.workdir);
+    }
+    if (opts.tmpdir !== undefined) {
+      assertSafeRoomPath(opts.tmpdir);
+      flags.push('--env', `TMPDIR=${opts.tmpdir}`);
+    }
+    assertNoForbiddenDockerArgs(flags);
+    return this.spawner(this.docker, [...flags, handle.id, ...cmd]);
   }
 
   /**

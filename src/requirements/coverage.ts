@@ -11,12 +11,18 @@ export interface RequirementsProblem { code: ProblemCode; message: string; repai
 
 export interface Coverage {
   /** In file order (by id): the slices that cover each requirement, and whether at least one of them has a required check. */
-  byRequirement: { id: string; slices: string[]; proved: boolean }[];
+  byRequirement: { id: string; slices: string[]; proved: boolean; judgedBy?: string[] }[];
   /** In map order: the ids each slice declares (as written, including unknown ones). */
   bySlice: { slice: string; covers: string[] }[];
   counts: { requirements: number; covered: number; proved: number };
   problems: RequirementsProblem[];
 }
+
+/**
+ * For each judge check id, the requirement ids that check's APPROVED hidden suite is labelled with (absent for a check whose suite is not approved).
+ * Display only: it adds `judgedBy` to a row and changes nothing about `proved`.
+ */
+export type JudgeLabels = Record<string, readonly string[]>;
 
 const sorted = (xs: Iterable<string>): string[] => [...xs].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
@@ -27,7 +33,7 @@ const sorted = (xs: Iterable<string>): string[] => [...xs].sort((a, b) => (a < b
  * What it establishes: every requirement is declared by at least one slice and at least one such slice has a required check.
  * What it does not: that the check observes the requirement. That is the owner's claim, approved with the text.
  */
-export function analyseCoverage(map: ProjectMap, file: RequirementsFile, checks: readonly CheckDefinition[]): Coverage {
+export function analyseCoverage(map: ProjectMap, file: RequirementsFile, checks: readonly CheckDefinition[], judgeLabels?: JudgeLabels): Coverage {
   if (map.requirements === undefined) throw new Error('analyseCoverage needs a map that opted in to the requirements ledger');
   const path = map.requirements.file;
   const problems: RequirementsProblem[] = [];
@@ -48,7 +54,17 @@ export function analyseCoverage(map: ProjectMap, file: RequirementsFile, checks:
 
   const byRequirement = sorted(known).map((id) => {
     const slices = coveredBy.get(id) ?? [];
-    return { id, slices, proved: slices.some(proving) };
+    const row: Coverage['byRequirement'][number] = { id, slices, proved: slices.some(proving) };
+    if (judgeLabels !== undefined) {
+      // Which required judge checks, relevant to a slice that covers this requirement, carry an approved suite labelled with it.
+      const judgedBy = new Set<string>();
+      for (const sid of slices) {
+        const s = map.slices.find((x) => x.id === sid)!;
+        for (const cid of relevantCheckIds(s, map.acceptance)) if (required.has(cid) && judgeLabels[cid]?.includes(id)) judgedBy.add(cid);
+      }
+      row.judgedBy = sorted(judgedBy);
+    }
+    return row;
   });
   for (const r of file.requirements) if (r.text.includes(PLACEHOLDER_MARK)) {
     problems.push({

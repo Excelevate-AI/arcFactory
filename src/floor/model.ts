@@ -132,7 +132,7 @@ export function buildFloorModel(inputs: FloorInputs): FloorModel {
   const status = projectStatus({
     map, policy, events: moot.size === 0 ? events : events.filter((e) => !moot.has(e.seq)), now: inputs.now, ...(inputs.sourceTimes ? { sourceTimes: inputs.sourceTimes } : {}),
     ...(inputs.signatureCheck ? { signatureCheck: inputs.signatureCheck } : {}), ...(inputs.boundary ? { boundary: inputs.boundary } : {}),
-    ...(inputs.requirements ? { requirements: inputs.requirements } : {}),
+    ...(inputs.requirements ? { requirements: inputs.requirements } : {}), ...(inputs.judgeSuites ? { judgeSuites: inputs.judgeSuites } : {}),
   });
   const lastApproval = map ? ledger.requirementsApprovals.filter((r) => r.projectId === map.projectId).at(-1) : undefined;
   const requirements = status.requirements === undefined ? { used: false, approved: false, state: 'not_used' } : { used: true, approved: status.requirements.state === 'approved', state: status.requirements.state };

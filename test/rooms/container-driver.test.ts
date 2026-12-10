@@ -188,3 +188,22 @@ test('tar transfer: a tar goes in through docker cp -a -, and a room tree comes 
   await assert.rejects(w.driver.copyInTar(h, tar, '../x'), /invalid room path/);
   await w.driver.destroy(h);
 });
+
+test('spawnExec builds a long-lived `docker exec -i` with the same user/path rules as run, and hands the process to the caller', async () => {
+  const w = world();
+  const h = await w.driver.create({ role: 'judge', image: 'node:22-alpine' });
+  const seen: Array<[string, string[]]> = [];
+  // a driver sharing the fake docker's state, so the handle is live for it
+  const d = new HardenedContainerDriver({ runner: w.runner, dockerTimeoutMs: 20_000, docker: 'dkr', spawner: (cmd, args) => { seen.push([cmd, args]); return { pid: 1 } as never; } });
+  d.spawnExec(h, ['node', '/x.js', 'arg'], { user: '10002:10001', workdir: '/work', tmpdir: '/tmp/h' });
+  assert.deepEqual(seen[0], ['dkr', ['exec', '-i', '-u', '10002:10001', '-w', '/work', '--env', 'TMPDIR=/tmp/h', h.id, 'node', '/x.js', 'arg']]);
+  d.spawnExec(h, ['id'], { user: '10003' });
+  assert.deepEqual(seen[1]![1], ['exec', '-i', '-u', '10003', h.id, 'id']);
+  assert.throws(() => d.spawnExec(h, [], { user: '10003' }), /empty/);
+  assert.throws(() => d.spawnExec(h, ['id'], { user: 'root; rm -rf /' }), /invalid room user/);
+  assert.throws(() => d.spawnExec(h, ['id'], { user: '10003', workdir: '../etc' }), /invalid room path/);
+  assert.throws(() => d.spawnExec(h, ['id'], { user: '10003', tmpdir: 'rel' }), /invalid room path/);
+  assert.equal(seen.length, 2, 'refused calls never reach docker');
+  await w.driver.destroy(h);
+  assert.throws(() => d.spawnExec(h, ['id'], { user: '10003' }), RoomError);
+});

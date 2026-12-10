@@ -2,7 +2,7 @@ import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CheckDefinition, ProjectMap } from '../domain/types.ts';
 import { analyseCoverage } from './coverage.ts';
-import type { Coverage, RequirementsProblem } from './coverage.ts';
+import type { Coverage, JudgeLabels, RequirementsProblem } from './coverage.ts';
 import { readRequirementsFile } from './read.ts';
 import type { RequirementsFile } from './schema.ts';
 
@@ -26,7 +26,7 @@ export interface CheckReport {
  * The one check behind `arcfactory requirements check`, `plan validate` and the doctor item: read the file the map names, validate it, build the
  * coverage matrix, list every problem with its repair. Read-only. A map that does not opt in is simply "not used".
  */
-export function checkRequirements(i: { map: ProjectMap; repoRoot: string; checks: readonly CheckDefinition[] }): CheckReport {
+export function checkRequirements(i: { map: ProjectMap; repoRoot: string; checks: readonly CheckDefinition[]; judgeLabels?: JudgeLabels }): CheckReport {
   if (i.map.requirements === undefined) {
     let lying = false;
     try { lying = lstatSync(join(i.repoRoot, ...DEFAULT_REQUIREMENTS_FILE.split('/'))).isFile(); } catch { /* absent */ }
@@ -45,7 +45,7 @@ export function checkRequirements(i: { map: ProjectMap; repoRoot: string; checks
         : read.errors.map((e) => ({ code: 'file_invalid' as const, message: `${path}: ${e}`, repair: `edit ${path} to fix this, then run "arcfactory requirements check".` }));
     return { used: true, path, ok: false, problems, info: [] };
   }
-  const cov = analyseCoverage(i.map, read.file, i.checks);
+  const cov = analyseCoverage(i.map, read.file, i.checks, i.judgeLabels);
   return {
     used: true, path, ok: cov.problems.length === 0, problems: cov.problems, info: [], content: read.file, digest: read.digest, counts: cov.counts,
     coverage: { byRequirement: cov.byRequirement, bySlice: cov.bySlice },

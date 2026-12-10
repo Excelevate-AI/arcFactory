@@ -77,7 +77,7 @@ export interface ProjectMap {
 /** Owner-configured check command (AF-016). Never a shell string; command + args. */
 export interface CheckDefinition {
   id: string;
-  kind: 'test' | 'lint' | 'typecheck' | 'build' | 'ci' | 'custom';
+  kind: 'test' | 'lint' | 'typecheck' | 'build' | 'ci' | 'judge' | 'custom';
   command: string;
   args: string[];
   cwd?: string;            // repo-relative
@@ -87,7 +87,15 @@ export interface CheckDefinition {
   guardPaths?: string[];
   /** Only for kind 'ci' (AF-022): the provider and workflow the result must come from, and how old a pass may be. Absent: any workflow, 24h. */
   ci?: { provider: string; workflow?: string; maxAgeMs?: number };
+  /**
+   * Only for kind 'judge' (src/judge): the id of the owner-approved hidden-test suite (kept in the private state directory, never in the repository) that
+   * judges the candidate in an offline room. A judge check runs no command: `command` is the fixed placeholder `JUDGE_COMMAND` and `args` is empty.
+   */
+  judge?: { suiteId: string };
 }
+
+/** The `command` a judge check carries. It is not an executable (it holds a colon), so nothing can ever start it. */
+export const JUDGE_COMMAND = 'arcfactory:judge';
 
 /** Project policy from `.arcfactory/project.json` (recipe). */
 export interface ProjectPolicy {
@@ -131,7 +139,29 @@ export interface Candidate {
 
 export type ReceiptCause =
   | 'exit_nonzero' | 'timeout' | 'spawn_error' | 'malformed_result'
-  | 'ci_pending' | 'ci_unreachable' | 'ci_wrong_revision' | 'ci_identity_mismatch' | 'ci_stale' | 'not_run';
+  | 'ci_pending' | 'ci_unreachable' | 'ci_wrong_revision' | 'ci_identity_mismatch' | 'ci_stale' | 'not_run'
+  | 'judge_fail' | 'judge_could_not_check' | 'judge_suite_not_approved';
+
+/**
+ * What a judge receipt (kind 'judge') is bound to besides the candidate head: the exact suite content, the judge image and the verdict. A judge receipt
+ * without it is unbound and never evidence. It carries requirement ids and coarse categories only: never a test id, file name, source line or output,
+ * because the repair loop copies receipt text into the maker's brief.
+ */
+export interface JudgeBinding {
+  suiteId: string;
+  /** Content digest of the suite that ran (src/judge/suite.ts). Readiness compares it with the digest the owner approved. */
+  suiteDigest: string;
+  /** The judge image id (`sha256:...`) the verdict was produced in. */
+  imageId: string;
+  /** `could_not_check` is its own answer: the receipt's state is then `blocked`, never `pass`. */
+  verdict: 'pass' | 'fail' | 'could_not_check';
+  /** Fixed vocabulary (src/judge/provider.ts) for a `could_not_check`; null otherwise. */
+  reasonCode: string | null;
+  /** The requirement ids the suite is evidence for. */
+  requirements: string[];
+  /** For a `fail`: the requirements not met and why, coarsely. */
+  unmet: { requirementId: string; failureCategory: string }[];
+}
 
 /** PRD s5 "Check receipt": observed by the controller or a validated CI provider. */
 export interface CheckReceipt {
@@ -149,6 +179,8 @@ export interface CheckReceipt {
   startedAt: Iso;
   outputDigest: string;       // sha256 of the full captured output
   outputExcerpt: string;      // bounded (<= 4000 chars), already redacted
+  /** Only on a receipt of a check of kind 'judge'. */
+  judge?: JudgeBinding;
 }
 
 export interface CheckerFinding {
@@ -223,7 +255,7 @@ export type SliceLabel =
 
 export type EventType =
   | 'run.started' | 'run.finished' | 'run.cancelled'
-  | 'plan.proposed' | 'plan.approved' | 'plan.invalidated' | 'requirements.approved'
+  | 'plan.proposed' | 'plan.approved' | 'plan.invalidated' | 'requirements.approved' | 'judge.suite.approved'
   | 'slice.admitted' | 'slice.frozen' | 'slice.label'
   | 'effect.intended' | 'effect.confirmed' | 'effect.unknown'
   | 'role.invoked' | 'role.result'

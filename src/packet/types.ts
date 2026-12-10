@@ -36,6 +36,8 @@ export interface BuildPacketInput {
    * for a map that does not opt in it is ignored and the packet has no requirements block at all.
    */
   requirements?: PacketRequirementsInput;
+  /** The hidden-test judge checks of the slice (kind 'judge'), when there are any. Absent otherwise, so a project without them has the packet it always had. */
+  judge?: PacketJudgeInput;
   reproduction: string[];
   /** Redaction options; emails are masked only when `emails` is true. */
   redaction?: { emails?: boolean };
@@ -57,6 +59,25 @@ export type PacketRequirementsInput =
     requirements: { id: string; kind: string; text: string }[];
   }
   | { approved: false; reason: string };
+
+/**
+ * What the controller knows about each judge check of the slice, as the packet may show it: requirement ids, coarse categories and digests, never a test id,
+ * file name, source line or output (the tests are hidden from the maker and the packet is maker-visible once exported). Structurally the controller's view.
+ */
+export interface PacketJudgeInput {
+  checks: {
+    checkId: string;
+    suiteId: string;
+    /** The suite digest the receipt is bound to (full hex), or null when there is no receipt. */
+    suiteDigest: string | null;
+    imageId: string | null;
+    /** `pass` only when readiness accepted the receipt as bound to the approved suite and image. */
+    state: 'pass' | 'fail' | 'could_not_check' | 'not_run' | 'STALE';
+    requirements: string[];
+    reasonCode: string | null;
+    unmet: { requirementId: string; failureCategory: string }[];
+  }[];
+}
 
 export interface Manifest {
   projectId: string;
@@ -148,6 +169,28 @@ export interface RequirementsRow {
   source: string;
 }
 
+export interface JudgeRow {
+  /** The sentence the packet prints. */
+  line: string;
+  checks: {
+    checkId: string;
+    suiteId: string;
+    state: 'pass' | 'fail' | 'could_not_check' | 'not_run' | 'STALE';
+    /** The requirement ids the approved hidden suite is labelled with. */
+    requirements: string[];
+    /** First 12 hex characters of the suite digest the verdict is bound to. */
+    suiteDigest: string | null;
+    /** First 12 hex characters of the judge image id. */
+    imageId: string | null;
+    reasonCode: string | null;
+    unmet: { requirementId: string; failureCategory: string }[];
+  }[];
+  /** Requirement ids a judge PASS covers on this candidate. */
+  judgedRequirements: string[];
+  /** One line per judge check that did not give a pass: what was NOT checked and why. */
+  notChecked: string[];
+}
+
 export interface PacketJson {
   schema: 'arcfactory.proof-packet/1';
   status: 'ready_for_owner_review' | 'not_ready';
@@ -171,6 +214,8 @@ export interface PacketJson {
   boundary: BoundaryRow;
   /** Present only when the map opts in to the requirements ledger; absent otherwise, so a project without it has the packet it always had. */
   requirements?: RequirementsRow;
+  /** Present only when the slice has a judge check. */
+  judge?: JudgeRow;
   knownGaps: string[];
   pendingApprovals: { action: string; target: string }[];
   reproduction: string[];

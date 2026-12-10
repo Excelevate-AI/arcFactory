@@ -4,6 +4,7 @@ import { isApproved } from '../plan/index.ts';
 import { headSha } from '../workspace/index.ts';
 import type { Workspace } from '../workspace/index.ts';
 import type { Candidate } from '../domain/types.ts';
+import { judgeBindingsFor } from './judgeCheck.ts';
 import { openGatesFor } from './gates.ts';
 import { emit } from './state.ts';
 import type { RunState } from './state.ts';
@@ -19,7 +20,7 @@ export async function judge(st: RunState, attempt: number, ws: Workspace, candid
   const guardReviewed = checkerRanHere && (!st.guard.flagged || (st.checkerResult?.guardReviewDigest === guardReviewDigest(st.guard)
     && review?.acknowledged === true && review.evidenceVerified && review.canaryReported));
   st.readiness = evaluateReadiness({
-    slice: st.frozen!.slice, map: deps.map, policy: deps.policy, candidate, currentHead, receipts: st.receipts,
+    slice: st.frozen!.slice, map: deps.map, policy: deps.policy, candidate, currentHead, receipts: st.receipts, judgeBindings: await judgeBindingsFor(st),
     checkerResult: st.checkerResult, makerContextIds: st.makerContextIds, guardFlagged: st.guard.flagged,
     // The signed approval is the only plan approval; the map's own block is display only (N12).
     planApproved: isApproved(deps.map, deps.planApprovals ?? []),

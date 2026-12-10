@@ -25,6 +25,24 @@ export interface ReadinessInput {
    * verified the signed record for this frozen map), the display-only block in map.json is checked as before and can only add a refusal.
    */
   planApproved?: boolean;
+  /**
+   * For each check of kind 'judge': the suite digest the owner approved and the judge image id the verdicts must come from. A judge PASS receipt counts
+   * only when its own binding matches both; with no entry here a judge pass never counts (fail closed). A non-pass receipt always counts as the check's state.
+   */
+  judgeBindings?: Record<string, JudgeExpectation>;
+}
+
+/** What a judge receipt must be bound to before it is evidence for a pass. */
+export interface JudgeExpectation { suiteDigest: string; imageId: string }
+
+/**
+ * Whether a judge receipt is a verdict of the approved suite in the expected image. Binding on the digest is what makes a pass for an older,
+ * edited or other suite worthless; a receipt without a binding block, or whose verdict is not `pass`, is never a pass.
+ */
+export function judgeReceiptBound(r: CheckReceipt, expected: JudgeExpectation | undefined): boolean {
+  if (!expected || !r.judge) return false;
+  return r.judge.verdict === 'pass' && r.judge.suiteDigest === expected.suiteDigest && r.judge.imageId === expected.imageId
+    && expected.suiteDigest !== '' && expected.imageId !== '';
 }
 
 export interface ReadinessResult {
@@ -69,7 +87,10 @@ function checkStateFor(id: string, head: Sha | null, input: ReadinessInput): Che
   if (head === null) return mine.length > 0 ? 'stale' : 'planned';
   const digest = digestOf(def);
   // A receipt that says it ran on a materialization of a different head is never evidence for this one (D1).
-  const current = mine.filter((r) => r.candidateHead === head && r.definitionDigest === digest && (r.materializedHead === undefined || r.materializedHead === r.candidateHead));
+  const expectedJudge = def.kind === 'judge' ? input.judgeBindings?.[id] : undefined;
+  const current = mine.filter((r) => r.candidateHead === head && r.definitionDigest === digest && (r.materializedHead === undefined || r.materializedHead === r.candidateHead)
+    // A judge check passes only on a receipt bound to the approved suite digest and the judge image; anything else is not evidence of a pass (it may still be a fail).
+    && (def.kind !== 'judge' || r.state !== 'pass' || judgeReceiptBound(r, expectedJudge)));
   // Latest by start time; on a tie the non-pass receipt wins so a pass can never mask a failure.
   const at = (r: CheckReceipt) => { const t = Date.parse(r.startedAt); return Number.isNaN(t) ? -Infinity : t; };
   const latest = current.reduce<CheckReceipt | undefined>((best, r) => {

@@ -4,7 +4,7 @@
 import type { EventType, RunEvent } from '../domain/types.ts';
 
 export const KNOWN_EVENT_TYPES = [
-  'run.started', 'run.finished', 'run.cancelled', 'plan.proposed', 'plan.approved', 'plan.invalidated', 'requirements.approved',
+  'run.started', 'run.finished', 'run.cancelled', 'plan.proposed', 'plan.approved', 'plan.invalidated', 'requirements.approved', 'judge.suite.approved',
   'slice.admitted', 'slice.frozen', 'slice.label', 'effect.intended', 'effect.confirmed', 'effect.unknown', 'role.invoked', 'role.result',
   'candidate.captured', 'candidate.invalidated', 'check.receipt', 'checker.result', 'repair.requested', 'approval.granted', 'approval.refused',
   'approval.waiting', 'decision.queued', 'assumption.recorded', 'packet.generated', 'packet.exported', 'release.presented', 'lock.acquired',

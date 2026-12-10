@@ -1,6 +1,7 @@
 import type { BoundaryEvidence } from '../boundary/enforce.ts';
 import type { KeyTrust } from '../domain/keyTrust.ts';
 import type { Iso, ProjectMap, ProjectPolicy, RunEvent, Size } from '../domain/types.ts';
+import type { JudgeSuiteEvidence } from '../judge/evidence.ts';
 import type { RequirementsEvidence } from '../requirements/evidence.ts';
 import type { SignatureCheck } from '../policy/index.ts';
 import type { SourceTimes } from '../status/index.ts';
@@ -21,6 +22,8 @@ export interface FloorInputs {
   approvalKey?: KeyTrust | { state: 'unreadable'; reason: string };
   /** `requirements/evidence.gatherRequirements` for the project. Only read when the map opts in; absent for a map that does, the page says "not checked". */
   requirements?: RequirementsEvidence;
+  /** What the project says about each hidden judge suite (`cli/judgeGate.judgeSuitesFor`), so a judge pass is shown only for the approved suite. */
+  judgeSuites?: Record<string, JudgeSuiteEvidence>;
   /** Whether a live process holds the project's writer lock (`openRunLogReadOnly(...).inspectWriterLock()`). Absent: not known. */
   runActive?: boolean;
   /** The data are a labelled synthetic fixture (the demo). Every page then carries the same SIMULATED DEMO DATA line the packet carries. */

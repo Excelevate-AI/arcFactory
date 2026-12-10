@@ -10,6 +10,7 @@ import type { Io } from '../io.ts';
 import { loadProject, openStore } from '../project.ts';
 import { refusedForUnsignedPlan, signatureCheck, verifiedApprovals } from '../approvals.ts';
 import { refusedForRequirements, requirementsEvidenceFor } from '../requirementsGate.ts';
+import { judgeProviderFor, judgeSuitesFor } from '../judgeGate.ts';
 import { boundaryConfirmationLines, boundaryEvidenceFor, refusedForBoundary } from '../boundary.ts';
 import { refusedForPack } from '../packGate.ts';
 import { openGateRun } from '../../recovery/runs.ts';
@@ -94,11 +95,14 @@ export async function run(args: string[], io: Io): Promise<number> {
   const boundary = boundaryEvidenceFor(io, ctx, afterConfirm.ok ? afterConfirm.value : events.value);
   const freshLedger = verifiedApprovals(ctx, afterConfirm.ok ? afterConfirm.value : events.value, null);
   const requirements = requirementsEvidenceFor(ctx, map, freshLedger);
+  const judgeSuites = judgeSuitesFor(ctx, freshLedger);
+  const judgeProvider = judgeProviderFor(io, ctx);
   let outcome: RunOutcome;
   try {
     outcome = await runSlice({
       repoRoot: ctx.repoRoot, stateDir: ctx.stateDir, store, policy: ctx.policy, map, runner: runner.runner, clock: io.clock, mode,
       isAuthentic: ledger.isAuthentic, planApprovals: ledger.planApprovals, boundary, ...(requirements ? { requirements } : {}), ...(io.ids ? { ids: io.ids } : {}), ...(io.ci ? { ci: io.ci } : {}),
+      ...(judgeProvider ? { judge: judgeProvider } : {}), ...(judgeSuites ? { judgeSuites } : {}),
     }, { sliceId, approvals: ledger.approvals, doneSliceIds: status.slices.doneIds });
   } catch (e) {
     return reportFailure(io, { error: `run failed: ${(e as Error).message}`, stage: 'run', workChanged: 'unknown', next: 'Run "arcfactory resume --inspect" to see what the run log and workspace hold before retrying.' });
