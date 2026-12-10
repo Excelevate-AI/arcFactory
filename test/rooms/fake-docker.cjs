@@ -53,7 +53,12 @@ const roomPath = (name, p) => path.join(state, 'fs', name, ...p.split('/').filte
       const split = (x) => { const m = /^([A-Za-z0-9_.-]{2,}):(\/.*)$/.exec(x); return m && !/^[A-Za-z]:[\\/]/.test(x) ? { name: m[1], p: m[2] } : null; };
       const sc = split(src), dc = split(dest);
       if (dest === '-' && sc) { if (!s.containers[sc.name]) fail('No such container'); const p = roomPath(sc.name, sc.p); if (!fs.existsSync(p)) fail('Could not find the file ' + sc.p); process.stdout.write(fs.readFileSync(p)); break; }
-      if (src === '-' && dc) { const body = await readStdin(); fs.writeFileSync(roomPath(dc.name, dc.p) + '.stdin-tar', body); break; }
+      if (src === '-' && dc) {
+        const body = await readStdin(); const dir = roomPath(dc.name, dc.p);
+        // An existing destination directory is extracted into, as docker does; otherwise the archive is only kept.
+        if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) { const r = require('node:child_process').spawnSync('tar', ['-xf', '-', '-C', dir], { input: body }); if (r.status !== 0) fail('fake docker: tar failed'); } else fs.writeFileSync(dir + '.stdin-tar', body);
+        break;
+      }
       if (dc && !sc) { if (!s.containers[dc.name]) fail('No such container'); const t = roomPath(dc.name, dc.p); fs.mkdirSync(path.dirname(t), { recursive: true }); fs.cpSync(src, t, { recursive: true }); break; }
       if (sc && !dc) { const p = roomPath(sc.name, sc.p); if (!fs.existsSync(p)) fail('Could not find the file ' + sc.p + ' in container ' + sc.name); fs.cpSync(p, dest, { recursive: true, verbatimSymlinks: true }); break; }
       fail('fake docker: unsupported cp'); break;
@@ -64,6 +69,7 @@ const roomPath = (name, p) => path.join(state, 'fs', name, ...p.split('/').filte
       if (!s.containers[name]) fail('Error response from daemon: No such container: ' + name);
       const mode = process.env.FAKE_EXEC || 'echo';
       const input = (await readStdin()).toString('utf8');
+      if (cmd[0] === 'mkdir' && cmd[1] === '-p') { fs.mkdirSync(roomPath(name, cmd[2]), { recursive: true }); break; }
       if (mode === 'sleep') { setTimeout(() => {}, 60000); return; }
       if (mode === 'big') { process.stdout.write('x'.repeat(5000)); break; }
       if (mode === 'exit3') { process.stderr.write('boom\n'); process.exit(3); }

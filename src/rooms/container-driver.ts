@@ -1,11 +1,13 @@
 // Adapted from VeriFact (MIT, same author). See NOTICE.
 import type { ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { lstatSync } from 'node:fs';
 import { assertNoForbiddenDockerArgs, assertRoomHardened, BASE_HARDENING, limitFlags } from './docker-args.ts';
 import { DEFAULT_GATE_IMAGE, DEFAULT_PROXY_HOST, EGRESS_ALIAS, EGRESS_PORT, gateCreateArgs } from './egress-gate.ts';
 import { RoomError } from './errors.ts';
 import { spawnTrusted } from './exec.ts';
 import type { CommandRunner, ExecResult } from './exec.ts';
+import { packTar } from './tar.ts';
 import { assertFreshHostDest, assertSafeCopiedTree, assertSafeHostSource, assertSafeRoomPath } from './transfer.ts';
 import { assertLive, validateRoomEnv } from './types.ts';
 import type { RoomCreateOptions, RoomDriver, RoomExecResult, RoomHandle, RoomRunOptions } from './types.ts';
@@ -117,6 +119,14 @@ export class HardenedContainerDriver implements RoomDriver {
     assertLive(handle);
     assertSafeRoomPath(roomDest);
     assertSafeHostSource(hostPath);
+    if (lstatSync(hostPath).isDirectory()) {
+      // A plain `docker cp` of a directory keeps the host owner's uid, and a room has no capability to override file permissions, so a host user other than root
+      // would leave a tree its own root cannot write. Send it as a tar with uid/gid 0, the way the launcher does, into a directory made first.
+      const made = await this.run(handle, ['mkdir', '-p', roomDest], { timeoutMs: this.timeoutMs });
+      if (made.exitCode !== 0) throw new RoomError(`could not create ${roomDest} in the room: ${(made.stderr || made.stdout).trim().split('\n')[0]}`);
+      await this.copyInTar(handle, packTar(hostPath), roomDest);
+      return;
+    }
     await this.run_(['cp', hostPath, `${handle.id}:${roomDest}`]);
   }
 
