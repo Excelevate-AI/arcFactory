@@ -32,6 +32,14 @@ Nothing here commits. The owner commits the enrollment as a commit of its own.
 - `arcfactory status` is the one-screen state: current slice, checks, what is waiting, the next action and the boundary line.
 - `arcfactory run <sliceId>` runs one dependency-ready slice and asks for a typed `yes` (or `--yes-risk` when the owner has said so).
 
+## Optional layers
+
+- `arcfactory judge list|show` and `arcfactory keys status` are read-only; use them to explain state. `judge show` never prints test content, and you must never try to read the hidden suite directory.
+- `arcfactory judge add` stores hidden tests from a file outside the repository. Only add what the owner gave you. `judge approve` and `keys select` need the owner at a terminal and a typed `yes`: never run them, hand the exact command to the owner.
+- A `judge` check that is `could_not_check` is not a pass and not a failure of the code. Report the reason code and stop.
+- `arcfactory attacks` is read-only and safe to run. It exits 0 only when all eleven attacks are `BLOCKED`; quote anything else exactly. A pass is a regression check on the guards, not a security guarantee.
+- `arcfactory runner-profile docker|rooms` only prints or writes a profile. Do not build, pin or install one, and do not describe it as a boundary.
+
 ## Never
 
 - Never approve or sign anything. `arcfactory approve` and `arcfactory plan approve` belong to the owner, who signs with a key you must not read or look for.
@@ -47,4 +55,4 @@ A waiting decision, a blocked check or an open gate is information, not an obsta
 
 arcFactory measures whether the configured maker runner is contained (`arcfactory boundary-check`); it does not sandbox you itself. A maker that runs with the owner's own permissions can read the approval key and push with its own git configuration. Treat the boundary as unverified unless `arcfactory status` shows a verified one for the runner in use. Nothing here is a claim of safety for client code or unattended runs.
 
-More: `docs/QUICKSTART.md`, `docs/GATE0.md` and `README.md` in the arcFactory repository.
+More: `docs/QUICKSTART.md`, `docs/JUDGE.md`, `docs/SIGNING.md`, `docs/ATTACKS.md`, `docs/GATE0.md` and `README.md` in the arcFactory repository.
