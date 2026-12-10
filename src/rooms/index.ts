@@ -1,0 +1,12 @@
+export { ROOM_ROLES, ROOM_ENV_ALLOWLIST, validateRoomEnv, assertLive } from './types.ts';
+export type { RoomCreateOptions, RoomDriver, RoomEgress, RoomExecResult, RoomHandle, RoomLimits, RoomRole, RoomRunOptions } from './types.ts';
+export { RoomError } from './errors.ts';
+export { HardenedContainerDriver } from './container-driver.ts';
+export type { ContainerDriverOptions, RoomInspection } from './container-driver.ts';
+export { assertNoForbiddenDockerArgs, assertRoomHardened, limitFlags, DEFAULT_LIMITS } from './docker-args.ts';
+export { EGRESS_ALIAS, EGRESS_PORT, gateCreateArgs, relayScript } from './egress-gate.ts';
+export { assertFreshHostDest, assertSafeCopiedTree, assertSafeHostSource, assertSafeRoomPath } from './transfer.ts';
+export { buildTar, packTar, parseTar, safePath, unpackTar } from './tar.ts';
+export type { TarEntry, TarInput } from './tar.ts';
+export { resolveExecutable, runCommand, spawnTrusted } from './exec.ts';
+export type { CommandRunner, ExecOptions, ExecResult } from './exec.ts';
