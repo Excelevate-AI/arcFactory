@@ -34,6 +34,8 @@ export const MIGRATION = [
   'appended later is not believed; the older HMAC records stay valid. "arcfactory keys select hmac" goes back (it needs the Ed25519 key and a terminal).',
 ].join('\n');
 
+export const KEY_UNAVAILABLE_REPAIR = 'Restore the Ed25519 key directory (the key id above names the files), or run "arcfactory clean" and approve again from the start. Until then approvals are blocked: arcfactory will not fall back to HMAC.';
+
 const caveat = (mode: string | null): string => {
   if (mode === 'acl') return 'an owner-only file: it keeps other accounts out, not code running as your own user (the maker\'s user, if the maker runs as you)';
   if (mode === 'dpapi') return 'Windows DPAPI, current-user scope: bound to your Windows user and session; code running as you can ask DPAPI to unseal it';
@@ -56,6 +58,14 @@ async function init(args: string[], io: Io): Promise<number> {
   if (typeof p === 'number') return p;
   const ctx = await loadProject(io, 'keys');
   if (!ctx) return 1;
+  const tl = signingTimeline(ctx);
+  if (!tl.ok) return reportFailure(io, { error: tl.error, stage: 'keys', workChanged: 'no', next: 'Run "arcfactory resume --inspect".' });
+  if (tl.timeline.keyUnavailable) {
+    return reportFailure(io, {
+      error: 'this project selected Ed25519 and that key is no longer available here: a new key would have a different key id and could not verify the earlier selection, so arcfactory will not create one',
+      stage: 'keys', workChanged: 'no', next: KEY_UNAVAILABLE_REPAIR,
+    });
+  }
   const made = await initSigningKey({ stateDir: ctx.stateDir, clock: io.clock, seal: sealSettings(io) });
   if (!made.ok) {
     return reportFailure(io, {
@@ -98,7 +108,7 @@ async function status(args: string[], io: Io): Promise<number> {
   const ed = inspectSigningKey({ stateDir: ctx.stateDir });
   if (!ed.ok) return fail(ed.errors.join('; '), 'Fix or move aside the key files named above.');
   const keys = openEd25519Keys({ stateDir: ctx.stateDir });
-  const timeline = readSchemeTimeline(events.value, (payload, mac) => keys.verify(payload, mac));
+  const timeline = readSchemeTimeline(events.value, (payload, mac) => keys.verify(payload, mac), { keyAvailable: (id) => keys.keyIds.includes(id) });
   const hmac = inspectApprovalKey({ stateDir: ctx.stateDir });
   const hmacState = hmac.ok ? hmac.value.state : 'unreadable';
   const s = ed.value;
@@ -111,6 +121,8 @@ async function status(args: string[], io: Io): Promise<number> {
   if (p.values.json === true) {
     io.stdout.write(`${JSON.stringify({
       scheme: timeline.current,
+      blocked: timeline.keyUnavailable,
+      ...(timeline.keyUnavailable ? { repair: KEY_UNAVAILABLE_REPAIR } : {}),
       ed25519: {
         state: s.trust.state, keyId, mode: s.mode, publicKeyPem: s.publicKeyPem, createdAt: s.trust.state === 'recorded' ? s.trust.createdAt : null,
         ...(s.trust.state === 'unrecorded' || s.trust.state === 'replaced' ? { reason: s.trust.reason } : {}), incomplete: s.incomplete, ...(check ? { check } : {}),
@@ -121,7 +133,9 @@ async function status(args: string[], io: Io): Promise<number> {
     return 0;
   }
   const lines = [
-    `Scheme for new approvals: ${timeline.current}${timeline.current === 'hmac' ? ' (the default until "arcfactory keys select ed25519")' : ' (an HMAC approval recorded now would be refused)'}`,
+    timeline.keyUnavailable
+      ? 'Scheme for new approvals: ed25519, key unavailable: BLOCKED (no approval can be signed or believed; arcfactory will not fall back to HMAC)'
+      : `Scheme for new approvals: ${timeline.current}${timeline.current === 'hmac' ? ' (the default until "arcfactory keys select ed25519")' : ' (an HMAC approval recorded now would be refused)'}`,
     `Ed25519 key: ${s.trust.state}${s.trust.state === 'unrecorded' || s.trust.state === 'replaced' ? ` (${s.trust.reason})` : ''}${s.incomplete ? ' (only one of the two key files exists)' : ''}`,
   ];
   if (keyId !== null) {
@@ -133,7 +147,8 @@ async function status(args: string[], io: Io): Promise<number> {
   lines.push(`HMAC approval key: ${hmacState}${hmacState === 'recorded' ? ' (old HMAC records keep verifying)' : ''}`);
   if (timeline.selections.length > 0) lines.push(`Selections: ${timeline.selections.map((x) => `#${x.ordinal} ${x.scheme} at ${x.at}`).join('; ')}`);
   for (const i of timeline.ignored) lines.push(`warning: event ${i.seq} signing.scheme.selected was ignored: ${i.reason}`);
-  if (s.trust.state === 'none') lines.push('', 'No Ed25519 key yet. Run "arcfactory keys init" to create it once.');
+  if (timeline.keyUnavailable) lines.push('', `Repair: ${KEY_UNAVAILABLE_REPAIR}`);
+  if (s.trust.state === 'none' && !timeline.keyUnavailable) lines.push('', 'No Ed25519 key yet. Run "arcfactory keys init" to create it once.');
   if (timeline.current === 'hmac') lines.push('', MIGRATION);
   io.stdout.write(`${lines.join('\n')}\n`);
   return check !== null && !check.ok ? 1 : 0;

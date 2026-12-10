@@ -3,7 +3,7 @@ import type { Approval, RunEvent } from '../domain/types.ts';
 import { canonicalJson } from '../domain/digest.ts';
 import { approvalKeyTrust } from '../domain/keyTrust.ts';
 import type { KeyTrust } from '../domain/keyTrust.ts';
-import { readSchemeTimeline } from '../domain/signingScheme.ts';
+import { formatEd25519Mac, readSchemeTimeline } from '../domain/signingScheme.ts';
 import type { IgnoredSelection, MacInfo, SigningScheme } from '../domain/signingScheme.ts';
 
 /**
@@ -141,6 +141,8 @@ export interface ApprovalLedger {
   forgedJudgeSuites: Array<{ seq: number; claims: string; reason: ForgedReason }>;
   /** Which scheme NEW approvals use according to the log (`hmac` unless the owner selected Ed25519 with a valid signed selection). */
   signingScheme: SigningScheme;
+  /** Ed25519 was selected and its key is no longer available here: signing refuses, and an HMAC record after the selection is still a downgrade. */
+  signingKeyUnavailable: boolean;
   /** `signing.scheme.selected` events that were ignored (unsigned, mis-signed, replayed), with why. */
   ignoredSchemeSelections: IgnoredSelection[];
   /** Whether the key on disk is one `arcfactory init` recorded; null when the check did not say which key it uses. */
@@ -212,7 +214,11 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
   const keyProblem = keyTrust !== null && (keyTrust.state === 'unrecorded' || keyTrust.state === 'replaced') ? keyTrust.reason : null;
   // Which scheme new approvals use, from the validly signed selections in the log; the default is HMAC. Without a check nothing is verified.
   const selectionStub: Approval = { id: 'signing-scheme', approver: 'owner', action: 'select_signing_scheme', target: 'project', scope: 'signing', runId: 'project-key', grantedAt: '1970-01-01T00:00:00.000Z', expiresAt: '1970-01-01T00:00:00.000Z' };
-  const timeline = check ? readSchemeTimeline(events, (payload, mac) => check(selectionStub, mac, payload)) : null;
+  const probeSig = `${'A'.repeat(86)}==`;
+  const info = check?.macInfo;
+  const timeline = check
+    ? readSchemeTimeline(events, (payload, mac) => check(selectionStub, mac, payload), info ? { keyAvailable: (id) => info(formatEd25519Mac(id, probeSig)).keyKnown === true } : {})
+    : null;
   /**
    * Why a record is refused before its signature is even checked, or null. Each record is judged by its own scheme: an Ed25519 record needs a
    * trusted key id (the HMAC key's trust is irrelevant to it); an HMAC record needs a trusted HMAC key and must not postdate an Ed25519 selection.
@@ -289,7 +295,7 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
   }
   return {
     approvals, forged, planApprovals, forgedPlans, requirementsApprovals, forgedRequirements, judgeSuiteApprovals, forgedJudgeSuites, keyTrust, keyProblem,
-    signingScheme: timeline?.current ?? 'hmac', ignoredSchemeSelections: timeline?.ignored ?? [],
+    signingScheme: timeline?.current ?? 'hmac', signingKeyUnavailable: timeline?.keyUnavailable ?? false, ignoredSchemeSelections: timeline?.ignored ?? [],
     isAuthentic: (a) => believed.has(canonicalJson(a)),
     settles(e) {
       if (!check) return true;

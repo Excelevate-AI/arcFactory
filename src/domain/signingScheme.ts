@@ -91,7 +91,11 @@ export function schemeSelectionPayload(sel: { scheme: SigningScheme; ordinal: nu
   return { format: SELECTION_FORMAT, scheme: sel.scheme, ordinal: sel.ordinal, keyId: sel.keyId, at: sel.at };
 }
 
-export interface SchemeSelection { seq: number; scheme: SigningScheme; ordinal: number; keyId: string; at: string }
+export interface SchemeSelection {
+  seq: number; scheme: SigningScheme; ordinal: number; keyId: string; at: string;
+  /** Ed25519 only: the selection names a key that `keys init` recorded and that is no longer usable here, so its signature cannot be checked. It still counts (fail closed). */
+  keyUnavailable?: true;
+}
 export interface IgnoredSelection { seq: number; reason: string }
 
 /**
@@ -99,19 +103,34 @@ export interface IgnoredSelection { seq: number; reason: string }
  * A `signing.scheme.selected` event counts only when its MAC is an Ed25519 MAC that verifies over its payload (so choosing OR leaving
  * Ed25519 needs the sealed private key) and its `ordinal` is exactly the next one (so an old, validly signed selection cannot be
  * replayed later to switch back). Anything else is ignored and listed in `ignored`.
+ *
+ * One exception, which fails closed: a well-formed, in-sequence selection of **ed25519** that names a key id with a `signing.key.created`
+ * record but whose key is no longer available (the key files were removed, or replaced by another key) cannot be verified, and it still
+ * counts, marked `keyUnavailable`. Without it, deleting the key files would silently put the project back on HMAC. Only an ed25519 selection
+ * is honoured this way: an unverifiable selection of hmac is ignored, since honouring it would be exactly the downgrade this prevents. A fake
+ * selection appended by someone who can only write the log can therefore cause a refusal to sign (denial of service), never a downgrade, and
+ * it counts only if it names a key id this project once recorded and has no verifying signature while that key is unavailable.
  */
 export interface SchemeTimeline {
-  /** The scheme in force after the last valid selection. */
+  /** The scheme in force after the last counted selection. */
   current: SigningScheme;
   selections: SchemeSelection[];
   ignored: IgnoredSelection[];
-  /** The scheme in force for a record appended at event number `seq`: the last valid selection before it. */
+  /** True when a counted selection names a key that is unavailable: Ed25519 is in force and cannot be used, so signing must refuse (never use HMAC) until the key is back. */
+  keyUnavailable: boolean;
+  /** The scheme in force for a record appended at event number `seq`: the last counted selection before it. */
   schemeAt(seq: number): SigningScheme;
 }
 
-export function readSchemeTimeline(events: readonly RunEvent[], verify: (payload: unknown, mac: unknown) => boolean): SchemeTimeline {
+export interface TimelineOptions {
+  /** Whether a public key for this key id is trusted and present right now. Absent: the key-unavailable rule is off (a selection that does not verify is ignored). */
+  keyAvailable?: (keyId: string) => boolean;
+}
+
+export function readSchemeTimeline(events: readonly RunEvent[], verify: (payload: unknown, mac: unknown) => boolean, options: TimelineOptions = {}): SchemeTimeline {
   const selections: SchemeSelection[] = [];
   const ignored: IgnoredSelection[] = [];
+  const recorded = new Set(signingKeyRecords(events).map((r) => r.keyId));
   for (const e of events) {
     if (e.type !== SIGNING_SCHEME_SELECTED) continue;
     const { scheme, ordinal, keyId, at, selectionMac } = e.data;
@@ -121,12 +140,19 @@ export function readSchemeTimeline(events: readonly RunEvent[], verify: (payload
     const parsed = parseMac(selectionMac);
     if (parsed.scheme !== 'ed25519' || parsed.keyId !== keyId) { bad('not signed with the Ed25519 key it names'); continue; }
     if (ordinal !== selections.length + 1) { bad(`out of sequence (expected ${selections.length + 1}, got ${String(ordinal)}): a replayed or edited record`); continue; }
-    if (!verify(schemeSelectionPayload({ scheme, ordinal: ordinal as number, keyId, at }), selectionMac)) { bad('signature does not verify, or its key is unknown'); continue; }
+    const payload = schemeSelectionPayload({ scheme, ordinal: ordinal as number, keyId, at });
+    if (!verify(payload, selectionMac)) {
+      if (scheme === 'ed25519' && options.keyAvailable !== undefined && !options.keyAvailable(keyId) && recorded.has(keyId)) {
+        selections.push({ seq: e.seq, scheme, ordinal: ordinal as number, keyId, at, keyUnavailable: true });
+      } else bad('signature does not verify, or its key is unknown');
+      continue;
+    }
     selections.push({ seq: e.seq, scheme, ordinal: ordinal as number, keyId, at });
   }
   return {
     current: selections.length === 0 ? 'hmac' : selections[selections.length - 1]!.scheme,
     selections, ignored,
+    keyUnavailable: selections.some((x) => x.keyUnavailable === true),
     schemeAt(seq) {
       let s: SigningScheme = 'hmac';
       for (const sel of selections) { if (sel.seq < seq) s = sel.scheme; else break; }

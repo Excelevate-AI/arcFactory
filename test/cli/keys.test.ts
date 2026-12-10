@@ -1,6 +1,6 @@
 import { test, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runnerDigest } from '../../src/boundary/digest.ts';
@@ -285,6 +285,67 @@ test('downgrade: if the Ed25519 key cannot be used, signing REFUSES; it never fa
   const bc = await h.run('boundary-check', '--yes-risk');
   assert.equal(bc.code, 1);
   assert.match(bc.err, /will not fall back to HMAC/);
+});
+
+test('fail closed: after Ed25519 is selected and the key files are removed, signing refuses, status says BLOCKED with the repair, init is refused, and restoring the key unblocks', async () => {
+  h = planProject();
+  await optIn(h);
+  const dir = signingKeyDir({ stateDir: stateDirFor(h) });
+  const saved = mkdtempSync(join(tmpdir(), 'af-keysaved-'));
+  temps.push(saved);
+  cpSync(dir, join(saved, 'key'), { recursive: true });
+  rmSync(dir, { recursive: true, force: true });
+  const logBefore = readFileSync(join(stateDirFor(h), 'events.jsonl'), 'utf8');
+  // signing: no HMAC fallback, nothing recorded
+  const r = await h.run('plan', 'approve', '--as', 'richard', '--yes');
+  assert.equal(r.code, 1);
+  assert.match(r.err, /selected Ed25519 and its key [0-9a-f]{16} is no longer available here/);
+  assert.match(r.err, /will not fall back to HMAC/);
+  assert.match(r.err, /Restore the Ed25519 key directory/);
+  assert.match(r.err, /arcfactory clean/);
+  assert.equal(readFileSync(join(stateDirFor(h), 'events.jsonl'), 'utf8'), logBefore, 'nothing was recorded');
+  // status: text and JSON
+  const st = await h.run('keys', 'status');
+  assert.equal(st.code, 0, st.err);
+  assert.match(st.out, /Scheme for new approvals: ed25519, key unavailable: BLOCKED/);
+  assert.match(st.out, /Repair: Restore the Ed25519 key directory/);
+  assert.match(st.out, /arcfactory clean/);
+  const json = JSON.parse((await h.run('keys', 'status', '--json')).out) as { scheme: string; blocked: boolean; repair: string };
+  assert.equal(json.scheme, 'ed25519');
+  assert.equal(json.blocked, true);
+  assert.match(json.repair, /Restore the Ed25519 key directory/);
+  // init: a new key has a different id and cannot verify the old selection, so it is refused and creates nothing
+  const init = await h.run('keys', 'init');
+  assert.equal(init.code, 1);
+  assert.match(init.err, /no longer available/);
+  assert.match(init.err, /Restore the Ed25519 key directory/);
+  assert.equal(existsSync(dir), false, 'no key was created');
+  // select hmac cannot help either: it needs the Ed25519 key
+  const back = await h.run('keys', 'select', 'hmac');
+  assert.equal(back.code, 1);
+  assert.equal(readFileSync(join(stateDirFor(h), 'events.jsonl'), 'utf8'), logBefore);
+  // repair: restore the directory
+  cpSync(join(saved, 'key'), dir, { recursive: true });
+  const ok = JSON.parse((await h.run('keys', 'status', '--json')).out) as { blocked: boolean };
+  assert.equal(ok.blocked, false);
+  const approved = await h.run('plan', 'approve', '--as', 'richard', '--yes');
+  assert.equal(approved.code, 0, approved.err);
+  assert.ok(macs(h, 'plan.approved').every((m) => m.startsWith('ed25519:v1:')));
+});
+
+test('fail closed: the other repair, "arcfactory clean", leaves a project that starts over with HMAC', async () => {
+  h = planProject();
+  await optIn(h);
+  rmSync(signingKeyDir({ stateDir: stateDirFor(h) }), { recursive: true, force: true });
+  assert.equal((await h.run('plan', 'approve', '--as', 'richard', '--yes')).code, 1);
+  const clean = await h.run('clean', '--yes');
+  assert.equal(clean.code, 0, clean.err);
+  const reinit = await h.run('init');
+  assert.equal(reinit.code, 0, reinit.err);
+  assert.equal(JSON.parse((await h.run('keys', 'status', '--json')).out).blocked, false);
+  const again = await h.run('plan', 'approve', '--as', 'richard', '--yes');
+  assert.equal(again.code, 0, again.err);
+  assert.ok(macs(h, 'plan.approved').every((m) => m.startsWith('v2:')), 'a fresh project is an HMAC project until it opts in again');
 });
 
 test('downgrade: an HMAC record appended after the opt-in is not believed, and status says why; earlier ones stay valid', async () => {

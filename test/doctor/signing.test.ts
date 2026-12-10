@@ -67,15 +67,29 @@ test('Ed25519 selected but the sealed private key file is gone: blocked, never f
   assert.equal(r.canAdmitMaker, false);
 });
 
-test('Ed25519 selected and then BOTH key files removed: the selection no longer verifies, so the line warns that it is ignored (a fall back to HMAC) instead of reporting a clean default', async (t) => {
+test('Ed25519 selected and then BOTH key files removed: blocked (fail closed), never a fall back to HMAC, with the repair path', async (t) => {
   const p = project(t);
   await createEd25519(p);
   await select(p, 'ed25519');
   rmSync(signingKeyDir({ stateDir: p.stateDir }), { recursive: true, force: true });
+  const r = await doctor(p.stateDir);
+  const i = line(r);
+  assert.equal(i.status, 'blocked');
+  assert.match(i.message, /no longer available/);
+  assert.match(i.message, /will not fall back to HMAC/);
+  assert.match(i.repair ?? '', /Restore the Ed25519 key directory/);
+  assert.match(i.repair ?? '', /arcfactory clean/);
+  assert.equal(r.canAdmitMaker, false);
+});
+
+test('Ed25519 selected and then only the PUBLIC key file removed: also blocked, not a warning', async (t) => {
+  const p = project(t);
+  await createEd25519(p);
+  await select(p, 'ed25519');
+  rmSync(join(signingKeyDir({ stateDir: p.stateDir }), PUBLIC_KEY_FILE));
   const i = line(await doctor(p.stateDir));
-  assert.equal(i.status, 'warn');
-  assert.match(i.message, /1 scheme selection record\(s\) in the log are ignored/);
-  assert.match(i.message, /falls back to HMAC/);
+  assert.equal(i.status, 'blocked');
+  assert.match(i.message, /will not fall back to HMAC/);
 });
 
 test('an Ed25519 key that keys init did not record: HMAC in force, a warning that its records are not believed, key left alone', async (t) => {

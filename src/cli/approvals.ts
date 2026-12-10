@@ -32,7 +32,7 @@ export function signingTimeline(ctx: ProjectCtx): { ok: true; timeline: SchemeTi
   const events = openRunLogReadOnly(ctx.stateDir).read();
   if (!events.ok) return { ok: false, error: events.errors.join('; ') };
   const keys = openEd25519Keys({ stateDir: ctx.stateDir });
-  return { ok: true, timeline: readSchemeTimeline(events.value, (payload, mac) => keys.verify(payload, mac)) };
+  return { ok: true, timeline: readSchemeTimeline(events.value, (payload, mac) => keys.verify(payload, mac), { keyAvailable: (id) => keys.keyIds.includes(id) }) };
 }
 
 /**
@@ -48,6 +48,11 @@ export async function signerFor(io: Io, ctx: ProjectCtx, stage: string): Promise
   const scheme = signingTimeline(ctx);
   // An unreadable log is reported below by the key inspection (as it always was); it never selects Ed25519 and never unlocks anything.
   if (scheme.ok && scheme.timeline.current === 'ed25519') {
+    if (scheme.timeline.keyUnavailable) {
+      const lost = scheme.timeline.selections.find((x) => x.keyUnavailable === true)!.keyId;
+      return refuse(`this project selected Ed25519 and its key ${lost.slice(0, 16)} is no longer available here (its key files were removed or replaced): the selection cannot be verified, and arcFactory will not fall back to HMAC`,
+        'Restore the Ed25519 key directory (the files "arcfactory keys status" names), or run "arcfactory clean" and approve again from the start. A new key from "arcfactory keys init" does not unblock this. Nothing was recorded.');
+    }
     const loaded = await loadEd25519Signer({ stateDir: ctx.stateDir, seal: sealSettings(io) });
     if (!loaded.ok) {
       return refuse(`this project signs new approvals with Ed25519 and that key cannot be used: ${loaded.errors.join('; ')}`,
