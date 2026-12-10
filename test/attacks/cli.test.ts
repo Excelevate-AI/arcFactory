@@ -68,17 +68,17 @@ test('an attack whose guard is truly absent in a test double: BREACHED in the ou
   } finally { h.cleanup(); }
 });
 
-test('VACUOUS and ERROR fail the run too (exit 1) and are named as such, never as a pass', async () => {
+test('VACUOUS exits 4 and ERROR exits 5, each named as such and never as a pass', async () => {
   const h = makeHarness();
   try {
     h.io.attacks = [controlDoesNotBreach];
     const v = await h.run('attacks');
-    assert.equal(v.code, 1);
+    assert.equal(v.code, 4);
     assert.match(v.out, /D02 double-vacuous: VACUOUS/);
     assert.match(v.out, /not a pass/);
     h.io.attacks = [erroring];
     const e = await h.run('attacks', '--json');
-    assert.equal(e.code, 1);
+    assert.equal(e.code, 5);
     const j = JSON.parse(e.out) as { summary: { error: number; allBlocked: boolean }; results: { status: string; shippedRun: { ok: boolean; error?: string } }[] };
     assert.equal(j.summary.error, 1);
     assert.equal(j.summary.allBlocked, false);

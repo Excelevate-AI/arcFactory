@@ -1,4 +1,4 @@
-import { ATTACKS, attacksJson, renderAttacks, runAttacks, selectAttacks } from '../../attacks/index.ts';
+import { ATTACKS, attacksExitCode, attacksJson, renderAttacks, runAttacks, selectAttacks } from '../../attacks/index.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import type { Io } from '../io.ts';
 
@@ -11,7 +11,8 @@ export const usage = [
   '  --json         print the same results as JSON (schema arcfactory.attacks/1).',
   '  --only <id>    run only this attack (an id such as A03 or its name); repeat the flag or separate with commas for several.',
   'Outcomes: BLOCKED, BREACHED, VACUOUS, ERROR. VACUOUS and ERROR are never counted as a pass.',
-  'Exit 0 only when every selected attack is BLOCKED; exit 1 when any is BREACHED, VACUOUS or ERROR; exit 3 for a usage error.',
+  'Exit 0 only when every selected attack is BLOCKED. Otherwise the most serious outcome decides: 1 when any is BREACHED, 5 when any is ERROR (a run faulted),',
+  '4 when any is VACUOUS (the control did not succeed). 3 is a usage error.',
   'Pure host-side library attacks: no Docker, no network, no model call, nothing written outside temporary directories. Gate 4 is not met (ADR-004).',
 ].join('\n');
 
@@ -23,5 +24,5 @@ export async function run(args: string[], io: Io): Promise<number> {
   if (!picked.ok) return usageError(io, `unknown attack ${picked.unknown.map((u) => `"${u}"`).join(', ')} (known: ${all.map((a) => a.id).join(', ')})`, usage);
   const report = await runAttacks(picked.attacks);
   io.stdout.write(p.values.json === true ? `${JSON.stringify(attacksJson(report.results), null, 2)}\n` : renderAttacks(report.results));
-  return report.allBlocked ? 0 : 1;
+  return attacksExitCode(report.results);
 }

@@ -10,6 +10,7 @@ All notable changes are recorded here, in the style of [Keep a Changelog](https:
 
 - CI: a `live-docker` job on Ubuntu pulls `node:22-alpine` and `node:22-bookworm`, runs the four live Docker test files and fails if any of their tests was skipped, left `todo` or cancelled, then runs `arcfactory attacks`. It measures the room driver on one GitHub-hosted Ubuntu runner and says nothing about Windows 11 or Gate 4. The job was added without a run: its first result will be on the next pull request.
 - Attacks: mutation checks now cover all eleven attacks (new: A02, A09, A10, A11). The six reimplemented controls (A01, A02, A03, A04, A07, A11) are replaced by guard-off seams in the real code (an optional `guardOff` argument that only `arcfactory attacks` passes, default on); `src/attacks/controls.ts` is gone. A01, A02 and A11 now measure slightly less, because a seam can only switch off a check that exists (their "does not show" lines say what moved to the parser unit tests).
+- `arcfactory attacks` exit codes are now separate: 1 BREACHED, 5 ERROR, 4 VACUOUS (BREACHED wins, then ERROR); 0 only when all are BLOCKED. This changes the old single code 1 for VACUOUS and ERROR.
 - The floor shows "Checked" and "Not checked" per slice, as the packet does, with counts on the card and the lists in its disclosure.
 - README, QUICKSTART and the arcFactory skill describe the judge, rooms, keys and attacks.
 

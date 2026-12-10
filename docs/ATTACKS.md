@@ -22,7 +22,9 @@ arcfactory attacks [--json] [--only <id>]
 | Exit | Meaning |
 |---|---|
 | 0 | Every selected attack was `BLOCKED`. |
-| 1 | At least one selected attack was `BREACHED`, `VACUOUS` or `ERROR`. |
+| 1 | At least one selected attack was `BREACHED`. This wins over every other outcome. |
+| 5 | No breach, but at least one attack was `ERROR`: a run faulted, so nothing is known about that guard. An empty selection also exits 5. |
+| 4 | No breach and no error, but at least one attack was `VACUOUS`: the control did not succeed, so the attack proves nothing. |
 | 3 | Usage error (unknown option or id), as for every arcFactory command. |
 
 `VACUOUS` and `ERROR` are never counted as a pass, and an empty selection is not a pass either.
@@ -77,7 +79,7 @@ Each attack's "does not show" line is in the command output and in `--json`. Exa
 The tests in `test/attacks` check the machinery and the guards:
 
 - every attack, run for real: control all signals true, shipped all false, `BLOCKED`;
-- a double with no guard gives `BREACHED` and exit 1; a double whose control does not succeed gives `VACUOUS`; a double that throws gives `ERROR`; neither of the last two exits 0;
+- a double with no guard gives `BREACHED` and exit 1; a double whose control does not succeed gives `VACUOUS`; a double that throws gives `ERROR`; VACUOUS exits 4 and ERROR exits 5, so neither exits 0;
 - **mutation checks**: for all eleven attacks (A02 is covered by two mutations, the harness report and the verdict count) the test copies `src`, `bin` and `package.json` to a temporary directory, removes the shipped guard in the copy (a one-line edit), runs `arcfactory attacks --json --only <id>` there and expects `BREACHED` and exit 1, then restores the file byte for byte and expects `BLOCKED` again. The working tree is never edited, and a test checks that the files are unchanged.
 
 ## Limits
