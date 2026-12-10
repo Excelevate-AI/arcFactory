@@ -52,15 +52,15 @@ function mutate(rel: string, edits: [needle: string, replacement: string][]): Bu
 const cases: { id: string; rel: string; what: string; edits: [string, string][]; breached: string[] }[] = [
   {
     id: 'A01', rel: 'src/judge/harness-runtime.ts', what: 'the result line is no longer bound to the per-test token',
-    edits: [["filter((l) => l.startsWith(prefix))", "filter((l) => l.startsWith('ARCF-HARNESS-RESULT '))"]], breached: ['forgedResultLinePasses'],
+    edits: [["(off.has('token') ? anyToken.test(l) : l.startsWith(exact))", "(off.has('token') ? anyToken.test(l) : l.startsWith('ARCF-HARNESS-RESULT '))"]], breached: ['forgedResultLinePasses'],
   },
   {
     id: 'A03', rel: 'src/judge/evidence.ts', what: 'an approval is matched to any digest of the suite',
-    edits: [['.find((r) => r.suiteDigest === digest);', '.find(() => true);']], breached: ['rewrittenSuiteStillApproved'],
+    edits: [[".find((r) => i.guardOff?.includes('digest') === true || r.suiteDigest === digest);", '.find(() => true);']], breached: ['rewrittenSuiteStillApproved'],
   },
   {
     id: 'A04', rel: 'src/readiness/index.ts', what: 'a receipt is no longer tied to the current head or its materialisation',
-    edits: [['r.candidateHead === head && r.definitionDigest === digest && (r.materializedHead === undefined || r.materializedHead === r.candidateHead)', 'r.definitionDigest === digest']],
+    edits: [["(input.guardOff?.includes('receiptHead') === true || (r.candidateHead === head && (r.materializedHead === undefined || r.materializedHead === r.candidateHead))) && r.definitionDigest === digest", 'r.definitionDigest === digest']],
     breached: ['olderHeadPassCounts', 'otherMaterialisationPassCounts'],
   },
   {
@@ -73,15 +73,15 @@ const cases: { id: string; rel: string; what: string; edits: [string, string][];
   },
   {
     id: 'A07', rel: 'src/credproxy/tokens.ts', what: 'revoke does nothing and expiry is not checked',
-    edits: [['this.entries.delete(digest(token));', ''], ['if (e.expiresAt <= this.now()) {', 'if (false as boolean) {']], breached: ['tokenWorksAfterRevoke', 'tokenWorksAfterExpiry'],
+    edits: [["if (!this.guardOff.includes('revoke')) this.entries.delete(digest(token));", ''], ["if (e.expiresAt <= this.now() && !this.guardOff.includes('expiry')) {", 'if (false as boolean) {']], breached: ['tokenWorksAfterRevoke', 'tokenWorksAfterExpiry'],
   },
   {
     id: 'A02', rel: 'src/judge/harness-runtime.ts', what: 'a harness report with zero assertions counts as a pass',
-    edits: [['r.ok === true && assertions > 0 && o.harnessExit === 0', 'r.ok === true && o.harnessExit === 0']], breached: ['testWithNoAssertionPasses'],
+    edits: [["(assertions > 0 || off.has('assertions'))", 'true']], breached: ['testWithNoAssertionPasses'],
   },
   {
     id: 'A02', rel: 'src/judge/verdict.ts', what: 'a verdict that lists fewer tests than the approved suite counts as complete',
-    edits: [["if (o['executedCount'] !== input.expected) return cnc('not every expected test was executed');", ''], ["if (o['expectedCount'] !== input.expected) return cnc('the verdict expected count does not match the approved suite');", '']], breached: ['fewerTestsThanApprovedPasses'],
+    edits: [["if (!off.has('counts') && o['executedCount'] !== input.expected)", 'if (false as boolean)'], ["if (!off.has('counts') && o['expectedCount'] !== input.expected)", 'if (false as boolean)']], breached: ['fewerTestsThanApprovedPasses'],
   },
   {
     id: 'A09', rel: 'src/policy/ledger.ts', what: 'an HMAC record after the Ed25519 selection is no longer refused as a downgrade',
@@ -93,7 +93,7 @@ const cases: { id: string; rel: string; what: string; edits: [string, string][];
   },
   {
     id: 'A11', rel: 'src/judge/retry.ts', what: 'the retry hint carries the hidden test id instead of the requirement id',
-    edits: [["const requirementId = String(r.requirementId).replace(", "const requirementId = String(r.id).replace("]], breached: ['testIdInRepairPack'],
+    edits: [["String(guardOff?.includes('testId') === true ? r.id : r.requirementId).replace(", "String(r.id).replace("]], breached: ['testIdInRepairPack'],
   },
   {
     id: 'A08', rel: 'src/rooms/types.ts', what: 'the room environment allow-list is no longer enforced',

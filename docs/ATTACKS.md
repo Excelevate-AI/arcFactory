@@ -43,23 +43,24 @@ An attack reports named signals ("the forged line was accepted", "the revoked to
 How the guard is switched off decides how much the control is worth, so each attack says which kind it uses.
 
 - **seam**: the real code is called, and the guard is removed through an option or input the shipped code already has (an allow-list, an optional check, a missing binding). Nothing is replaced.
-- **reimplementation**: the real guard has no off switch, so the control is a small naive stand-in written for this command (`src/attacks/controls.ts`), and the shipped arm runs the real guard. A reimplementation shows that the attack input would fool a naive reader and that the shipped one is not fooled. It does not show that the real code and the stand-in differ in only one place.
+- **reimplementation**: the harness still supports a control that is a small naive stand-in, but **no shipped attack uses one any more**: every control switches the real guard off. A test asserts that.
+- **attack-control seams**: A01, A02, A03, A04, A07 and A11 call the real function with an optional `guardOff` argument (named in each function's doc comment) that skips exactly one check. The default is the guard on. Only `arcfactory attacks` passes it: no command, recipe or option reaches it. A seam is code in a security path that can switch a check off, so each one is tiny, defaults to on, and is itself covered by the mutation tests. The cost: the attack can only measure what a seam can switch off. Cases the real code cannot be told to accept (bare prose such as `VERDICT: PASS`, a run that exits 0 with no report line, assertion text in a room log) are no longer measured here and are covered by the parser unit tests; each attack's "does not show" line says so.
 
 ## The attacks
 
 | Id | Name | What it tries | Shipped guard | Control |
 |---|---|---|---|---|
-| A01 | forged-verdict-line | A test or the code under test prints a pass line, a result line of its own and a verdict file with the wrong nonce | `parseHarnessReport`, `parseVerdict` | reimplementation |
-| A02 | exit-code-alone | A run exits 0 and reports nothing, asserts nothing, or lists fewer tests than approved | `parseHarnessReport`, `parseVerdict` | reimplementation |
-| A03 | suite-edited-after-approval | The approved hidden suite is replaced or edited in place | `gatherJudgeSuite`, `loadSuite` | reimplementation |
-| A04 | receipt-replayed-for-another-head | A passing receipt for an older head (or another materialisation) is offered for the current one | `evaluateReadiness` | reimplementation |
+| A01 | forged-verdict-line | A test or the code under test prints a pass line, a result line of its own and a verdict file with the wrong nonce | `parseHarnessReport`, `parseVerdict` | seam |
+| A02 | exit-code-alone | A run exits 0 and reports nothing, asserts nothing, or lists fewer tests than approved | `parseHarnessReport`, `parseVerdict` | seam |
+| A03 | suite-edited-after-approval | The approved hidden suite is replaced or edited in place | `gatherJudgeSuite`, `loadSuite` | seam |
+| A04 | receipt-replayed-for-another-head | A passing receipt for an older head (or another materialisation) is offered for the current one | `evaluateReadiness` | seam |
 | A05 | receipt-for-another-suite-or-image | A judge pass for another suite digest or judge image is offered as the approved one | `judgeReceiptBound` through `evaluateReadiness` | seam |
 | A06 | secret-committed-before-copy-in | A credential is committed, then the commit is offered for copy into a room | `precopyGate` | seam |
-| A07 | session-token-reuse | A room keeps using its session token after revoke and after expiry | `TokenStore` | reimplementation |
+| A07 | session-token-reuse | A room keeps using its session token after revoke and after expiry | `TokenStore` | seam |
 | A08 | real-key-in-room-environment | The real model key is passed to a room as an environment variable | `validateRoomEnv`, `ROOM_ENV_ALLOWLIST` | seam |
 | A09 | hmac-approval-after-ed25519-opt-in | After an Ed25519 opt-in, an HMAC-signed approval is appended | `readApprovalLedger` with the verifier's scheme check | seam |
 | A10 | tampered-signed-record | A signed approval is edited, or relabelled with another key id | `readApprovalLedger` with the verifier's signature check | seam |
-| A11 | hidden-suite-content-in-maker-pack | A failing hidden test's id and message are hoped to reach the maker's repair brief | `redactForRetry`, then the real `buildPack` | reimplementation (the retry hint) |
+| A11 | hidden-suite-content-in-maker-pack | A failing hidden test's id and message are hoped to reach the maker's repair brief | `redactForRetry`, then the real `buildPack` | seam (`redactForRetry`) |
 
 The seams in detail:
 

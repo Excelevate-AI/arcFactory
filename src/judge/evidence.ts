@@ -17,13 +17,13 @@ export type JudgeLedgerView = Pick<ApprovalLedger, 'judgeSuiteApprovals' | 'forg
 export const JUDGE_APPROVE = (suiteId: string): string => `arcfactory judge approve ${suiteId} --as "<Name>"`;
 
 /** Reads the suite (verifying every digest) and reconciles it with the signed approvals. Read-only. */
-export function gatherJudgeSuite(i: { stateDir: string; projectId: string; suiteId: string; ledger: JudgeLedgerView }): JudgeSuiteEvidence {
+export function gatherJudgeSuite(i: { stateDir: string; projectId: string; suiteId: string; ledger: JudgeLedgerView; /** ATTACK-CONTROL SEAM: only `arcfactory attacks` passes this, for its control run, to show the guard is what stops the attack. No command, recipe or option reaches it; the default is the guard on. `digest`: an approval of any digest of the suite counts. */ guardOff?: readonly 'digest'[] }): JudgeSuiteEvidence {
   const loaded = loadSuite(i.stateDir, i.suiteId);
   if (!loaded.ok) return { state: 'unreadable', suiteId: i.suiteId, detail: loaded.errors.join('; ') };
   const { digest, regression } = loaded.value.manifest;
   const requirements = suiteRequirements(loaded.value);
   const mine = i.ledger.judgeSuiteApprovals.filter((r) => r.projectId === i.projectId && r.suiteId === i.suiteId);
-  const exact = [...mine].reverse().find((r) => r.suiteDigest === digest);
+  const exact = [...mine].reverse().find((r) => i.guardOff?.includes('digest') === true || r.suiteDigest === digest);
   if (exact) return { state: 'approved', suiteId: i.suiteId, digest, regression, requirements, approval: { approver: exact.approver, approvalId: exact.approvalId, at: exact.at, seq: exact.seq } };
   const last = mine.at(-1);
   if (last) return { state: 'stale', suiteId: i.suiteId, digest, approvedDigest: last.suiteDigest, approvalId: last.approvalId, regression, requirements };

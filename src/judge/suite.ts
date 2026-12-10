@@ -110,7 +110,8 @@ export function writeSuite(stateDir: string, suite: JudgeSuite, opts: { replace?
  * Loads a suite and verifies it end to end: the manifest digest, every file's digest, no missing and no extra file, no link, labels that are
  * requirement ids. Any tamper fails closed. The digest it returns is computed here from what was read, never taken from the file on trust.
  */
-export function loadSuite(stateDir: string, suiteId: string): Result<JudgeSuite> {
+/** `guardOff` is an ATTACK-CONTROL SEAM: only `arcfactory attacks` passes it, for its control run, to show the guard is what stops the attack. No command, recipe or option reaches it; the default is the guard on. `fileDigests`: a test file is not compared with the manifest. */
+export function loadSuite(stateDir: string, suiteId: string, guardOff?: readonly 'fileDigests'[]): Result<JudgeSuite> {
   if (!SUITE_ID.test(suiteId)) return fail(`invalid suite id "${suiteId.slice(0, 80)}"`);
   const dir = suiteDir(stateDir, suiteId);
   let manifest: SuiteManifest;
@@ -139,7 +140,7 @@ export function loadSuite(stateDir: string, suiteId: string): Result<JudgeSuite>
       if (!lstatSync(p).isFile()) return fail(`suite ${suiteId} is tampered with (a test file is not a regular file)`);
       buf = readFileSync(p);
     } catch { return fail(`suite ${suiteId} is tampered with (a test file is missing)`); }
-    if (sha256(buf) !== t.sha256) return fail(`suite ${suiteId} is tampered with (a test file changed)`);
+    if (guardOff?.includes('fileDigests') !== true && sha256(buf) !== t.sha256) return fail(`suite ${suiteId} is tampered with (a test file changed)`);
     files.set(name, buf);
   }
   const onDisk = listFiles(join(dir, 'files'));
