@@ -109,13 +109,17 @@ export async function stagePacket(st: RunState): Promise<void> {
       ? `(check ${c.id}: hidden judge suite ${c.judge?.suiteId ?? '?'}; it is held outside the repository and cannot be reproduced from it)`
       : `${[c.command, ...c.args].join(' ')}   (check ${c.id}, run in a checkout of ${head7})`)),
   ];
+  // Checks that did not run at all on this candidate: named in the packet's "Not checked" list (a judge check that ran and could not check has a receipt and is listed from it).
+  const unrunChecks = frozen.checks
+    .filter((c) => (frozen.slice.checkIds.includes(c.id) || !c.required) && !receipts.some((r) => r.checkId === c.id))
+    .map((c) => ({ checkId: c.id, why: c.required ? 'a required check of this slice has no receipt on this candidate' : 'optional check; it was not run' }));
   const pendingApprovals = st.waiting.filter((w) => w.kind === 'approval').map((w) => ({ action: w.action, target: w.target }));
 
   const judgeInput = packetJudge(st, receipts);
   const packet = buildPacket({
     map: deps.map, slice: frozen.slice, policy: deps.policy, candidate, receipts, checkerResult: checker,
     readiness: { state: readiness.state, reasons: readiness.reasons }, pendingApprovals, knownGaps, generatedAt: at, sources,
-    sourceCheck, simulated, reproduction,
+    sourceCheck, simulated, reproduction, unrunChecks,
     ...(evidence ? { boundary: evidence } : {}),
     ...(req ? { requirements: packetRequirements(req) } : {}),
     ...(judgeInput ? { judge: judgeInput } : {}),

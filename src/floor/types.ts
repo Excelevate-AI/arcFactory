@@ -40,6 +40,23 @@ export interface Cite {
 }
 
 export interface CheckChip { id: string; state: 'pass' | 'fail' | 'blocked' | 'stale' | 'planned' | 'unavailable' | 'not_applicable'; word: string; observedAt: Iso | null; cause: string | null; receiptId: string | null; cite: Cite }
+/**
+ * What the hidden-test judge said about one judge check of the slice, as the floor may show it: a verdict word, requirement ids and a fixed reason code. Never a
+ * suite, a test id or name, a file, a source line or any output (the tests are hidden from the maker, and the floor is maker-visible).
+ * `pass` only when the status model counts the receipt as bound to the approved suite; a receipt that is not shows as `stale`, never green.
+ */
+export interface JudgeView {
+  checkId: string;
+  verdict: 'pass' | 'fail' | 'could_not_check' | 'stale' | 'planned' | 'unavailable';
+  word: string;
+  /** Requirement ids only (each matches the requirement id syntax), at most 12. */
+  requirements: string[];
+  /** A code from the fixed judge vocabulary, or null. */
+  reason: string | null;
+  /** For a fail: requirement ids and a coarse category, nothing else. */
+  unmet: { requirementId: string; category: string }[];
+  cite: Cite;
+}
 export interface ContextPack { role: string; attempt: number | null; bytes: number; budget: number; omitted: string[]; seq: number }
 export interface FindingView { id: string; severity: 'blocker' | 'major' | 'minor'; summary: string }
 export interface AttemptView {
@@ -76,6 +93,8 @@ export interface FloorSlice {
   attempt: { n: number; max: number };
   candidate: { state: 'none' | 'current' | 'invalidated'; head: string | null; cite: Cite };
   checks: CheckChip[];
+  /** The judge verdict of each hidden-test check of the slice. Present only for a slice that has a judge check. */
+  judge?: JudgeView[];
   checker: { state: 'none' | 'pass' | 'fail' | 'blocked' | 'stale'; word: string; counts: { blocker: number; major: number; minor: number }; findings: FindingView[]; blockedReason: string | null; cite: Cite };
   waitingOn: WaitingOn;
   packet: { path: string | null; files: string[]; exported: boolean; cite: Cite } | null;

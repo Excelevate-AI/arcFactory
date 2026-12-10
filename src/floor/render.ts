@@ -7,7 +7,7 @@ import { LIVE_SCRIPT, STATIC_SCRIPT } from './script.ts';
 import { CSS } from './style.ts';
 import { UNPLACED } from './stations.ts';
 import type { IconShape, Tone } from './stations.ts';
-import type { CheckChip, Cite, FloorModel, FloorSlice } from './types.ts';
+import type { CheckChip, Cite, FloorModel, FloorSlice, JudgeView } from './types.ts';
 
 /** Marks a file as one `arcfactory floor` wrote, so a later run may replace it and never replaces anything else. */
 export const GENERATOR = 'arcfactory-floor/1';
@@ -111,6 +111,28 @@ function renderChip(c: CheckChip): string {
     : `<li><a class="chip tone-${look.tone}" href="#ev-${seq}">${icon(look.icon)}<span>${label}</span><span class="chip__ev">#${seq}</span></a></li>`;
 }
 
+const JUDGE_LOOK: Record<JudgeView['verdict'], { tone: Tone; icon: IconShape }> = {
+  pass: { tone: 'pass', icon: 'check' }, fail: { tone: 'blocked', icon: 'cross' }, could_not_check: { tone: 'attention', icon: 'triangle' },
+  stale: { tone: 'attention', icon: 'triangle' }, planned: { tone: 'idle', icon: 'ring' }, unavailable: { tone: 'attention', icon: 'triangle' },
+};
+
+/** One chip per judge check: the verdict word and nothing the hidden tests contain. A could_not_check is drawn as attention, never as a pass. */
+function renderJudgeChip(j: JudgeView): string {
+  const look = JUDGE_LOOK[j.verdict];
+  const seq = j.cite.seqs[0];
+  const label = `Hidden tests ${esc(j.checkId)}: ${esc(j.word)}`;
+  return seq === undefined
+    ? `<li><span class="chip tone-${look.tone}">${icon(look.icon)}<span>${label}</span></span></li>`
+    : `<li><a class="chip tone-${look.tone}" href="#ev-${seq}">${icon(look.icon)}<span>${label}</span><span class="chip__ev">#${seq}</span></a></li>`;
+}
+
+function renderJudgeDetail(s: FloorSlice): string {
+  if (!s.judge) return '';
+  const rows = s.judge.map((j) => `<li><strong>${esc(j.checkId)}</strong>: ${esc(j.word)}${j.requirements.length ? `; requirements ${j.requirements.map(esc).join(', ')}` : ''}${
+    j.reason ? `; reason ${esc(j.reason)}` : ''}${j.unmet.length ? `; not met ${j.unmet.map((u) => `${esc(u.requirementId)} (${esc(u.category)})`).join(', ')}` : ''} <span>(${citeText(j.cite)})</span></li>`);
+  return `<div><p class="detail__h">Hidden-test judge</p><ul>${rows.join('')}</ul><p>The tests are hidden from the maker and are not shown here: only requirement ids, a verdict word and a fixed reason code.</p></div>`;
+}
+
 function renderDetails(s: FloorSlice): string {
   const attempts = s.attempts.length === 0
     ? '<p>No attempt has been recorded yet.</p>'
@@ -137,6 +159,7 @@ function renderDetails(s: FloorSlice): string {
     '<div class="detail">',
     `<p>${facts}</p>`,
     `<div><p class="detail__h">Attempts</p>${attempts}</div>`,
+    renderJudgeDetail(s),
     `<div><p class="detail__h">Checker</p>${findings}</div>`,
     `<div><p class="detail__h">Packet</p>${packet}</div>`,
     '</div>',
@@ -155,6 +178,7 @@ function renderCard(s: FloorSlice, level: 3 | 4 = 4): string {
     `<p class="meta">${s.attempt.n === 0 ? 'Not attempted yet' : `Attempt <strong>${s.attempt.n} of ${s.attempt.max}</strong>`}${s.candidate.head ? ` &middot; candidate <code>${esc(s.candidate.head)}</code> ${citeText(s.candidate.cite)}` : ''}</p>`,
     s.covers ? `<ul class="chips" role="list" aria-label="Requirements covered by ${esc(s.id)}">${s.covers.map((id) => `<li><span class="chip tone-idle">${icon('dot')}<span>${esc(id)}</span></span></li>`).join('')}</ul>` : '',
     s.checks.length ? `<ul class="chips" role="list" aria-label="Check receipts for ${esc(s.id)}">${s.checks.map(renderChip).join('')}</ul>` : '',
+    s.judge ? `<ul class="chips" role="list" aria-label="Hidden-test judge verdict for ${esc(s.id)}">${s.judge.map(renderJudgeChip).join('')}</ul>` : '',
     s.context ? `<p class="meta">Context: ${s.context.packs.map((c) => `${esc(c.role)} ${c.bytes} of ${c.budget} bytes, ${c.omitted.length === 0 ? 'nothing omitted' : `omitted ${c.omitted.map(esc).join(', ')}`}`).join('; ')} (${citeText(s.context.cite)})</p>` : '',
     k.state === 'none' ? '' : `<p class="meta">Checker: <strong>${esc(k.word)}</strong>${counts ? ` (${esc(counts)})` : ''} ${k.cite.seqs.length ? `(${citeText(k.cite)})` : ''}</p>`,
     `<div class="waiting"><p><span class="waiting__label">Waiting on:</span> ${esc(w.text)} <span class="meta">(${citeText(w.cite)})</span></p>${

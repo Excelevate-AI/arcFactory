@@ -2,6 +2,7 @@ import type { RoleRunner } from '../bridge/index.ts';
 import type { DoctorProbes } from '../doctor/index.ts';
 import type { Clock, ProjectPolicy } from '../domain/types.ts';
 import type { CiProvider, IdSource } from '../controller/index.ts';
+import type { Attack } from '../attacks/index.ts';
 import type { JudgeProvider } from '../judge/provider.ts';
 import type { CommandRunner } from '../seal/index.ts';
 
@@ -37,6 +38,8 @@ export interface Io {
   crashAt?: (point: string) => void;
   /** Opens a page in the default browser; resolves whether it started. Absent: the real launcher (`cli/browser.ts`). Tests inject one so nothing opens. */
   openBrowser?: (target: string) => Promise<boolean>;
+  /** Test seam for `arcfactory attacks`: the attacks to run instead of the shipped list (so a test can put a double without a guard in it). Absent in production: nothing on the command line or in a recipe can set it. */
+  attacks?: readonly Attack[];
   /** Ends a long-running command (`floor`) as Ctrl-C does. Absent: the command listens for SIGINT and SIGTERM. */
   stop?: AbortSignal;
 }

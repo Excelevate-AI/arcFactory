@@ -42,6 +42,8 @@ The maker never receives the suite. Slice packs show a judge check as "hidden te
 
 - `arcfactory requirements check` and `show` label a requirement that a judge check covers as "judged by approved hidden tests". The label does not change what the ledger marks proven, and a requirement is not described as proven beyond what the tests ran.
 - The proof packet gains a "Judge (hidden tests)" section when the slice has a judge check: the requirement ids judged on this candidate, and a "Not checked" list for any judge check that ended `could_not_check` or did not run. Existing packet sections are unchanged and the schema string is unchanged (the field is additive).
+- The packet also opens with a top-level **Checked** / **Not checked** pair (after Status, before Boundary). A judge pass or fail is listed under Checked (it ran and answered), by requirement id only. A judge check that ended `could_not_check`, is stale (not bound to the approved suite and image) or did not run is listed under Not checked, never under Checked. The pair covers every part of the packet the same way: blocked, stale or unrun checks, a missing or blocked checker, an unmeasured boundary, an unapproved requirements ledger and unverified sources are all Not checked.
+- The floor shows the judge verdict per slice (`passed`, `failed`, `could not check (not a pass)`, `stale`, `not run yet`) with requirement ids and a fixed reason code only; see `docs/FLOOR.md`.
 
 ## Tests and what they measured
 

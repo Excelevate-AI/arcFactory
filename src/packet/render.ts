@@ -1,4 +1,5 @@
 import { escapeControl } from './sanitize.ts';
+import { CHECKED_NONE_LINE, NOT_CHECKED_NONE_LINE } from './model.ts';
 import type { PacketJson } from './types.ts';
 
 // Every value here can carry runner- or maker-chosen text (file names, reasons, excerpts). Control characters become visible
@@ -26,6 +27,17 @@ export function renderMarkdown(j: PacketJson): string {
 
   L.push('## Status', '');
   L.push(...bullets(j.reasons, 'All gates reported by the controller hold. This is not acceptance, a merge or a deployment.'));
+
+  L.push('## Checked', '');
+  L.push('What ran on this candidate and gave an answer (a pass or a fail). Nothing that was blocked, stale, unavailable or not run is listed here.', '');
+  L.push(...(j.checked.length > 0
+    ? table(['What', 'Result', 'Source'], j.checked.map((c) => [c.what, c.result, c.source]))
+    : [CHECKED_NONE_LINE, '']));
+  L.push('## Not checked', '');
+  L.push('Everything that did not run, or ran and could not give an answer. These are not covered by this packet.', '');
+  L.push(...(j.notChecked.length > 0
+    ? table(['What', 'State', 'Why'], j.notChecked.map((c) => [c.what, c.state, c.why]))
+    : [NOT_CHECKED_NONE_LINE, '']));
 
   L.push('## Boundary', '');
   L.push(escapeControl(j.boundary.line), '');
