@@ -6,6 +6,19 @@ All notable changes are recorded here, in the style of [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Added: PR4, VeriFact folded in (G1 to G4)
+
+- Library code ported from the author's own MIT project VeriFact (attribution in `NOTICE`): hardened Docker rooms with an egress gate (`src/rooms`), a host credential proxy with short-lived session tokens and a spend cap (`src/credproxy`), an Ed25519 signer with sealed keys (`src/seal`), a secret scan before copy-in (`src/secretscan`) and a deterministic risk screen (`src/riskscreen`).
+- `arcfactory judge add|list|show|approve` and a `judge` check kind: hidden tests kept outside the repository, bound to an owner-signed approval and to the candidate head, suite digest and image id, judged in an offline room. An exit code alone never passes; `could_not_check` is never a pass (`docs/JUDGE.md`).
+- `arcfactory runner-profile rooms`: a second runner profile in which no model key enters the maker's room. Measured once on one Linux host with a stand-in maker and a dummy key; how a real Claude runtime behaves with the session-token variables is unverified (Gate 0) (`docs/ISOLATION.md`).
+- `arcfactory keys init|status|select`: an Ed25519 signing key sealed at rest, a public-key verifier and a key id on records, off until the owner selects it; HMAC records keep verifying; a new HMAC approval is refused after the opt-in. It does not close N9 or N10 (`docs/SIGNING.md`).
+- Once Ed25519 is selected, removing its key files no longer lets approvals fall back to HMAC: signing refuses, later HMAC approvals stay ignored, and `keys status` and the doctor report blocked. Repair by restoring the key directory or running `arcfactory clean`; `keys init` is refused while blocked.
+- `arcfactory attacks [--json] [--only <id>]`: eleven host-side attacks on the judge, credential-proxy, rooms, secret-scan and signing guards, each run twice against the same real code (guard off as a control, then as shipped). `BLOCKED`, `BREACHED`, `VACUOUS` and `ERROR`; the last two never pass. Five controls use a seam in the real code and six a labelled reimplementation. It is not a security guarantee and Gate 4 is not met (`docs/ATTACKS.md`).
+- The proof packet opens with a "Checked" and a "Not checked" section after Status. A judge `could_not_check`, a blocked, stale or unrun check, a missing checker, an unmeasured boundary and unverified sources are listed as not checked. The schema string is unchanged.
+- The floor shows the hidden-test judge verdict per slice (requirement ids and a fixed reason code only, never suite content), and a real judge pass is no longer drawn as stale there.
+- Doctor lines for the rooms profile and the signing scheme.
+- None of this changes the status: **Gate 4 is not met**; nothing was measured on Windows 11 or with a real model.
+
 ### Added: PR1, the V1 controller (merged as pull request #1)
 
 - The verified engine: an isolated maker in a git worktree, owner-configured checks that yield receipts bound to the exact candidate, a fresh-context checker, bounded repair, readiness (`ready_for_owner_review` as the only completion label), signed approvals bound to one action, target, scope and candidate, and a private append-only run log with intent-before-effect records.

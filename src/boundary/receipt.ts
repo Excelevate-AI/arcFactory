@@ -126,7 +126,7 @@ function parseReceipt(d: Record<string, unknown>): BoundaryReceipt | null {
 
 /**
  * Every `boundary.receipt` event the log holds, split into the ones to believe and the ones to ignore. Believed means: well formed and
- * self-consistent, the key behind `verify` is one `arcfactory init` recorded (N10), and the MAC verifies over every field. Everything else
+ * self-consistent, the key behind its scheme is one that was recorded (HMAC: `arcfactory init`, N10; Ed25519: `arcfactory keys init`, by key id), and the MAC verifies over every field. Everything else
  * is `forged` (the same word the approval ledger uses) and counts as absent.
  */
 export function readBoundaryReceipts(events: readonly RunEvent[], verify: ApprovalVerifier): ReadReceipts {
@@ -138,7 +138,13 @@ export function readBoundaryReceipts(events: readonly RunEvent[], verify: Approv
     if (e.type !== 'boundary.receipt') continue;
     const r = parseReceipt(e.data);
     if (r === null) { forged.push({ seq: e.seq, reason: 'malformed' }); continue; }
-    if (keyProblem !== null) { forged.push({ seq: e.seq, reason: 'key_unrecorded' }); continue; }
+    // Each receipt is judged by the scheme its own MAC names (docs/SIGNING.md). An Ed25519 receipt is trusted by its key id (a public key present AND recorded by
+    // `arcfactory keys init`, which the verifier reports as `keyKnown`); the HMAC key trust check (N10) applies to HMAC receipts only, so an unrecorded HMAC key
+    // neither refuses a good Ed25519 receipt nor vouches for one.
+    const info = verify.macInfo?.(e.data['receiptMac']);
+    if (info?.scheme === 'ed25519') {
+      if (info.keyKnown === false) { forged.push({ seq: e.seq, reason: 'key_unrecorded' }); continue; }
+    } else if (keyProblem !== null) { forged.push({ seq: e.seq, reason: 'key_unrecorded' }); continue; }
     if (!verify.verify(boundaryReceiptPayload(r), e.data['receiptMac'])) { forged.push({ seq: e.seq, reason: 'bad_signature' }); continue; }
     receipts.push({ receipt: r, seq: e.seq });
   }

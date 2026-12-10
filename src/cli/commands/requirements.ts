@@ -19,6 +19,7 @@ import type { Io } from '../io.ts';
 import { loadProject, openStore, readEvents } from '../project.ts';
 import type { ProjectCtx } from '../project.ts';
 import { requirementsEvidenceFor } from '../requirementsGate.ts';
+import { judgeLabelsFor, judgeSuitesFor } from '../judgeGate.ts';
 import { MAP_FILE } from './plan.ts';
 
 export const usage = [
@@ -118,7 +119,8 @@ async function check(args: string[], io: Io): Promise<number> {
   if (!ctx) return 1;
   const map = await loadMapFor(io, ctx, 'requirements');
   if (!map) return 1;
-  const report = checkRequirements({ map, repoRoot: ctx.repoRoot, checks: ctx.policy.checks });
+  const judgeLabels = judgeLabelsOf(io, ctx);
+  const report = checkRequirements({ map, repoRoot: ctx.repoRoot, checks: ctx.policy.checks, ...(judgeLabels ? { judgeLabels } : {}) });
   const code = report.ok ? 0 : 2;
   if (p.values.json) {
     io.stdout.write(`${JSON.stringify({ schema: 'arcfactory.requirements-check/1', used: report.used, path: report.path, ok: report.ok, digest: report.digest ?? null, counts: report.counts ?? null, coverage: report.coverage ?? null, problems: report.problems, info: report.info }, null, 2)}\n`);
@@ -141,6 +143,15 @@ async function check(args: string[], io: Io): Promise<number> {
   return code;
 }
 
+/** For a recipe with judge checks: which requirement ids each check's APPROVED hidden suite is labelled with. Read-only; undefined when there is no judge check. */
+function judgeLabelsOf(io: Io, ctx: ProjectCtx): ReturnType<typeof judgeLabelsFor> {
+  if (!ctx.policy.checks.some((c) => c.kind === 'judge')) return undefined;
+  const events = readEvents(io, ctx, 'requirements');
+  return judgeLabelsFor(ctx, events ? judgeSuitesFor(ctx, verifiedApprovals(ctx, events, null)) : undefined);
+}
+
+const JUDGED = 'judged by approved hidden tests';
+
 function pad(cols: string[][], widths?: number[]): string[] {
   const w = widths ?? cols[0]!.map((_, i) => Math.max(...cols.map((r) => r[i]!.length)));
   return cols.map((r) => r.map((c, i) => (i === r.length - 1 ? c : c.padEnd(w[i]!)) ).join('  ').trimEnd());
@@ -148,7 +159,7 @@ function pad(cols: string[][], widths?: number[]): string[] {
 
 function matrix(cov: NonNullable<ReturnType<typeof checkRequirements>['coverage']>, any: boolean): string {
   if (!any) return '';
-  const rows = [['Requirement', 'Covered by', 'Proved'], ...cov.byRequirement.map((r) => [r.id, r.slices.join(', ') || 'no slice', r.proved ? 'proved' : 'NOT proved'])];
+  const rows = [['Requirement', 'Covered by', 'Proved'], ...cov.byRequirement.map((r) => [r.id, r.slices.join(', ') || 'no slice', (r.judgedBy && r.judgedBy.length > 0 ? JUDGED : r.proved ? 'proved' : 'NOT proved')])];
   const bySlice = cov.bySlice.map((s) => `  ${t(s.slice)} covers ${s.covers.length === 0 ? 'nothing' : s.covers.map((c) => shown(c)).join(', ')}`);
   return ['Coverage by requirement:', ...pad(rows).map((l) => `  ${l}`), '', 'Coverage by slice:', ...bySlice].join('\n');
 }
@@ -166,7 +177,8 @@ async function show(args: string[], io: Io): Promise<number> {
   if (!map) return 1;
   const events = readEvents(io, ctx, 'requirements');
   if (!events) return 1;
-  const report = checkRequirements({ map, repoRoot: ctx.repoRoot, checks: ctx.policy.checks });
+  const judgeLabels = judgeLabelsFor(ctx, judgeSuitesFor(ctx, verifiedApprovals(ctx, events, null)));
+  const report = checkRequirements({ map, repoRoot: ctx.repoRoot, checks: ctx.policy.checks, ...(judgeLabels ? { judgeLabels } : {}) });
   if (!report.used) {
     io.stdout.write(`The requirements ledger is not in use: the map has no "requirements" key.\n${report.info.map((i) => `info: ${t(i)}\n`).join('')}`);
     return 0;
@@ -178,7 +190,7 @@ async function show(args: string[], io: Io): Promise<number> {
     const by = new Map(report.coverage.byRequirement.map((r) => [r.id, r] as const));
     const rows = [['ID', 'Kind', 'Covered by', 'Proved', 'Text'], ...report.content.requirements.map((r) => {
       const c = by.get(r.id);
-      return [r.id, r.kind, c && c.slices.length > 0 ? c.slices.join(', ') : 'none', c?.proved ? 'yes' : 'no', clip(t(r.text))];
+      return [r.id, r.kind, c && c.slices.length > 0 ? c.slices.join(', ') : 'none', (c?.judgedBy && c.judgedBy.length > 0 ? JUDGED : c?.proved ? 'yes' : 'no'), clip(t(r.text))];
     })];
     out.push(...pad(rows));
   }
@@ -220,7 +232,7 @@ async function approve(args: string[], io: Io): Promise<number> {
   if (already) return refuse(`these requirements (digest ${shortDigest(report.digest)}) are already approved by ${already.approver} (${already.approvalId})`, 'Nothing to do: edit the requirements first if you mean to change them.');
 
   // The key is checked before anything is shown or written, exactly as plan approve does.
-  const keyed = signerFor(io, ctx, 'requirements');
+  const keyed = await signerFor(io, ctx, 'requirements');
   if (!keyed) return 1;
   const kinds = (k: string) => report.content!.requirements.filter((r) => r.kind === k).length;
   const sliceNames = [...new Set(report.coverage!.byRequirement.flatMap((r) => r.slices))];

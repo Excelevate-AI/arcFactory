@@ -7,8 +7,12 @@ import { planApprovalState } from '../plan/index.ts';
 import { describeRequirements, REQUIREMENTS_CHECK } from '../requirements/evidence.ts';
 import type { RequirementsEvidence } from '../requirements/evidence.ts';
 import { shortDigest } from '../requirements/schema.ts';
-import { openWaiting, readApprovalLedger } from '../policy/index.ts';
+import { forgedReasonText, openWaiting, readApprovalLedger } from '../policy/index.ts';
+import type { ForgedReason } from '../policy/index.ts';
 import type { StatusInput, StatusModel } from './types.ts';
+
+/** Why a signed-looking record was ignored, in the words status has always used for the two original reasons. */
+const reasonWhy = (reason: ForgedReason, otherwise: string): string => (reason === 'bad_signature' ? otherwise : reason === 'key_unrecorded' ? 'the approval key has no creation record' : forgedReasonText(reason));
 
 export const MAP_FILE = 'docs/arcfactory/map.json';
 export const COMMANDS = {
@@ -41,13 +45,16 @@ function plannedOrder(slices: readonly Slice[]): string[] {
 
 const RECEIPT_STATES: readonly string[] = ['pass', 'fail', 'blocked'];
 
-interface Receipt { event: RunEvent; checkId: string; head: string; state: 'pass' | 'fail' | 'blocked'; startedAt: Iso; definitionDigest: string | null; cause: string | null; id: string | null }
+interface Receipt { event: RunEvent; checkId: string; head: string; state: 'pass' | 'fail' | 'blocked'; startedAt: Iso; definitionDigest: string | null; cause: string | null; id: string | null; judgeSuiteDigest: string | null }
 
 function readReceipt(e: RunEvent): Receipt | null {
   const d = e.data as Data;
   const checkId = str(d['checkId']); const head = str(d['candidateHead']); const state = str(d['state']); const startedAt = str(d['startedAt']);
   if (!checkId || !head || !state || !RECEIPT_STATES.includes(state) || !startedAt || Number.isNaN(Date.parse(startedAt))) return null;
-  return { event: e, checkId, head, state: state as Receipt['state'], startedAt, definitionDigest: str(d['definitionDigest']), cause: str(d['cause']), id: str(d['id']) };
+  const judge = d['judge'];
+  const judgeVerdict = judge && typeof judge === 'object' ? str((judge as Data)['verdict']) : null;
+  const judgeSuiteDigest = judge && typeof judge === 'object' && judgeVerdict === 'pass' ? str((judge as Data)['suiteDigest']) : null;
+  return { event: e, checkId, head, state: state as Receipt['state'], startedAt, definitionDigest: str(d['definitionDigest']), cause: str(d['cause']), id: str(d['id']), judgeSuiteDigest };
 }
 
 /** ADR-004: the boundary state is always stated, verified or not, with when a receipt is required for this project. */
@@ -147,7 +154,7 @@ export function projectStatus(input: StatusInput): StatusModel {
     const r = readReceipt(e);
     if (r) receipts.push(r); else warnings.push(`event ${e.seq} check.receipt ignored: malformed receipt`);
   }
-  const checks: StatusModel['checks'] = sliceChecks.map((def) => checkView(def, receipts, candidate, input.sourceTimes ?? {}));
+  const checks: StatusModel['checks'] = sliceChecks.map((def) => checkView(def, receipts, candidate, input.sourceTimes ?? {}, input.judgeSuites));
 
   // ---- checker
   const checkerEvent = sliceId ? lastOf(events, (e) => e.type === 'checker.result' && e.sliceId === sliceId) : undefined;
@@ -163,9 +170,10 @@ export function projectStatus(input: StatusInput): StatusModel {
   // ---- 5. waiting decisions
   // N10: a key nobody recorded (or one replaced after init) makes every approval unverifiable; say why once, with the repair.
   if (ledger.keyProblem !== null) warnings.push(`approvals cannot be verified: ${ledger.keyProblem}. Run "arcfactory init --rotate-key" to move that key aside and start a recorded one; approvals signed by the old key stay unverifiable.`);
-  for (const f of ledger.forgedPlans) warnings.push(`event ${f.seq} plan.approved ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine for the current format'}; it approves nothing)`);
-  for (const f of ledger.forged) warnings.push(`event ${f.seq} approval.granted ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine'}; it settles nothing and is not an approval)`);
-  for (const f of ledger.forgedRequirements) warnings.push(`event ${f.seq} requirements.approved ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine for the current format'}; it approves nothing)`);
+  for (const f of ledger.forgedPlans) warnings.push(`event ${f.seq} plan.approved ignored: ${f.reason} (${reasonWhy(f.reason, 'not signed by this machine for the current format')}; it approves nothing)`);
+  for (const f of ledger.forged) warnings.push(`event ${f.seq} approval.granted ignored: ${f.reason} (${reasonWhy(f.reason, 'not signed by this machine')}; it settles nothing and is not an approval)`);
+  for (const f of ledger.forgedJudgeSuites) warnings.push(`event ${f.seq} judge.suite.approved ignored: ${f.reason} (${reasonWhy(f.reason, 'not signed by this machine for the current format')}; it approves nothing)`);
+  for (const f of ledger.forgedRequirements) warnings.push(`event ${f.seq} requirements.approved ignored: ${f.reason} (${reasonWhy(f.reason, 'not signed by this machine for the current format')}; it approves nothing)`);
   const waiting: StatusModel['waiting'] = [];
   for (const e of openWaiting(events, ledger)) {
     const d = e.data as Data;
@@ -331,7 +339,7 @@ export function projectStatus(input: StatusInput): StatusModel {
   };
 }
 
-function checkView(def: CheckDefinition, receipts: readonly Receipt[], candidate: StatusModel['candidate'], times: NonNullable<StatusInput['sourceTimes']>): StatusModel['checks'][number] {
+function checkView(def: CheckDefinition, receipts: readonly Receipt[], candidate: StatusModel['candidate'], times: NonNullable<StatusInput['sourceTimes']>, judgeSuites?: StatusInput['judgeSuites']): StatusModel['checks'][number] {
   const mine = receipts.filter((r) => r.checkId === def.id);
   const newest = (list: readonly Receipt[]): Receipt | undefined =>
     list.reduce<Receipt | undefined>((best, r) => {
@@ -341,8 +349,11 @@ function checkView(def: CheckDefinition, receipts: readonly Receipt[], candidate
       return d > 0 || (d === 0 && r.state !== 'pass') ? r : best;
     }, undefined);
   const digest = digestOf(def);
+  // A judge pass is shown only when it is bound to the suite digest the owner approved now (fail closed: no evidence, no pass). The image id is checked by the controller's readiness, not here.
+  const approvedJudge = def.kind === 'judge' ? judgeSuites?.[def.judge?.suiteId ?? ''] : undefined;
+  const judgeOk = (r: Receipt): boolean => def.kind !== 'judge' || r.state !== 'pass' || (approvedJudge?.state === 'approved' && r.judgeSuiteDigest === approvedJudge.digest);
   const current = candidate.state === 'current'
-    ? mine.filter((r) => r.head === candidate.head && (r.definitionDigest === null || r.definitionDigest === digest))
+    ? mine.filter((r) => r.head === candidate.head && (r.definitionDigest === null || r.definitionDigest === digest) && judgeOk(r))
     : [];
   const hit = newest(current);
   if (hit && times[hit.id ? `receipt:${hit.id}` : `event:${hit.event.seq}`]?.available === false) {

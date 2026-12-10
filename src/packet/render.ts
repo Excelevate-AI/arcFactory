@@ -1,4 +1,5 @@
 import { escapeControl } from './sanitize.ts';
+import { CHECKED_NONE_LINE, NOT_CHECKED_NONE_LINE } from './model.ts';
 import type { PacketJson } from './types.ts';
 
 // Every value here can carry runner- or maker-chosen text (file names, reasons, excerpts). Control characters become visible
@@ -27,6 +28,17 @@ export function renderMarkdown(j: PacketJson): string {
   L.push('## Status', '');
   L.push(...bullets(j.reasons, 'All gates reported by the controller hold. This is not acceptance, a merge or a deployment.'));
 
+  L.push('## Checked', '');
+  L.push('What ran on this candidate and gave an answer (a pass or a fail). Nothing that was blocked, stale, unavailable or not run is listed here.', '');
+  L.push(...(j.checked.length > 0
+    ? table(['What', 'Result', 'Source'], j.checked.map((c) => [c.what, c.result, c.source]))
+    : [CHECKED_NONE_LINE, '']));
+  L.push('## Not checked', '');
+  L.push('Everything that did not run, or ran and could not give an answer. These are not covered by this packet.', '');
+  L.push(...(j.notChecked.length > 0
+    ? table(['What', 'State', 'Why'], j.notChecked.map((c) => [c.what, c.state, c.why]))
+    : [NOT_CHECKED_NONE_LINE, '']));
+
   L.push('## Boundary', '');
   L.push(escapeControl(j.boundary.line), '');
   L.push(...table(['Field', 'Value'], [
@@ -53,6 +65,15 @@ export function renderMarkdown(j: PacketJson): string {
       ['Source', q.source],
     ]));
     if (q.covered.length) L.push(...table(['Requirement', 'Kind', 'Text', 'Source'], q.covered.map((c) => [c.id, c.kind, c.text, q.source])));
+  }
+
+  if (j.judge) {
+    L.push('## Judge (hidden tests)', '', escapeControl(j.judge.line), '');
+    L.push(...table(['Check', 'Suite', 'State', 'Requirements', 'Suite digest', 'Judge image', 'Reason code', 'Not met'],
+      j.judge.checks.map((c) => [c.checkId, c.suiteId, c.state, c.requirements.join(', ') || 'none', c.suiteDigest ?? 'none', c.imageId ?? 'none', c.reasonCode ?? 'none',
+        c.unmet.map((u) => `${u.requirementId} (${u.failureCategory})`).join(', ') || 'none'])));
+    L.push(`Judged by approved hidden tests: ${escapeControl(j.judge.judgedRequirements.join(', ') || 'none')}`, '');
+    L.push('### Not checked', '', ...bullets(j.judge.notChecked, 'Nothing: every judge check passed on this candidate.'));
   }
 
   L.push('## Outcome and candidate identity', '');

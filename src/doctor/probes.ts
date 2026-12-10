@@ -72,4 +72,16 @@ export const defaultProbes: DoctorProbes = {
     }
     return null;
   },
+
+  async probeDocker(env) {
+    const r = await run('docker', ['version', '--format', '{{.Server.Version}}'], { env });
+    const version = r.ok ? /^\s*(\S+)\s*$/.exec(r.out)?.[1] : undefined;
+    return version ? { version } : null;
+  },
+
+  async probeDockerImage(image, env) {
+    // An argument array and no shell; "--" keeps an image reference from being read as a flag.
+    const r = await run('docker', ['image', 'inspect', '--format', '{{.Id}}', '--', image], { env });
+    return r.ok;
+  },
 };

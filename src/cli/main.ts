@@ -1,6 +1,7 @@
 import { reportFailure } from './errors.ts';
 import type { Io } from './io.ts';
 import * as approve from './commands/approve.ts';
+import * as attacks from './commands/attacks.ts';
 import * as boundaryCheck from './commands/boundary-check.ts';
 import * as clean from './commands/clean.ts';
 import * as demo from './commands/demo.ts';
@@ -16,6 +17,8 @@ import * as packet from './commands/packet.ts';
 import * as plan from './commands/plan.ts';
 import * as release from './commands/release.ts';
 import * as runnerProfile from './commands/runner-profile.ts';
+import * as judge from './commands/judge.ts';
+import * as keys from './commands/keys.ts';
 import * as requirements from './commands/requirements.ts';
 import * as resume from './commands/resume.ts';
 import * as run from './commands/run.ts';
@@ -35,13 +38,17 @@ export const USAGE = [
   '  handbook [path] [--write] [--target agents|claude|both]',
   '  skill install [--claude] [--codex] [--dir <path>] [--write]',
   '  doctor [--json]',
+  '  attacks [--json] [--only <id>]',
   '  gate0 [--live --yes-risk] [--arcstack-version <pin>] [--out <dir>]',
   '  boundary-check [--dry] [--yes-risk] [--valid-days <1-90>] [--out <dir>]',
   '  runner-profile docker [--image <ref>] [--egress-network <name>] [--json] [--write <dir>]',
+  '  runner-profile rooms --price-input-usd-per-mtok <n> --price-output-usd-per-mtok <n> [--key-env <NAME>] [--spend-cap-usd <n>] [--json] [--write <dir>]',
   '  init [--project <id> --arcstack <version>] [--rotate-key]',
+  '  keys init|status|select',
   '  start "<goal>"',
   '  plan validate|show|approve|revise',
   '  requirements init|check|show|approve',
+  '  judge add|list|show|approve',
   '  status [--json] [--source]',
   '  stats [--json] [--project <path>] [--since <date>]',
   '  snag "<text>" [--command <name>] [--json] | snag list [--json | --text]',
@@ -60,7 +67,7 @@ export const USAGE = [
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, lens, pack, packet, plan, release, requirements, resume, run, 'runner-profile': runnerProfile, skill, snag, start, stats, status, survey };
+const COMMANDS: Record<string, Command> = { approve, attacks, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, judge, keys, lens, pack, packet, plan, release, requirements, resume, run, 'runner-profile': runnerProfile, skill, snag, start, stats, status, survey };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;

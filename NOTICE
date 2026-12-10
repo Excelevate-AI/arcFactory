@@ -1,6 +1,9 @@
 arcFactory
 Copyright 2026 arcFactory contributors
 
-This product is original work by the arcFactory contributors, released under the
-Apache License, Version 2.0 (see the LICENSE file). It has no runtime
-dependencies and includes no third-party source code.
+This product is released under the Apache License, Version 2.0 (see the LICENSE
+file). It has no runtime dependencies.
+
+Some files under src/ (marked "Adapted from VeriFact" on their first line) are
+adapted from VeriFact, an MIT-licensed project by the same author. Its licence
+text is kept in docs/VERIFACT-MIT.txt.

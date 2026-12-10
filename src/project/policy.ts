@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fail, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { PACK_BUDGET } from '../domain/types.ts';
+import { JUDGE_COMMAND } from '../domain/types.ts';
 import type { CheckDefinition, ProjectPolicy, RepositoryClass } from '../domain/types.ts';
 
 export const POLICY_PATH = ['.arcfactory', 'project.json'] as const;
@@ -41,9 +42,11 @@ const TOP_KEYS = [
 ];
 export const REPOSITORY_CLASSES: readonly RepositoryClass[] = ['fictional', 'internal', 'client', 'public'];
 const RUNNER_KEYS = ['command', 'args', 'timeoutMs'];
-const CHECK_KEYS = ['id', 'kind', 'command', 'args', 'cwd', 'timeoutMs', 'required', 'guardPaths', 'ci'];
+const CHECK_KEYS = ['id', 'kind', 'command', 'args', 'cwd', 'timeoutMs', 'required', 'guardPaths', 'ci', 'judge'];
+const JUDGE_KEYS = ['suiteId'];
+const SUITE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const CI_KEYS = ['provider', 'workflow', 'maxAgeMs'];
-const KINDS: readonly string[] = ['test', 'lint', 'typecheck', 'build', 'ci', 'custom'];
+const KINDS: readonly string[] = ['test', 'lint', 'typecheck', 'build', 'ci', 'judge', 'custom'];
 const PIN = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 const SHELL_OPERATORS = /[|&;<>`$"'*?{}!\n\r]/;
 /** Inside an absolute path, quotes, braces and "!" are legitimate file-name characters. */
@@ -79,6 +82,18 @@ function readCi(raw: unknown, at: string, kind: unknown, errors: string[]): Chec
   return out;
 }
 
+function readJudge(raw: unknown, at: string, kind: unknown, errors: string[]): CheckDefinition['judge'] | undefined {
+  if (kind !== 'judge') { errors.push(`${at}.judge: only a check of kind "judge" may carry a judge block`); return undefined; }
+  if (!isObj(raw)) { errors.push(`${at}.judge: must be an object`); return undefined; }
+  unknownKeys(raw, JUDGE_KEYS, `${at}.judge.`, errors);
+  const suiteId = raw['suiteId'];
+  if (typeof suiteId !== 'string' || !SUITE_ID_RE.test(suiteId)) {
+    errors.push(`${at}.judge.suiteId: required, the id of an owner-approved hidden suite (letters, digits, "_" and "-", at most 64)`);
+    return undefined;
+  }
+  return { suiteId };
+}
+
 function readCheck(raw: unknown, i: number, seen: Set<string>, errors: string[]): CheckDefinition | null {
   const at = `checks[${i}]`;
   if (!isObj(raw)) { errors.push(`${at}: must be an object`); return null; }
@@ -89,13 +104,18 @@ function readCheck(raw: unknown, i: number, seen: Set<string>, errors: string[])
   else seen.add(id);
   const kind = raw['kind'] ?? 'custom';
   if (typeof kind !== 'string' || !KINDS.includes(kind)) errors.push(`${at}.kind: must be one of ${KINDS.join(', ')}`);
-  const command = raw['command'];
-  if (typeof command !== 'string' || command.trim() === '') errors.push(`${at}.command: required, an executable name or path`);
+  const isJudge = kind === 'judge';
+  const command = isJudge ? JUDGE_COMMAND : raw['command'];
+  if (isJudge) {
+    if (raw['command'] !== undefined) errors.push(`${at}.command: a judge check runs no command; remove it`);
+    if (raw['args'] !== undefined) errors.push(`${at}.args: a judge check runs no command; remove it`);
+    if (raw['judge'] === undefined) errors.push(`${at}.judge: required for a check of kind "judge" ({ "suiteId": "<approved suite id>" })`);
+  } else if (typeof command !== 'string' || command.trim() === '') errors.push(`${at}.command: required, an executable name or path`);
   else if (looksLikeShellString(command)) {
     errors.push(`${at}.command: "${command}" looks like a shell string; give the executable in command and its arguments in args`);
   }
   const argErrors: string[] = [];
-  const args = readStrings(raw, 'args', argErrors);
+  const args = isJudge ? [] : readStrings(raw, 'args', argErrors);
   for (const e of argErrors) errors.push(`${at}.${e}`);
   const t = raw['timeoutMs'];
   if (typeof t !== 'number' || !Number.isInteger(t) || t <= 0) errors.push(`${at}.timeoutMs: must be a positive integer (milliseconds)`);
@@ -108,6 +128,7 @@ function readCheck(raw: unknown, i: number, seen: Set<string>, errors: string[])
     else def.cwd = cwd;
   }
   if (raw['ci'] !== undefined) { const ci = readCi(raw['ci'], at, kind, errors); if (ci) def.ci = ci; }
+  if (raw['judge'] !== undefined) { const judge = readJudge(raw['judge'], at, kind, errors); if (judge) def.judge = judge; }
   if (raw['guardPaths'] !== undefined) {
     const ge: string[] = [];
     def.guardPaths = readStrings(raw, 'guardPaths', ge);

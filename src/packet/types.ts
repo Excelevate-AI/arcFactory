@@ -36,6 +36,13 @@ export interface BuildPacketInput {
    * for a map that does not opt in it is ignored and the packet has no requirements block at all.
    */
   requirements?: PacketRequirementsInput;
+  /** The hidden-test judge checks of the slice (kind 'judge'), when there are any. Absent otherwise, so a project without them has the packet it always had. */
+  judge?: PacketJudgeInput;
+  /**
+   * Checks of the slice that did not run at all on this candidate (an optional check left out, a required one with no receipt), as the controller knows them.
+   * Each becomes a "Not checked" line; none is ever shown as checked. Absent: nothing beyond what the receipts say.
+   */
+  unrunChecks?: { checkId: string; why: string }[];
   reproduction: string[];
   /** Redaction options; emails are masked only when `emails` is true. */
   redaction?: { emails?: boolean };
@@ -57,6 +64,25 @@ export type PacketRequirementsInput =
     requirements: { id: string; kind: string; text: string }[];
   }
   | { approved: false; reason: string };
+
+/**
+ * What the controller knows about each judge check of the slice, as the packet may show it: requirement ids, coarse categories and digests, never a test id,
+ * file name, source line or output (the tests are hidden from the maker and the packet is maker-visible once exported). Structurally the controller's view.
+ */
+export interface PacketJudgeInput {
+  checks: {
+    checkId: string;
+    suiteId: string;
+    /** The suite digest the receipt is bound to (full hex), or null when there is no receipt. */
+    suiteDigest: string | null;
+    imageId: string | null;
+    /** `pass` only when readiness accepted the receipt as bound to the approved suite and image. */
+    state: 'pass' | 'fail' | 'could_not_check' | 'not_run' | 'STALE';
+    requirements: string[];
+    reasonCode: string | null;
+    unmet: { requirementId: string; failureCategory: string }[];
+  }[];
+}
 
 export interface Manifest {
   projectId: string;
@@ -148,6 +174,49 @@ export interface RequirementsRow {
   source: string;
 }
 
+export interface JudgeRow {
+  /** The sentence the packet prints. */
+  line: string;
+  checks: {
+    checkId: string;
+    suiteId: string;
+    state: 'pass' | 'fail' | 'could_not_check' | 'not_run' | 'STALE';
+    /** The requirement ids the approved hidden suite is labelled with. */
+    requirements: string[];
+    /** First 12 hex characters of the suite digest the verdict is bound to. */
+    suiteDigest: string | null;
+    /** First 12 hex characters of the judge image id. */
+    imageId: string | null;
+    reasonCode: string | null;
+    unmet: { requirementId: string; failureCategory: string }[];
+  }[];
+  /** Requirement ids a judge PASS covers on this candidate. */
+  judgedRequirements: string[];
+  /** One line per judge check that did not give a pass: what was NOT checked and why. */
+  notChecked: string[];
+}
+
+/** One thing that actually ran on this candidate, and what it said. Never a check that was blocked, stale, unavailable or not run. */
+export interface CheckedRow {
+  /** `check`, `judge`, `checker`, `boundary`, `requirements` or `sources`. */
+  kind: 'check' | 'judge' | 'checker' | 'boundary' | 'requirements' | 'sources';
+  /** What was checked, in plain words. */
+  what: string;
+  /** The result, in plain words (`pass`, `fail`, `verified`, ...). A failure is listed here: it ran. */
+  result: string;
+  source: string;
+}
+
+/** One thing that did not run, or ran and could not give an answer, and why. */
+export interface NotCheckedRow {
+  kind: CheckedRow['kind'] | 'acceptance';
+  what: string;
+  /** `could_not_check`, `blocked`, `not_run`, `stale`, `unavailable`, `unverified`, `not_approved` or `not_mapped`. */
+  state: 'could_not_check' | 'blocked' | 'not_run' | 'stale' | 'unavailable' | 'unverified' | 'not_approved' | 'not_mapped';
+  /** Plain words: why it is not checked. */
+  why: string;
+}
+
 export interface PacketJson {
   schema: 'arcfactory.proof-packet/1';
   status: 'ready_for_owner_review' | 'not_ready';
@@ -167,10 +236,16 @@ export interface PacketJson {
   acceptance: AcceptanceRow[];
   receipts: ReceiptRow[];
   checker: CheckerRow | null;
+  /** What ran on this candidate and what it said. Together with `notChecked` it is the top-level "Checked / Not checked" pair; the two never share an item. */
+  checked: CheckedRow[];
+  /** Everything that did not run or ended could_not_check, blocked, stale or unavailable. An item is never moved here from `checked` or the other way. */
+  notChecked: NotCheckedRow[];
   /** The boundary state in plain words. Always present: an unverified boundary is stated, not omitted (ADR-004). */
   boundary: BoundaryRow;
   /** Present only when the map opts in to the requirements ledger; absent otherwise, so a project without it has the packet it always had. */
   requirements?: RequirementsRow;
+  /** Present only when the slice has a judge check. */
+  judge?: JudgeRow;
   knownGaps: string[];
   pendingApprovals: { action: string; target: string }[];
   reproduction: string[];

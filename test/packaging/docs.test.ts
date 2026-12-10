@@ -9,7 +9,7 @@ import { USAGE } from '../../src/cli/main.ts';
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
 
-const DOCS = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md', 'CHANGELOG.md', 'CONTEXT.md', 'docs/RELEASING.md', 'docs/SNAGS-AND-STATS.md', 'docs/QUICKSTART.md', 'docs/PR2-PLAN.md', 'docs/DESIGN.md', 'docs/ISOLATION.md', 'docs/GATE4-PLAN.md', 'docs/TRACEABILITY.md', '.github/pull_request_template.md'];
+const DOCS = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md', 'CHANGELOG.md', 'CONTEXT.md', 'docs/RELEASING.md', 'docs/SNAGS-AND-STATS.md', 'docs/QUICKSTART.md', 'docs/PR2-PLAN.md', 'docs/DESIGN.md', 'docs/ISOLATION.md', 'docs/SIGNING.md', 'docs/JUDGE.md', 'docs/ATTACKS.md', 'docs/GATE4-PLAN.md', 'docs/TRACEABILITY.md', '.github/pull_request_template.md'];
 
 test('the README lists every command that the CLI usage lists', () => {
   const readme = read('README.md');

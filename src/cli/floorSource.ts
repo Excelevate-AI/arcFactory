@@ -8,6 +8,7 @@ import { signatureCheck, verifiedApprovals } from './approvals.ts';
 import { boundaryEvidenceFor } from './boundary.ts';
 import type { Io } from './io.ts';
 import { requirementsEvidenceFor } from './requirementsGate.ts';
+import { judgeSuitesFor } from './judgeGate.ts';
 import { EVENT_LOG } from './project.ts';
 import type { ProjectCtx } from './project.ts';
 
@@ -25,12 +26,14 @@ export async function floorInputsFor(io: Io, ctx: ProjectCtx): Promise<FloorInpu
   const mapResult = await readMap(ctx.repoRoot);
   const mapExists = fileTime(join(ctx.repoRoot, MAP_FILE)) !== null;
   const key = inspectApprovalKey({ stateDir: ctx.stateDir });
+  const judgeSuites = judgeSuitesFor(ctx, verifiedApprovals(ctx, events.value, null));
   return {
     policy: ctx.policy, map: mapResult.ok ? mapResult.value : null, events: events.value, now: io.clock.now().toISOString(),
     signatureCheck: signatureCheck(ctx), boundary: boundaryEvidenceFor(io, ctx, events.value),
     approvalKey: key.ok ? key.value : { state: 'unreadable', reason: key.errors.join('; ') },
     runActive: reader.inspectWriterLock().state === 'held',
     ...(mapResult.ok && mapResult.value.requirements ? { requirements: requirementsEvidenceFor(ctx, mapResult.value, verifiedApprovals(ctx, events.value, null)) } : {}),
+    ...(judgeSuites ? { judgeSuites } : {}),
     ...(!mapResult.ok && mapExists ? { mapProblem: mapResult.errors.join('; ') } : {}),
   };
 }

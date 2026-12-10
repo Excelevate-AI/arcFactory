@@ -1,9 +1,11 @@
 import type { Approval, ProjectMap, RunEvent } from '../domain/types.ts';
 import { planApprovalState } from '../plan/index.ts';
-import { approvalSignedPayload, readApprovalLedger, signatureCheckFor } from '../policy/index.ts';
+import { approvalSignedPayload, forgedReasonText, readApprovalLedger, signatureCheckFor } from '../policy/index.ts';
 import type { ApprovalLedger, SignatureCheck } from '../policy/index.ts';
-import { approvalKeyFile, inspectApprovalKey, openApprovalSigner, openApprovalVerifier } from '../store/index.ts';
-import type { ApprovalSigner, RunStore } from '../store/index.ts';
+import { readSchemeTimeline } from '../domain/signingScheme.ts';
+import type { SchemeTimeline } from '../domain/signingScheme.ts';
+import { approvalKeyFile, ed25519ApprovalSigner, inspectApprovalKey, loadEd25519Signer, openApprovalSigner, openApprovalVerifier, openEd25519Keys, openRunLogReadOnly } from '../store/index.ts';
+import type { ApprovalSigner, RunStore, SealSettings } from '../store/index.ts';
 import { reportFailure } from './errors.ts';
 import type { Io } from './io.ts';
 import type { ProjectCtx } from './project.ts';
@@ -17,12 +19,51 @@ export interface KeyedSigner {
   line: string;
 }
 
+/** The sealing settings for this run: the real host and environment, or what a test injected. Never reads `io.platform` (a test may fake that). */
+export function sealSettings(io: Io): SealSettings {
+  return { env: io.env, platform: io.sealing?.platform ?? process.platform, ...(io.sealing?.runner ? { runner: io.sealing.runner } : {}) };
+}
+
 /**
- * The signer for this project's approvals. It never creates the key (N10): `arcfactory init` is the only creator. With no key, or a key
- * no creation record names (or one replaced since), it prints the NFR-08 failure with the repair and returns null; nothing is recorded.
+ * Which scheme NEW approvals use for this project, from the validly signed selections in its run log (default HMAC: nothing changes until
+ * the owner runs `arcfactory keys select ed25519`). Read-only. A log that cannot be read is an error, never a quiet fallback to HMAC.
  */
-export function signerFor(io: Io, ctx: ProjectCtx, stage: string): KeyedSigner | null {
+export function signingTimeline(ctx: ProjectCtx): { ok: true; timeline: SchemeTimeline } | { ok: false; error: string } {
+  const events = openRunLogReadOnly(ctx.stateDir).read();
+  if (!events.ok) return { ok: false, error: events.errors.join('; ') };
+  const keys = openEd25519Keys({ stateDir: ctx.stateDir });
+  return { ok: true, timeline: readSchemeTimeline(events.value, (payload, mac) => keys.verify(payload, mac), { keyAvailable: (id) => keys.keyIds.includes(id) }) };
+}
+
+/**
+ * The signer for this project's approvals. It never creates a key (N10): `arcfactory init` creates the HMAC key and `arcfactory keys init`
+ * the Ed25519 key. With no key, or a key no creation record names (or one replaced since), it prints the NFR-08 failure with the repair and
+ * returns null; nothing is recorded.
+ *
+ * The scheme is the one the owner selected (`arcfactory keys select`). Once Ed25519 is selected this never returns an HMAC signer: if the
+ * Ed25519 key cannot be used it refuses instead of falling back (downgrade protection). Async because unsealing the key can run a system tool.
+ */
+export async function signerFor(io: Io, ctx: ProjectCtx, stage: string): Promise<KeyedSigner | null> {
   const refuse = (error: string, next: string): null => { reportFailure(io, { error, stage, workChanged: 'no', next }); return null; };
+  const scheme = signingTimeline(ctx);
+  // An unreadable log is reported below by the key inspection (as it always was); it never selects Ed25519 and never unlocks anything.
+  if (scheme.ok && scheme.timeline.current === 'ed25519') {
+    if (scheme.timeline.keyUnavailable) {
+      const lost = scheme.timeline.selections.find((x) => x.keyUnavailable === true)!.keyId;
+      return refuse(`this project selected Ed25519 and its key ${lost.slice(0, 16)} is no longer available here (its key files were removed or replaced): the selection cannot be verified, and arcFactory will not fall back to HMAC`,
+        'Restore the Ed25519 key directory (the files "arcfactory keys status" names), or run "arcfactory clean" and approve again from the start. A new key from "arcfactory keys init" does not unblock this. Nothing was recorded.');
+    }
+    const loaded = await loadEd25519Signer({ stateDir: ctx.stateDir, seal: sealSettings(io) });
+    if (!loaded.ok) {
+      return refuse(`this project signs new approvals with Ed25519 and that key cannot be used: ${loaded.errors.join('; ')}`,
+        'arcFactory will not fall back to HMAC. Run "arcfactory keys status" to see why; "arcfactory keys select hmac" returns to HMAC only with the Ed25519 key and a terminal. Nothing was recorded.');
+    }
+    const k = loaded.value;
+    return {
+      signer: ed25519ApprovalSigner(k.signer, openEd25519Keys({ stateDir: ctx.stateDir })), fingerprint: k.keyId.slice(0, 16), createdAt: k.createdAt,
+      line: `Signing key: Ed25519 ${k.keyId.slice(0, 16)} (sealed: ${k.mode}), created by arcfactory keys init at ${k.createdAt}. This approval is signed with it, not with HMAC.`,
+    };
+  }
   const trust = inspectApprovalKey({ stateDir: ctx.stateDir });
   if (!trust.ok) return refuse(trust.errors.join('; '), 'Fix or move aside the approval key named above (or run "arcfactory init --rotate-key"), then run the command again; nothing was recorded.');
   const t = trust.value;
@@ -55,14 +96,15 @@ export function signatureCheck(ctx: ProjectCtx): SignatureCheck {
 export function verifiedApprovals(ctx: ProjectCtx, events: readonly RunEvent[], store: RunStore | null): ApprovalLedger {
   const ledger = readApprovalLedger(events, signatureCheck(ctx));
   if (store) {
-    const reported = new Set(events.filter((e) => e.type === 'approval.refused' && (e.data['reason'] === 'bad_signature' || e.data['reason'] === 'key_unrecorded')).map((e) => e.data['forgedSeq']));
+    const reported = new Set(events.filter((e) => e.type === 'approval.refused' && (e.data['reason'] === 'bad_signature' || e.data['reason'] === 'key_unrecorded' || e.data['reason'] === 'scheme_downgrade')).map((e) => e.data['forgedSeq']));
     for (const f of ledger.forged) {
       if (reported.has(f.seq)) continue;
       store.append({
         type: 'approval.refused', runId: f.runId, ...(f.sliceId ? { sliceId: f.sliceId } : {}),
         data: {
           id: `forged-${f.seq}`, reason: f.reason, forgedSeq: f.seq, claims: f.claims,
-          note: f.reason === 'key_unrecorded' ? `an approval.granted event was ignored: ${ledger.keyProblem ?? 'the approval key has no creation record'}` : 'an approval.granted event without a valid signature was ignored',
+          note: f.reason === 'key_unrecorded' ? `an approval.granted event was ignored: ${ledger.keyProblem ?? 'the approval key has no creation record'}`
+            : f.reason === 'scheme_downgrade' ? `an approval.granted event was ignored: ${forgedReasonText(f.reason)}` : 'an approval.granted event without a valid signature was ignored',
         },
       });
     }

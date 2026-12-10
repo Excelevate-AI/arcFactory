@@ -1,7 +1,7 @@
 import { redactInto } from './redact.ts';
 import type { RedactTally } from './redact.ts';
 import type {
-  AcceptanceRow, BoundaryRow, BuildPacketInput, CheckerRow, EvidenceState, PacketJson, ReceiptRow, RequirementsRow, SourceRef, SourceRow, SourceState,
+  AcceptanceRow, BoundaryRow, BuildPacketInput, CheckedRow, CheckerRow, EvidenceState, JudgeRow, NotCheckedRow, PacketJson, ReceiptRow, RequirementsRow, SourceRef, SourceRow, SourceState,
 } from './types.ts';
 
 export const READY_LINE = 'READY FOR OWNER REVIEW (not accepted, not merged, not deployed)';
@@ -73,6 +73,130 @@ function requirementsRow(input: BuildPacketInput, sourceOf: (kind: SourceRef['ki
     declared, covered, path: r.path, digest: r.digest.slice(0, 12), approver: r.approver, approvalId: r.approvalId, approvedAt: r.at,
     source: sourceOf('event'),
   };
+}
+
+export const JUDGE_LIMIT_LINE = 'A judge pass means the owner-approved hidden tests passed on this exact head in an offline room. It is not proof beyond what those tests exercise, and the tests are not shown here.';
+
+function judgeWhy(c: JudgeRow['checks'][number]): string {
+  return c.state === 'fail' ? `a hidden test failed${c.unmet.length > 0 ? ` (${c.unmet.map((u) => `${u.requirementId}: ${u.failureCategory}`).join(', ')})` : ''}`
+    : c.state === 'could_not_check' ? `could not check (${c.reasonCode ?? 'no reason recorded'})`
+      : c.state === 'STALE' ? 'the receipt is stale or not bound to the approved suite and image' : 'it has not run on this candidate';
+}
+
+/** The judge row: requirement ids, states and coarse categories only. A check that did not pass is listed under "not checked", never counted as covered. */
+function judgeRow(j: NonNullable<BuildPacketInput['judge']>): JudgeRow {
+  const checks: JudgeRow['checks'] = j.checks.map((c) => ({
+    checkId: c.checkId, suiteId: c.suiteId, state: c.state, requirements: [...c.requirements],
+    suiteDigest: c.suiteDigest ? c.suiteDigest.slice(0, 12) : null,
+    imageId: c.imageId ? c.imageId.replace(/^sha256:/, '').slice(0, 12) : null,
+    reasonCode: c.reasonCode, unmet: c.unmet.map((u) => ({ ...u })),
+  }));
+  const judgedRequirements = [...new Set(checks.filter((c) => c.state === 'pass').flatMap((c) => c.requirements))].sort();
+  const notChecked = checks.filter((c) => c.state !== 'pass').map((c) => {
+    const why = judgeWhy(c);
+    return `${c.requirements.length > 0 ? c.requirements.join(', ') : `check ${c.checkId}`}: not judged (hidden suite ${c.suiteId}, check ${c.checkId}): ${why}`;
+  });
+  return {
+    line: `Judge: ${checks.length} hidden-test check${checks.length === 1 ? '' : 's'}; ${judgedRequirements.length > 0 ? `judged by approved hidden tests: ${judgedRequirements.join(', ')}` : 'no requirement is judged on this candidate'}. ${JUDGE_LIMIT_LINE}`,
+    checks, judgedRequirements, notChecked,
+  };
+}
+
+
+export const CHECKED_NONE_LINE = 'Nothing ran on this candidate, so nothing is listed as checked.';
+export const NOT_CHECKED_NONE_LINE = 'No unchecked item is recorded. This list holds only what this packet\'s sources record; it is not a claim that nothing else is unchecked.';
+
+/**
+ * The top-level pair. "Checked" is only what ran on this exact head and gave an answer (a pass or a fail); "Not checked" is everything that did not run or ended
+ * could_not_check, blocked, stale or unavailable. One item lands in exactly one of the two: a blocked or stale receipt is never counted as checked, a judge
+ * could_not_check is never counted as checked, and a check that did not run at all is named, not left out.
+ */
+function checkedLists(input: BuildPacketInput, p: {
+  head: string; receipts: ReceiptRow[]; checker: CheckerRow | null; acceptance: AcceptanceRow[]; boundary: BoundaryRow; requirements: RequirementsRow | undefined;
+  judge: JudgeRow | undefined; sources: SourceRow[];
+}): { checked: CheckedRow[]; notChecked: NotCheckedRow[] } {
+  const checked: CheckedRow[] = [];
+  const notChecked: NotCheckedRow[] = [];
+  const named = new Set<string>();
+  const judgeIds = new Set((p.judge?.checks ?? []).map((c) => c.checkId));
+
+  // Ordinary checks: the latest receipt on this head decides. Judge checks are decided by the judge row below (a judge pass counts only when bound to the approved suite).
+  const byCheck = new Map<string, ReceiptRow[]>();
+  for (const r of p.receipts) if (!judgeIds.has(r.checkId)) byCheck.set(r.checkId, [...(byCheck.get(r.checkId) ?? []), r]);
+  for (const [checkId, rows] of byCheck) {
+    const sorted = [...rows].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    const current = sorted.filter((r) => r.candidateHead === p.head);
+    const latest = current.at(-1);
+    const what = `check ${checkId}`;
+    named.add(what);
+    if (latest === undefined) {
+      notChecked.push({ kind: 'check', what, state: 'stale', why: `the only receipt is for another head than ${short(p.head)}` });
+    } else if (latest.state === 'pass' || latest.state === 'fail') {
+      checked.push({ kind: 'check', what, result: `${latest.state}${latest.exitCode === null ? '' : ` (exit ${latest.exitCode})`}`, source: latest.source });
+    } else {
+      const state = latest.state === 'blocked' ? 'blocked' : latest.state === 'STALE' ? 'stale' : latest.state === 'UNAVAILABLE' ? 'unavailable' : 'not_run';
+      notChecked.push({ kind: 'check', what, state, why: `receipt ${latest.id} is ${latest.state}${latest.cause ? ` (${latest.cause})` : ''}; it gave no answer` });
+    }
+  }
+  for (const u of input.unrunChecks ?? []) {
+    const what = `check ${u.checkId}`;
+    if (named.has(what) || judgeIds.has(u.checkId)) continue;
+    named.add(what);
+    notChecked.push({ kind: 'check', what, state: 'not_run', why: u.why });
+  }
+
+  for (const c of p.judge?.checks ?? []) {
+    const what = `hidden-test check ${c.checkId} (suite ${c.suiteId})${c.requirements.length > 0 ? `, requirements ${c.requirements.join(', ')}` : ''}`;
+    if (c.state === 'pass' || c.state === 'fail') {
+      checked.push({ kind: 'judge', what, result: c.state === 'pass' ? 'pass' : `fail${c.unmet.length > 0 ? ` (${c.unmet.map((u) => `${u.requirementId}: ${u.failureCategory}`).join(', ')})` : ''}`, source: 'judge receipt' });
+    } else {
+      notChecked.push({ kind: 'judge', what, state: c.state === 'could_not_check' ? 'could_not_check' : c.state === 'STALE' ? 'stale' : 'not_run', why: judgeWhy(c) });
+    }
+  }
+
+  if (p.checker === null) {
+    notChecked.push({ kind: 'checker', what: 'independent checker', state: 'not_run', why: 'no checker result is recorded for this candidate' });
+  } else if (p.checker.verdict === 'pass' || p.checker.verdict === 'fail') {
+    checked.push({ kind: 'checker', what: `independent checker (context ${p.checker.contextId})`, result: `${p.checker.verdict}; ${p.checker.findings.length} finding${p.checker.findings.length === 1 ? '' : 's'}`, source: p.checker.source });
+  } else {
+    const state = p.checker.verdict === 'blocked' ? 'blocked' : p.checker.verdict === 'STALE' ? 'stale' : 'unavailable';
+    notChecked.push({ kind: 'checker', what: `independent checker (context ${p.checker.contextId})`, state, why: p.checker.blockedReason ?? `the checker result is ${p.checker.verdict}` });
+  }
+
+  if (p.boundary.verified) {
+    checked.push({ kind: 'boundary', what: `runner boundary for configuration ${p.boundary.runnerDigest ?? '?'}`, result: `verified${p.boundary.simulated ? ' (simulated test double)' : ''}; one configuration, not a guarantee`, source: p.boundary.source });
+  } else {
+    notChecked.push({ kind: 'boundary', what: 'runner boundary', state: 'unverified', why: `containment was not measured (${p.boundary.reason ?? 'no reason recorded'})` });
+  }
+
+  if (p.requirements) {
+    if (p.requirements.state === 'approved') {
+      checked.push({ kind: 'requirements', what: `owner approval of requirements ledger ${p.requirements.digest ?? '?'}`, result: `approved by ${p.requirements.approver ?? '?'}; it does not prove the checks test the requirements`, source: p.requirements.source });
+    } else {
+      notChecked.push({ kind: 'requirements', what: 'owner approval of the requirements ledger', state: 'not_approved', why: 'no signed approval is recorded' });
+    }
+  }
+
+  const okSources = p.sources.filter((s) => s.state === 'ok');
+  if (okSources.length > 0) checked.push({ kind: 'sources', what: `${okSources.length} of ${p.sources.length} recorded sources re-read`, result: 'current', source: 'source check' });
+  for (const state of ['STALE', 'UNAVAILABLE', 'unverified'] as const) {
+    const rows = p.sources.filter((s) => s.state === state);
+    if (rows.length > 0) {
+      notChecked.push({
+        kind: 'sources', what: `${rows.length} recorded source${rows.length === 1 ? '' : 's'}: ${rows.map((r) => `${r.kind}:${r.ref}`).join(', ')}`,
+        state: state === 'STALE' ? 'stale' : state === 'UNAVAILABLE' ? 'unavailable' : 'unverified',
+        why: state === 'unverified' ? 'they were not re-read' : `they were re-read and found ${state}`,
+      });
+    }
+  }
+
+  for (const a of p.acceptance) {
+    if (a.state !== 'planned') continue;
+    notChecked.push(a.checkId === null
+      ? { kind: 'acceptance', what: `acceptance ${a.id}`, state: 'not_mapped', why: 'no check is mapped to it' }
+      : { kind: 'acceptance', what: `acceptance ${a.id} (check ${a.checkId})`, state: 'not_run', why: `check ${a.checkId} has no receipt on this candidate` });
+  }
+  return { checked, notChecked };
 }
 
 /** Build the single validated model both renderings come from. Every string is redacted once, here. */
@@ -160,6 +284,12 @@ export function buildModel(input: BuildPacketInput): Model {
   if (policy.includeInPacket.includes('trust-boundaries')) optional.trustBoundaries = [...map.trustBoundaries];
   if (policy.includeInPacket.includes('allowed-data')) optional.allowedData = [...slice.allowedData];
 
+  const sourceRows = states.map(({ s, state }): SourceRow => ({ kind: s.kind, ref: s.ref, digest: s.digest ?? null, checkedAt: s.checkedAt, state }));
+  const boundary = boundaryRow(input, eventRef('boundary.receipt'));
+  const requirements = input.map.requirements ? requirementsRow(input, eventRef('requirements.approved')) : undefined;
+  const judge = input.judge && input.judge.checks.length > 0 ? judgeRow(input.judge) : undefined;
+  const lists = checkedLists(input, { head, receipts, checker, acceptance, boundary, requirements, judge, sources: sourceRows });
+
   const raw: PacketJson = {
     schema: 'arcfactory.proof-packet/1',
     status: ready ? 'ready_for_owner_review' : 'not_ready',
@@ -179,14 +309,14 @@ export function buildModel(input: BuildPacketInput): Model {
     checksObservedAt: observed.length ? observed[observed.length - 1]! : null,
     sourcesCheckedAt: checked.length ? checked[checked.length - 1]! : null,
     acceptance, receipts, checker,
-    boundary: boundaryRow(input, eventRef('boundary.receipt')),
-    ...(input.map.requirements ? { requirements: requirementsRow(input, eventRef('requirements.approved')) } : {}),
+    ...lists,
+    boundary,
+    ...(requirements ? { requirements } : {}),
+    ...(judge ? { judge } : {}),
     knownGaps: [...input.knownGaps],
     pendingApprovals: input.pendingApprovals.map((a) => ({ action: a.action, target: a.target })),
     reproduction: [...input.reproduction],
-    sources: states.map(({ s, state }): SourceRow => ({
-      kind: s.kind, ref: s.ref, digest: s.digest ?? null, checkedAt: s.checkedAt, state,
-    })),
+    sources: sourceRows,
     ...optional,
     excluded: [
       ...ALWAYS_EXCLUDED,

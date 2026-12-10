@@ -342,7 +342,7 @@ export async function runContainer(input: RunInput): Promise<RunOutput> {
 }
 
 /** The same staging and commit the controller's capture performs, so the head the maker reports is the head the controller will find. */
-async function commitWork(dir: string, env: NodeJS.ProcessEnv): Promise<{ ok: true; head: string } | { ok: false; error: string }> {
+export async function commitWork(dir: string, env: NodeJS.ProcessEnv): Promise<{ ok: true; head: string } | { ok: false; error: string }> {
   const add = await git(dir, ['add', '-A'], env);
   if (add.code !== 0) return { ok: false, error: `git add failed in the workspace: ${add.stderr.trim()}` };
   const staged = await git(dir, ['diff', '--cached', '--quiet'], env);

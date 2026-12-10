@@ -7,3 +7,5 @@ export type { IntendInput, IntendOutcome, PendingEffect } from './effects.ts';
 export type { LockHolder, LockStatus, WriterLock, WriterLockInput } from './lock.ts';
 export { openApprovalSigner, openApprovalVerifier, approvalKeyFile, createApprovalKey, initApprovalKey, inspectApprovalKey, keyFingerprint } from './approvalKey.ts';
 export type { ApprovalKeyOptions, ApprovalSigner, ApprovalVerifier, CreatedKey, KeyInitInput, KeyInitOutcome } from './approvalKey.ts';
+export { ed25519ApprovalSigner, ed25519MacOf, initSigningKey, inspectSigningKey, loadEd25519Signer, openEd25519Keys, sealAccount, signingKeyDir, verifyEd25519Mac } from './signing.ts';
+export type { Ed25519Keys, LoadedEd25519Signer, SealSettings, SigningKeyInitInput, SigningKeyInitOutcome, SigningKeyState } from './signing.ts';

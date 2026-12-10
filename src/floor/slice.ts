@@ -8,7 +8,9 @@ import type { StatusModel } from '../status/index.ts';
 import { BOUNDARY_REPAIR } from '../boundary/enforce.ts';
 import { placeState, STATES, isFloorState } from './stations.ts';
 import type { FloorState, StationId } from './stations.ts';
-import type { AttemptView, CheckChip, Cite, ContextPack, FindingView, FloorInputs, FloorSlice, WaitingOn } from './types.ts';
+import { JUDGE_REASON_CODES } from '../judge/provider.ts';
+import { REQUIREMENT_ID } from '../requirements/schema.ts';
+import type { AttemptView, CheckChip, Cite, ContextPack, FindingView, FloorInputs, FloorSlice, JudgeView, WaitingOn } from './types.ts';
 
 type Data = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
@@ -112,6 +114,48 @@ function checkChips(status: StatusModel, events: readonly RunEvent[]): CheckChip
   });
 }
 
+const JUDGE_WORD: Record<JudgeView['verdict'], string> = {
+  pass: 'passed', fail: 'failed', could_not_check: 'could not check (not a pass)', stale: 'stale: not bound to the approved suite', planned: 'not run yet', unavailable: 'receipt unavailable',
+};
+const JUDGE_CAUSES = ['judge_could_not_check', 'judge_suite_not_approved'];
+const FAILURE_CATEGORIES = ['assertion_failed', 'timeout', 'exit_nonzero'];
+const reqIds = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && REQUIREMENT_ID.test(x)).slice(0, 12) : []);
+
+/**
+ * The judge verdict of each judge check of the slice. The verdict word comes from the status model's own view of the check (so a pass is shown only for a
+ * receipt bound to the approved suite digest); the receipt event adds only requirement ids, a code from the fixed vocabulary and coarse failure categories.
+ * Every value is validated against its vocabulary, so nothing else a receipt might carry can reach the page.
+ */
+function judgeViews(ctx: SliceContext, slice: Slice, chips: readonly CheckChip[], events: readonly RunEvent[]): JudgeView[] | undefined {
+  const defs = ctx.policy.checks.filter((c) => c.kind === 'judge' && c.judge !== undefined && slice.checkIds.includes(c.id));
+  if (defs.length === 0) return undefined;
+  return defs.map((def) => {
+    const chip = chips.find((c) => c.id === clean(def.id));
+    const seq = chip?.cite.seqs[0];
+    const ev = seq === undefined ? undefined : events.find((e) => e.seq === seq);
+    const d = (ev?.data ?? {}) as Data;
+    const bound = d['judge'] !== null && typeof d['judge'] === 'object' ? (d['judge'] as Data) : {};
+    const verdict: JudgeView['verdict'] = chip === undefined ? 'planned'
+      : chip.state === 'pass' ? 'pass' : chip.state === 'fail' ? 'fail' : chip.state === 'blocked' ? 'could_not_check'
+        : chip.state === 'stale' ? 'stale' : chip.state === 'unavailable' ? 'unavailable' : 'planned';
+    const evidence = ctx.inputs.judgeSuites?.[def.judge!.suiteId];
+    const fromEvidence = evidence !== undefined && evidence.state !== 'unreadable' ? reqIds(evidence.requirements) : [];
+    const requirements = ev !== undefined && reqIds(bound['requirements']).length > 0 ? reqIds(bound['requirements']) : fromEvidence;
+    const code = str(bound['reasonCode']);
+    const cause = str(d['cause']);
+    const reason = verdict !== 'could_not_check' ? null
+      : code !== null && (JUDGE_REASON_CODES as readonly string[]).includes(code) ? code
+        : cause !== null && JUDGE_CAUSES.includes(cause) ? cause : null;
+    const unmet = verdict !== 'fail' || !Array.isArray(bound['unmet']) ? [] : (bound['unmet'] as unknown[]).flatMap((u) => {
+      const o = u !== null && typeof u === 'object' ? (u as Data) : {};
+      const id = str(o['requirementId']);
+      const category = str(o['failureCategory']);
+      return id !== null && REQUIREMENT_ID.test(id) && category !== null && FAILURE_CATEGORIES.includes(category) ? [{ requirementId: id, category }] : [];
+    }).slice(0, 12);
+    return { checkId: clean(def.id), verdict, word: JUDGE_WORD[verdict], requirements, reason, unmet, cite: chip?.cite ?? cite([], 'absence') };
+  });
+}
+
 function attemptsOf(runEvents: readonly RunEvent[], sliceId: string): AttemptView[] {
   const byAttempt = new Map<number, RunEvent[]>();
   for (const e of runEvents) {
@@ -197,7 +241,7 @@ export function admittedSlice(ctx: SliceContext, slice: Slice | null, id: string
   const attempt = Math.max(0, ...runEvents.filter((e) => e.sliceId === id && e.attempt !== undefined).map((e) => e.attempt!));
 
   const status = ctx.map
-    ? projectStatus({ map: ctx.map, policy, events: mine, now: ctx.inputs.now, ...(ctx.inputs.signatureCheck ? { signatureCheck: ctx.inputs.signatureCheck } : {}), ...(ctx.inputs.boundary ? { boundary: ctx.inputs.boundary } : {}) })
+    ? projectStatus({ map: ctx.map, policy, events: mine, now: ctx.inputs.now, ...(ctx.inputs.judgeSuites ? { judgeSuites: ctx.inputs.judgeSuites } : {}), ...(ctx.inputs.signatureCheck ? { signatureCheck: ctx.inputs.signatureCheck } : {}), ...(ctx.inputs.boundary ? { boundary: ctx.inputs.boundary } : {}) })
     : null;
   const progress = progressOf(runEvents, id);
   const base = {
@@ -218,6 +262,7 @@ export function admittedSlice(ctx: SliceContext, slice: Slice | null, id: string
 
   const candidate = status.candidate;
   const chips = checkChips(status, mine);
+  const judge = judgeViews(ctx, slice, chips, mine);
   const checker = checkerView(status, mine, id, runId);
   const runState = status.slices.current?.run ?? 'running';
   const packet = packetOf(runEvents, id, candidate.head);
@@ -313,11 +358,11 @@ export function admittedSlice(ctx: SliceContext, slice: Slice | null, id: string
   const placement = placeState(state, progress.station);
   const info = isFloorState(state) ? STATES[state] : null;
   const attempts = attemptsOf(runEvents, id);
-  const cites = cite([...why.seqs, ...waiting.cite.seqs, ...candCite.seqs, ...chips.flatMap((c) => c.cite.seqs), ...checker.cite.seqs, ...(packet?.cite.seqs ?? []), ...(context?.cite.seqs ?? []), ...attempts.flatMap((a) => a.cite.seqs)]).seqs;
+  const cites = cite([...why.seqs, ...waiting.cite.seqs, ...candCite.seqs, ...chips.flatMap((c) => c.cite.seqs), ...(judge ?? []).flatMap((j) => j.cite.seqs), ...checker.cite.seqs, ...(packet?.cite.seqs ?? []), ...(context?.cite.seqs ?? []), ...attempts.flatMap((a) => a.cite.seqs)]).seqs;
   return {
     ...base, risk, state, word: info?.word ?? clean(state), tone: info?.tone ?? 'idle', icon: info?.icon ?? 'ring', station: placement,
     unplacedReason: placement === 'unplaced' ? `the state "${clean(state)}" is not one this version of the floor knows` : null,
-    stateCite: why, candidate: { state: candidate.state, head: head7(candidate.head), cite: candCite }, checks: chips, checker, waitingOn: waiting, packet, ...(context ? { context } : {}), attempts, cites,
+    stateCite: why, candidate: { state: candidate.state, head: head7(candidate.head), cite: candCite }, checks: chips, ...(judge ? { judge } : {}), checker, waitingOn: waiting, packet, ...(context ? { context } : {}), attempts, cites,
   };
 }
 
@@ -344,6 +389,7 @@ export function unstartedSlice(ctx: SliceContext, slice: Slice, domId: string, d
   const state: FloorState = unmet.length > 0 || planBlocked || reqBlocked ? 'not_started' : 'ready';
   const info = STATES[state];
   const mapCite = cite([], 'map');
+  const judge = judgeViews(ctx, slice, [], []);
   const waiting: WaitingOn = unmet.length > 0
     ? { kind: 'dependency', text: `Waits for ${unmet.map(clean).join(', ')} to be ready for owner review.`, command: null, cite: mapCite }
     : planBlocked
@@ -357,6 +403,7 @@ export function unstartedSlice(ctx: SliceContext, slice: Slice, domId: string, d
     attempt: { n: 0, max: ctx.policy.maxAttempts },
     candidate: { state: 'none', head: null, cite: cite([], 'absence') },
     checks: ctx.policy.checks.filter((c) => c.required && slice.checkIds.includes(c.id)).map((c) => ({ id: clean(c.id), state: 'planned' as const, word: 'planned', observedAt: null, cause: null, receiptId: null, cite: cite([], 'absence') })),
+    ...(judge ? { judge } : {}),
     checker: { state: 'none', word: 'not run yet', counts: { blocker: 0, major: 0, minor: 0 }, findings: [], blockedReason: null, cite: cite([], 'absence') },
     waitingOn: waiting, packet: null, attempts: [], cites: [],
   };

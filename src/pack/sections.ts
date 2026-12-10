@@ -129,7 +129,10 @@ function checks(i: PackInputs): Draft {
   const items = [...i.checks].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((c) => {
     const observes = i.acceptance.filter((a) => a.checkIds.includes(c.id)).map((a) => a.id).sort();
     const head = `${c.id}: ${c.kind}, ${c.required ? 'required' : 'optional'}, timeout ${c.timeoutMs} ms, observes ${observes.join(', ') || 'no acceptance item'}`;
-    const argv = field('argv', JSON.stringify([c.command, ...c.args]), '  ');
+    // A judge check runs no command: its tests are held by the owner outside the repository and are never shown to a maker.
+    const argv = c.kind === 'judge'
+      ? field('judge', 'hidden tests held by the owner outside the repository; they are not shown to you and cannot be run by you', '  ')
+      : field('argv', JSON.stringify([c.command, ...c.args]), '  ');
     return [head, argv, ...(c.cwd ? [field('cwd', c.cwd, '  ')] : [])].join('\n');
   });
   const text = `${heading('binding', 'checks')}${fence('checks', list('checks the slice must satisfy (the owner configured these; a candidate is only as good as their receipts)', items, '', 'none'))}`;

@@ -151,7 +151,7 @@ export function computeStats(input: StatsInput): StatsReport {
       if (onReady) grantedOnReady.add(key);
     } else if (e.type === 'approval.refused') {
       const reason = str(d['reason']);
-      if (reason === 'bad_signature' || reason === 'key_unrecorded') forged++;
+      if (reason === 'bad_signature' || reason === 'key_unrecorded' || reason === 'scheme_downgrade') forged++;
       else { refused++; if (onReady) refusedOnReady++; }
     } else if (e.type === 'note' && d['kind'] === 'run.resumed') {
       resumes++;

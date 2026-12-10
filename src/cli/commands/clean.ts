@@ -36,6 +36,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   if (plan.workspacesDir) lines.push(`  maker and checker workspaces: ${plan.workspacesDir}`);
   for (const w of plan.worktrees) lines.push(`  git worktree registered in this repository: ${w} (removed with git, then "git worktree prune")`);
   if (plan.keyFile) lines.push(`  approval key: ${plan.keyFile}`);
+  if (plan.signingKeyDir) lines.push(`  Ed25519 signing key: ${plan.signingKeyDir}`);
   lines.push('NOT removed (owned by the repository or by other projects):', ...plan.kept.map((k) => `  ${sanitize(k)}`));
 
   const confirmed = await confirmAction(io, lines, { yes: p.values.yes === true, question: 'Remove these files?' });

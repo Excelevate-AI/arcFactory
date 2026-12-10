@@ -8,6 +8,8 @@ import type { ReadinessResult } from '../readiness/index.ts';
 import type { PlanApprovalRecord } from '../policy/index.ts';
 import type { BoundaryEvidence } from '../boundary/enforce.ts';
 import type { RequirementsEvidence } from '../requirements/evidence.ts';
+import type { JudgeProvider } from '../judge/provider.ts';
+import type { JudgeSuiteEvidence } from '../judge/evidence.ts';
 
 /** The CI seam (a true external system). `result` returns the provider's raw, untrusted answer for a head. */
 export interface CiProvider {
@@ -82,6 +84,14 @@ export interface ControllerDeps {
    * Evidence about a ledger the map does not use is ignored. It proves the owner approved the text and the coverage declarations, not that the checks test them.
    */
   requirements?: RequirementsEvidence;
+  /** The hidden-test judge seam (src/judge), like `ci`. Absent means a judge check cannot be checked: `could_not_check`, never a pass. */
+  judge?: JudgeProvider;
+  /**
+   * What the private state directory and the signed records say about each hidden suite a judge check names (`judge/evidence.gatherJudgeSuite`), by suite id.
+   * A judge check runs only for a suite whose evidence is `approved`; the controller still reloads the suite and requires the digest it approved.
+   * Absent or missing an entry means not approved (fail closed).
+   */
+  judgeSuites?: Record<string, JudgeSuiteEvidence>;
   onDecisionQueued?(item: DecisionItem): void;
   hooks?: ControllerHooks;
 }
