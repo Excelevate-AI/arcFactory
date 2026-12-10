@@ -33,6 +33,8 @@ export interface ExecOptions {
 export type CommandRunner = (cmd: string, args: string[], opts?: ExecOptions) => Promise<ExecResult>;
 
 const WIN_SPAWNABLE = ['.COM', '.EXE'];
+// Tried lower case first: the returned path then keeps the spelling callers expect (`prog.exe`), and the match is case-insensitive on Windows anyway.
+const WIN_CANDIDATES = [...WIN_SPAWNABLE.map((e) => e.toLowerCase()).reverse(), ...WIN_SPAWNABLE.slice().reverse()];
 
 /**
  * Finds an executable using only absolute PATH entries outside every untrusted directory (and its git work tree). Empty, `.` and relative PATH
@@ -131,7 +133,7 @@ export const runCommand: CommandRunner = async (cmd, args, opts = {}) => {
 };
 
 function windowsExtensions(cmd: string): string[] {
-  return WIN_SPAWNABLE.some((e) => cmd.toUpperCase().endsWith(e)) ? [''] : WIN_SPAWNABLE;
+  return WIN_SPAWNABLE.some((e) => cmd.toUpperCase().endsWith(e)) ? [''] : WIN_CANDIDATES;
 }
 
 function isRunnableFile(file: string, isWin: boolean): boolean {
