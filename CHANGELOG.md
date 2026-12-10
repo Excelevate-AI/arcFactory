@@ -6,6 +6,13 @@ All notable changes are recorded here, in the style of [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Added: backlog work after PR4 (R3, A1, D1, P2, P3)
+
+- CI: a `live-docker` job on Ubuntu pulls `node:22-alpine` and `node:22-bookworm`, runs the four live Docker test files and fails if any of their tests was skipped, left `todo` or cancelled, then runs `arcfactory attacks`. It measures the room driver on one GitHub-hosted Ubuntu runner and says nothing about Windows 11 or Gate 4. The job was added without a run: its first result will be on the next pull request.
+- Attacks: mutation checks now cover all eleven attacks (new: A02, A09, A10, A11). The six reimplemented controls are unchanged.
+- The floor shows "Checked" and "Not checked" per slice, as the packet does, with counts on the card and the lists in its disclosure.
+- README, QUICKSTART and the arcFactory skill describe the judge, rooms, keys and attacks.
+
 ### Added: PR4, VeriFact folded in (G1 to G4)
 
 - Library code ported from the author's own MIT project VeriFact (attribution in `NOTICE`): hardened Docker rooms with an egress gate (`src/rooms`), a host credential proxy with short-lived session tokens and a spend cap (`src/credproxy`), an Ed25519 signer with sealed keys (`src/seal`), a secret scan before copy-in (`src/secretscan`) and a deterministic risk screen (`src/riskscreen`).

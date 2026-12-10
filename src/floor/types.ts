@@ -57,6 +57,8 @@ export interface JudgeView {
   unmet: { requirementId: string; category: string }[];
   cite: Cite;
 }
+/** One line of a slice's "Checked" or "Not checked" list: what it is, what happened, and the event it rests on. */
+export interface ProofLine { what: string; result: string; cite: Cite }
 export interface ContextPack { role: string; attempt: number | null; bytes: number; budget: number; omitted: string[]; seq: number }
 export interface FindingView { id: string; severity: 'blocker' | 'major' | 'minor'; summary: string }
 export interface AttemptView {
@@ -95,6 +97,11 @@ export interface FloorSlice {
   checks: CheckChip[];
   /** The judge verdict of each hidden-test check of the slice. Present only for a slice that has a judge check. */
   judge?: JudgeView[];
+  /**
+   * What ran and answered on this slice's current candidate (`checked`) and what did not (`notChecked`), as in the proof packet. A failing check is under `checked`
+   * and is still a failure. Project-level facts (boundary, requirements) stay in the banner.
+   */
+  proof: { checked: ProofLine[]; notChecked: ProofLine[] };
   checker: { state: 'none' | 'pass' | 'fail' | 'blocked' | 'stale'; word: string; counts: { blocker: number; major: number; minor: number }; findings: FindingView[]; blockedReason: string | null; cite: Cite };
   waitingOn: WaitingOn;
   packet: { path: string | null; files: string[]; exported: boolean; cite: Cite } | null;

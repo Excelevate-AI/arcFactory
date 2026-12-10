@@ -10,6 +10,7 @@ import { placeState, STATES, isFloorState } from './stations.ts';
 import type { FloorState, StationId } from './stations.ts';
 import { JUDGE_REASON_CODES } from '../judge/provider.ts';
 import { REQUIREMENT_ID } from '../requirements/schema.ts';
+import { proofOf } from './proof.ts';
 import type { AttemptView, CheckChip, Cite, ContextPack, FindingView, FloorInputs, FloorSlice, JudgeView, WaitingOn } from './types.ts';
 
 type Data = Record<string, unknown>;
@@ -362,7 +363,7 @@ export function admittedSlice(ctx: SliceContext, slice: Slice | null, id: string
   return {
     ...base, risk, state, word: info?.word ?? clean(state), tone: info?.tone ?? 'idle', icon: info?.icon ?? 'ring', station: placement,
     unplacedReason: placement === 'unplaced' ? `the state "${clean(state)}" is not one this version of the floor knows` : null,
-    stateCite: why, candidate: { state: candidate.state, head: head7(candidate.head), cite: candCite }, checks: chips, ...(judge ? { judge } : {}), checker, waitingOn: waiting, packet, ...(context ? { context } : {}), attempts, cites,
+    stateCite: why, candidate: { state: candidate.state, head: head7(candidate.head), cite: candCite }, checks: chips, ...(judge ? { judge } : {}), proof: proofOf(chips, judge, checker), checker, waitingOn: waiting, packet, ...(context ? { context } : {}), attempts, cites,
   };
 }
 
@@ -375,6 +376,7 @@ function unplacedCard(base: Pick<FloorSlice, 'id' | 'domId' | 'title' | 'owner' 
   return {
     ...base, risk, state, word: state === 'unknown' ? 'Unknown' : state, tone: 'attention', icon: 'triangle', station: 'unplaced', unplacedReason: reason, stateCite: why,
     candidate: { state: 'none', head: null, cite: cite([], 'absence') }, checks: [],
+    proof: { checked: [], notChecked: [{ what: 'everything on this slice', result: 'not shown: the slice is unplaced', cite: why }] },
     checker: { state: 'none', word: 'not shown', counts: { blocker: 0, major: 0, minor: 0 }, findings: [], blockedReason: null, cite: cite([], 'absence') },
     waitingOn: { kind: 'owner', text: reason, command: 'arcfactory status', cite: why }, packet: null, attempts: [], cites: why.seqs,
   };
@@ -390,6 +392,8 @@ export function unstartedSlice(ctx: SliceContext, slice: Slice, domId: string, d
   const info = STATES[state];
   const mapCite = cite([], 'map');
   const judge = judgeViews(ctx, slice, [], []);
+  const chips0: CheckChip[] = ctx.policy.checks.filter((c) => c.required && slice.checkIds.includes(c.id)).map((c) => ({ id: clean(c.id), state: 'planned' as const, word: 'planned', observedAt: null, cause: null, receiptId: null, cite: cite([], 'absence') }));
+  const checker0: FloorSlice['checker'] = { state: 'none', word: 'not run yet', counts: { blocker: 0, major: 0, minor: 0 }, findings: [], blockedReason: null, cite: cite([], 'absence') };
   const waiting: WaitingOn = unmet.length > 0
     ? { kind: 'dependency', text: `Waits for ${unmet.map(clean).join(', ')} to be ready for owner review.`, command: null, cite: mapCite }
     : planBlocked
@@ -402,9 +406,10 @@ export function unstartedSlice(ctx: SliceContext, slice: Slice, domId: string, d
     state, word: info.word, tone: info.tone, icon: info.icon, station: placeState(state, 'ready'), unplacedReason: null, stateCite: mapCite,
     attempt: { n: 0, max: ctx.policy.maxAttempts },
     candidate: { state: 'none', head: null, cite: cite([], 'absence') },
-    checks: ctx.policy.checks.filter((c) => c.required && slice.checkIds.includes(c.id)).map((c) => ({ id: clean(c.id), state: 'planned' as const, word: 'planned', observedAt: null, cause: null, receiptId: null, cite: cite([], 'absence') })),
+    checks: chips0,
     ...(judge ? { judge } : {}),
-    checker: { state: 'none', word: 'not run yet', counts: { blocker: 0, major: 0, minor: 0 }, findings: [], blockedReason: null, cite: cite([], 'absence') },
+    proof: proofOf(chips0, judge, checker0),
+    checker: checker0,
     waitingOn: waiting, packet: null, attempts: [], cites: [],
   };
 }
