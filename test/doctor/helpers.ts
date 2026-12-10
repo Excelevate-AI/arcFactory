@@ -34,6 +34,8 @@ export const GOOD_PROBES: DoctorProbes = {
   probeClaude: async () => ({ version: '2.1.0' }),
   probeArcstackVersion: async () => ({ version: '1.2.3' }),
   probeSh: async () => '/usr/bin/sh',
+  probeDocker: async () => null,
+  probeDockerImage: async () => false,
 };
 
 export const resolver = (dir: string) => () => ok(dir);

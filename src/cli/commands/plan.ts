@@ -123,7 +123,7 @@ async function approve(args: string[], io: Io): Promise<number> {
   if (!trial.ok) return refuse(trial.errors.join('; '), 'Fix the problem above (an owner named on a slice must approve; a changed map needs "arcfactory plan validate").');
 
   // The key is checked before anything is shown or written: no key (or one init did not record) stops the approval with nothing recorded.
-  const keyed = signerFor(io, ctx, 'plan');
+  const keyed = await signerFor(io, ctx, 'plan');
   if (!keyed) return 1;
   const owners = [...new Set(map.slices.map((s) => s.owner))];
   const confirmed = await confirmAction(io, [

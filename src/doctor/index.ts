@@ -4,7 +4,9 @@ import { approvalKeyItem } from './approvalKey.ts';
 import { boundaryItem } from './boundary.ts';
 import { projectItems } from './project.ts';
 import { requirementsItem } from './requirements.ts';
+import { roomsItem } from './rooms.ts';
 import { arcstackItem, claudeItem, gitItems, nodeItem, nodeOnPathItem, shItem } from './runtime.ts';
+import { signingItem } from './signing.ts';
 import { stateItem } from './state.ts';
 import { defaultProbes } from './probes.ts';
 import type { DoctorItem, DoctorOptions, DoctorReport } from './types.ts';
@@ -35,11 +37,15 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   if (policy.ok) {
     const key = approvalKeyItem(opts.stateDirResolver({ projectId: policy.value.projectId, repoRoot: opts.repoRoot }));
     if (key) items.push(key);
+    const signing = signingItem(opts.stateDirResolver({ projectId: policy.value.projectId, repoRoot: opts.repoRoot }));
+    if (signing) items.push(signing);
     const boundary = boundaryItem({
       policy: policy.value, repoRoot: opts.repoRoot, stateDir: opts.stateDirResolver({ projectId: policy.value.projectId, repoRoot: opts.repoRoot }),
       env, platform, clock: opts.clock ?? systemClock, runnerInjected: opts.runnerInjected === true,
     });
     if (boundary) items.push(boundary);
+    const rooms = await roomsItem({ policy: policy.value, env, platform, probes });
+    if (rooms) items.push(rooms);
   }
 
   if (platform === 'win32') items.push(await shItem(probes, env));

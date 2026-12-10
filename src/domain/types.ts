@@ -264,7 +264,7 @@ export type EventType =
   | 'approval.granted' | 'approval.refused' | 'approval.waiting'
   | 'decision.queued' | 'assumption.recorded'
   | 'packet.generated' | 'packet.exported' | 'release.presented'
-  | 'lock.acquired' | 'lock.released' | 'key.created' | 'boundary.receipt' | 'pack.built' | 'note';
+  | 'lock.acquired' | 'lock.released' | 'key.created' | 'signing.key.created' | 'signing.scheme.selected' | 'boundary.receipt' | 'pack.built' | 'note';
 
 /** One line of the private, append-only run log (ADR-001). */
 export interface RunEvent {
@@ -307,6 +307,10 @@ export interface EventDataShapes {
    * the raw key bytes, never the key. The ledger honours approvals only while the key on disk has a fingerprint recorded here (N10).
    */
   'key.created': { fingerprint: string; createdBy: 'arcfactory'; createdAt: Iso; rotatedFrom?: string };
+  /** `arcfactory keys init` created the project's Ed25519 signing key (public facts only; src/domain/signingScheme.ts). A key is honoured only while it has a record here. */
+  'signing.key.created': { keyId: string; mode: 'dpapi' | 'keychain' | 'acl'; createdBy: 'arcfactory'; createdAt: Iso };
+  /** `arcfactory keys select` chose which scheme NEW approvals use. Signed with the Ed25519 key (`selectionMac`); `ordinal` is the place in the sequence of selections. */
+  'signing.scheme.selected': { scheme: 'hmac' | 'ed25519'; ordinal: number; keyId: string; at: Iso; selectionMac: string };
   /**
    * A signed record that `arcfactory boundary-check` measured one maker runner configuration (src/boundary/receipt.ts): the runner digest, a
    * verdict per probe, the overall result and the period it is valid for. Every field is covered by `receiptMac`. Only a `passing` result

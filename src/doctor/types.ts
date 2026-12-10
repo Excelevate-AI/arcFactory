@@ -34,6 +34,10 @@ export interface DoctorProbes {
   probeArcstackVersion(env: Record<string, string | undefined>): Promise<{ version: string } | null>;
   /** Path of a POSIX `sh` usable for git hooks (Git for Windows ships one), or null. */
   probeSh(env: Record<string, string | undefined>): Promise<string | null>;
+  /** The docker daemon's server version, or null when the CLI is missing or the daemon does not answer. Used only for the rooms profile. */
+  probeDocker(env: Record<string, string | undefined>): Promise<{ version: string } | null>;
+  /** Whether an image exists in the local daemon. Never pulls. */
+  probeDockerImage(image: string, env: Record<string, string | undefined>): Promise<boolean>;
 }
 
 export interface DoctorOptions {

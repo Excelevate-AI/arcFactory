@@ -66,7 +66,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   }
 
   // The receipt needs the project's recorded approval key (N10): checked before anything runs, so no model call is spent on a result that cannot be signed.
-  const keyed = signerFor(io, ctx, 'boundary-check');
+  const keyed = await signerFor(io, ctx, 'boundary-check');
   if (!keyed) return 1;
   const dataRoot = dirname(dirname(ctx.stateDir));
   const outDir = v.out ?? join(dataRoot, 'boundary');

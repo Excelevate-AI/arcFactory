@@ -81,7 +81,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   const valid = verifyApproval(approval, request, { now, runId: item.runId, ...(candidateHead ? { candidateHead } : {}), planRevision: approval.planRevision! });
   if (!valid.ok) return refuse(valid.errors.join('; '), 'Fix the problem above and run the command again.');
 
-  const keyed = signerFor(io, ctx, 'approve');
+  const keyed = await signerFor(io, ctx, 'approve');
   if (!keyed) return 1;
   const confirmed = await confirmAction(io, [
     `Approve ${action} on ${target}, scope ${scope}${candidateHead ? `, candidate ${candidateHead}` : ''}, plan revision ${approval.planRevision}, run ${item.runId}.`,

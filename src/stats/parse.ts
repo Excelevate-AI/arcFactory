@@ -8,7 +8,7 @@ export const KNOWN_EVENT_TYPES = [
   'slice.admitted', 'slice.frozen', 'slice.label', 'effect.intended', 'effect.confirmed', 'effect.unknown', 'role.invoked', 'role.result',
   'candidate.captured', 'candidate.invalidated', 'check.receipt', 'checker.result', 'repair.requested', 'approval.granted', 'approval.refused',
   'approval.waiting', 'decision.queued', 'assumption.recorded', 'packet.generated', 'packet.exported', 'release.presented', 'lock.acquired',
-  'lock.released', 'key.created', 'boundary.receipt', 'pack.built', 'note',
+  'lock.released', 'key.created', 'signing.key.created', 'signing.scheme.selected', 'boundary.receipt', 'pack.built', 'note',
 ] as const satisfies readonly EventType[];
 const KNOWN: ReadonlySet<string> = new Set(KNOWN_EVENT_TYPES);
 export const isKnownEventType = (t: string): boolean => KNOWN.has(t);

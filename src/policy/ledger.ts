@@ -3,6 +3,8 @@ import type { Approval, RunEvent } from '../domain/types.ts';
 import { canonicalJson } from '../domain/digest.ts';
 import { approvalKeyTrust } from '../domain/keyTrust.ts';
 import type { KeyTrust } from '../domain/keyTrust.ts';
+import { readSchemeTimeline } from '../domain/signingScheme.ts';
+import type { IgnoredSelection, MacInfo, SigningScheme } from '../domain/signingScheme.ts';
 
 /**
  * Checks one approval event against its recorded signature. Supplied by whoever owns the key (the store); policy never sees it.
@@ -15,12 +17,29 @@ import type { KeyTrust } from '../domain/keyTrust.ts';
 export interface SignatureCheck {
   (approval: Approval, mac: unknown, signed?: unknown): boolean;
   keyFingerprint?: string | null;
+  /**
+   * Which scheme a MAC claims (HMAC or Ed25519) and whether an Ed25519 key id is trusted. When present the ledger judges each record by its own
+   * scheme: the HMAC key's trust (`keyFingerprint`) applies to HMAC records only, an Ed25519 record with an unknown key id is refused, and an
+   * HMAC record appended after the project selected Ed25519 is refused as a downgrade. Absent: every MAC is treated as HMAC, as before.
+   */
+  macInfo?: (mac: unknown) => MacInfo;
+}
+
+/** Why a record that claims to be signed is not believed. `scheme_downgrade`: HMAC-signed after the project selected Ed25519 (docs/SIGNING.md). */
+export type ForgedReason = 'bad_signature' | 'key_unrecorded' | 'scheme_downgrade';
+
+/** One line for status and the refusal record: what the reason means for the reader. */
+export function forgedReasonText(reason: ForgedReason, keyProblem: string | null = null): string {
+  if (reason === 'key_unrecorded') return keyProblem ?? 'the signing key is unknown or has no creation record';
+  if (reason === 'scheme_downgrade') return 'signed with HMAC after this project selected Ed25519; "arcfactory keys select hmac" is the only way back';
+  return 'not signed by this machine for the current format';
 }
 
 /** The check the CLI and the demo hand to the ledger: the key's MAC verification plus the key's fingerprint, so a key nobody recorded is refused. */
-export function signatureCheckFor(verifier: { verify(value: unknown, mac: unknown): boolean; fingerprint: string | null }): SignatureCheck {
+export function signatureCheckFor(verifier: { verify(value: unknown, mac: unknown): boolean; fingerprint: string | null; macInfo?(mac: unknown): MacInfo }): SignatureCheck {
   const check: SignatureCheck = (_approval, mac, signed) => signed !== undefined && verifier.verify(signed, mac);
   check.keyFingerprint = verifier.fingerprint;
+  if (verifier.macInfo) check.macInfo = (mac) => verifier.macInfo!(mac);
   return check;
 }
 
@@ -99,8 +118,8 @@ export interface ForgedApproval {
   sliceId?: string;
   /** The waiting-item id or approval id the event claimed to settle. */
   claims: string;
-  /** `bad_signature`: the MAC does not verify. `key_unrecorded`: the key itself is not one `arcfactory init` recorded (N10), so no MAC under it is believed. */
-  reason: 'bad_signature' | 'key_unrecorded';
+  /** `bad_signature`: the MAC does not verify. `key_unrecorded`: the key itself is not one arcFactory recorded (N10), or an Ed25519 key id is unknown. `scheme_downgrade`: see `ForgedReason`. */
+  reason: ForgedReason;
 }
 
 export interface ApprovalLedger {
@@ -111,15 +130,19 @@ export interface ApprovalLedger {
   /** Plan approvals (`plan.approved` events) whose signature verifies, or all complete ones when no check was given. */
   planApprovals: PlanApprovalRecord[];
   /** `plan.approved` events that are unsigned, mis-signed or in the old format without a map digest. They count as absent. */
-  forgedPlans: Array<{ seq: number; claims: string; reason: 'bad_signature' | 'key_unrecorded' }>;
+  forgedPlans: Array<{ seq: number; claims: string; reason: ForgedReason }>;
   /** Requirements approvals (`requirements.approved` events) whose signature verifies, with the event number that records each (for citations). */
   requirementsApprovals: Array<RequirementsApprovalRecord & { seq: number }>;
   /** `requirements.approved` events that are unsigned, mis-signed, incomplete or under an unrecorded key. They count as absent. */
-  forgedRequirements: Array<{ seq: number; claims: string; reason: 'bad_signature' | 'key_unrecorded' }>;
+  forgedRequirements: Array<{ seq: number; claims: string; reason: ForgedReason }>;
   /** Hidden-suite approvals (`judge.suite.approved` events) whose signature verifies, with the event number that records each. */
   judgeSuiteApprovals: Array<JudgeSuiteApprovalRecord & { seq: number }>;
   /** `judge.suite.approved` events that are unsigned, mis-signed, incomplete or under an unrecorded key. They count as absent. */
-  forgedJudgeSuites: Array<{ seq: number; claims: string; reason: 'bad_signature' | 'key_unrecorded' }>;
+  forgedJudgeSuites: Array<{ seq: number; claims: string; reason: ForgedReason }>;
+  /** Which scheme NEW approvals use according to the log (`hmac` unless the owner selected Ed25519 with a valid signed selection). */
+  signingScheme: SigningScheme;
+  /** `signing.scheme.selected` events that were ignored (unsigned, mis-signed, replayed), with why. */
+  ignoredSchemeSelections: IgnoredSelection[];
   /** Whether the key on disk is one `arcfactory init` recorded; null when the check did not say which key it uses. */
   keyTrust: KeyTrust | null;
   /** Why no approval is believed although the key may verify them (a key with no, or a different, creation record); null when there is none. */
@@ -187,13 +210,29 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
   // N10: with a keyed check, a key that has no creation record (or a different one) makes every approval unverifiable.
   const keyTrust = check && check.keyFingerprint !== undefined ? approvalKeyTrust(events, check.keyFingerprint) : null;
   const keyProblem = keyTrust !== null && (keyTrust.state === 'unrecorded' || keyTrust.state === 'replaced') ? keyTrust.reason : null;
+  // Which scheme new approvals use, from the validly signed selections in the log; the default is HMAC. Without a check nothing is verified.
+  const selectionStub: Approval = { id: 'signing-scheme', approver: 'owner', action: 'select_signing_scheme', target: 'project', scope: 'signing', runId: 'project-key', grantedAt: '1970-01-01T00:00:00.000Z', expiresAt: '1970-01-01T00:00:00.000Z' };
+  const timeline = check ? readSchemeTimeline(events, (payload, mac) => check(selectionStub, mac, payload)) : null;
+  /**
+   * Why a record is refused before its signature is even checked, or null. Each record is judged by its own scheme: an Ed25519 record needs a
+   * trusted key id (the HMAC key's trust is irrelevant to it); an HMAC record needs a trusted HMAC key and must not postdate an Ed25519 selection.
+   */
+  const refusal = (e: RunEvent, mac: unknown): ForgedReason | null => {
+    if (!check) return null;
+    const info = check.macInfo?.(mac);
+    if (info?.scheme === 'ed25519') return info.keyKnown === false ? 'key_unrecorded' : null;
+    if (keyProblem !== null) return 'key_unrecorded';
+    if (info?.scheme === 'hmac' && timeline !== null && timeline.schemeAt(e.seq) === 'ed25519') return 'scheme_downgrade';
+    return null;
+  };
 
   for (const e of events) {
     if (e.type !== 'approval.granted') continue;
     const a = e.data['approval'] as Partial<Approval> | undefined;
     if (a === undefined || a === null) continue;
     if (!wellFormed(a)) { verdict.set(e.seq, false); note(e, String(e.data['id'] ?? 'unknown')); continue; }
-    if (keyProblem !== null) { verdict.set(e.seq, false); note(e, a.id, 'key_unrecorded'); continue; }
+    const why = refusal(e, e.data['approvalMac']);
+    if (why !== null) { verdict.set(e.seq, false); note(e, a.id, why); continue; }
     if (check && !check(a, e.data['approvalMac'], approvalSignedPayload(e.data))) { verdict.set(e.seq, false); note(e, a.id); continue; }
     verdict.set(e.seq, true);
     approvals.push(a);
@@ -216,7 +255,8 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
     const claims = String(d['approvalId'] ?? 'unknown');
     // The record must be complete (an old-format one has no digest) and, when a check is supplied, its MAC must cover all of it.
     if (record === null) { if (check) forgedPlans.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
-    if (keyProblem !== null) { forgedPlans.push({ seq: e.seq, claims, reason: 'key_unrecorded' }); continue; }
+    const why = refusal(e, d['approvalMac']);
+    if (why !== null) { forgedPlans.push({ seq: e.seq, claims, reason: why }); continue; }
     if (check && !check(planAsApproval(record, e.runId), d['approvalMac'], planApprovalPayload(record))) { forgedPlans.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
     planApprovals.push(record);
   }
@@ -228,7 +268,8 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
     const record = requirementsRecordOf(d);
     const claims = String(d['approvalId'] ?? 'unknown');
     if (record === null) { if (check) forgedRequirements.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
-    if (keyProblem !== null) { forgedRequirements.push({ seq: e.seq, claims, reason: 'key_unrecorded' }); continue; }
+    const why = refusal(e, d['approvalMac']);
+    if (why !== null) { forgedRequirements.push({ seq: e.seq, claims, reason: why }); continue; }
     if (check && !check(requirementsAsApproval(record, e.runId), d['approvalMac'], requirementsApprovalPayload(record))) { forgedRequirements.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
     requirementsApprovals.push({ ...record, seq: e.seq });
   }
@@ -240,13 +281,15 @@ export function readApprovalLedger(events: readonly RunEvent[], check?: Signatur
     const record = judgeSuiteRecordOf(d);
     const claims = String(d['approvalId'] ?? 'unknown');
     if (record === null) { if (check) forgedJudgeSuites.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
-    if (keyProblem !== null) { forgedJudgeSuites.push({ seq: e.seq, claims, reason: 'key_unrecorded' }); continue; }
+    const why = refusal(e, d['approvalMac']);
+    if (why !== null) { forgedJudgeSuites.push({ seq: e.seq, claims, reason: why }); continue; }
     // Fail closed: without a check there is no signature to believe, and a suite approval is never "trusted code handing in events" (library callers pass a check).
     if (!check || !check(judgeSuiteAsApproval(record, e.runId), d['approvalMac'], judgeSuiteApprovalPayload(record))) { forgedJudgeSuites.push({ seq: e.seq, claims, reason: 'bad_signature' }); continue; }
     judgeSuiteApprovals.push({ ...record, seq: e.seq });
   }
   return {
     approvals, forged, planApprovals, forgedPlans, requirementsApprovals, forgedRequirements, judgeSuiteApprovals, forgedJudgeSuites, keyTrust, keyProblem,
+    signingScheme: timeline?.current ?? 'hmac', ignoredSchemeSelections: timeline?.ignored ?? [],
     isAuthentic: (a) => believed.has(canonicalJson(a)),
     settles(e) {
       if (!check) return true;

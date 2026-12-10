@@ -7,8 +7,12 @@ import { planApprovalState } from '../plan/index.ts';
 import { describeRequirements, REQUIREMENTS_CHECK } from '../requirements/evidence.ts';
 import type { RequirementsEvidence } from '../requirements/evidence.ts';
 import { shortDigest } from '../requirements/schema.ts';
-import { openWaiting, readApprovalLedger } from '../policy/index.ts';
+import { forgedReasonText, openWaiting, readApprovalLedger } from '../policy/index.ts';
+import type { ForgedReason } from '../policy/index.ts';
 import type { StatusInput, StatusModel } from './types.ts';
+
+/** Why a signed-looking record was ignored, in the words status has always used for the two original reasons. */
+const reasonWhy = (reason: ForgedReason, otherwise: string): string => (reason === 'bad_signature' ? otherwise : reason === 'key_unrecorded' ? 'the approval key has no creation record' : forgedReasonText(reason));
 
 export const MAP_FILE = 'docs/arcfactory/map.json';
 export const COMMANDS = {
@@ -166,10 +170,10 @@ export function projectStatus(input: StatusInput): StatusModel {
   // ---- 5. waiting decisions
   // N10: a key nobody recorded (or one replaced after init) makes every approval unverifiable; say why once, with the repair.
   if (ledger.keyProblem !== null) warnings.push(`approvals cannot be verified: ${ledger.keyProblem}. Run "arcfactory init --rotate-key" to move that key aside and start a recorded one; approvals signed by the old key stay unverifiable.`);
-  for (const f of ledger.forgedPlans) warnings.push(`event ${f.seq} plan.approved ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine for the current format'}; it approves nothing)`);
-  for (const f of ledger.forged) warnings.push(`event ${f.seq} approval.granted ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine'}; it settles nothing and is not an approval)`);
-  for (const f of ledger.forgedJudgeSuites) warnings.push(`event ${f.seq} judge.suite.approved ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine for the current format'}; it approves nothing)`);
-  for (const f of ledger.forgedRequirements) warnings.push(`event ${f.seq} requirements.approved ignored: ${f.reason} (${f.reason === 'key_unrecorded' ? 'the approval key has no creation record' : 'not signed by this machine for the current format'}; it approves nothing)`);
+  for (const f of ledger.forgedPlans) warnings.push(`event ${f.seq} plan.approved ignored: ${f.reason} (${reasonWhy(f.reason, 'not signed by this machine for the current format')}; it approves nothing)`);
+  for (const f of ledger.forged) warnings.push(`event ${f.seq} approval.granted ignored: ${f.reason} (${reasonWhy(f.reason, 'not signed by this machine')}; it settles nothing and is not an approval)`);
+  for (const f of ledger.forgedJudgeSuites) warnings.push(`event ${f.seq} judge.suite.approved ignored: ${f.reason} (${reasonWhy(f.reason, 'not signed by this machine for the current format')}; it approves nothing)`);
+  for (const f of ledger.forgedRequirements) warnings.push(`event ${f.seq} requirements.approved ignored: ${f.reason} (${reasonWhy(f.reason, 'not signed by this machine for the current format')}; it approves nothing)`);
   const waiting: StatusModel['waiting'] = [];
   for (const e of openWaiting(events, ledger)) {
     const d = e.data as Data;

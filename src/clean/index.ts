@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { approvalKeyFile, openRunLogReadOnly } from '../store/index.ts';
+import { approvalKeyFile, openRunLogReadOnly, signingKeyDir } from '../store/index.ts';
 import type { LockStatus } from '../store/index.ts';
 import { gitRun, removeWorkspace } from '../workspace/index.ts';
 
@@ -21,6 +21,8 @@ export interface CleanPlan {
   /** Git worktrees the base repository has registered under the workspaces directory. */
   worktrees: string[];
   keyFile: string | null;
+  /** The Ed25519 signing key directory (sealed private key and public key), when `arcfactory keys init` made one. */
+  signingKeyDir: string | null;
   /** Owned by the repository or by something other than this project's private state. Never removed. */
   kept: string[];
   lock: LockStatus;
@@ -42,9 +44,10 @@ export async function planClean(input: CleanInput): Promise<CleanPlan> {
   const stateDir = resolve(input.stateDir);
   const workspaces = `${stateDir}-workspaces`;
   const key = approvalKeyFile({ stateDir });
+  const edKeys = signingKeyDir({ stateDir });
   const repoReal = real(input.repoRoot);
   // Every path below is derived from the state directory name; none may be, or contain, the repository.
-  const unsafe = [stateDir, workspaces, key].find((p) => isInside(real(p), repoReal) || isInside(repoReal, real(p)));
+  const unsafe = [stateDir, workspaces, key, edKeys].find((p) => isInside(real(p), repoReal) || isInside(repoReal, real(p)));
   const wsReal = real(workspaces);
   const worktrees = existsSync(workspaces) ? (await registeredWorktrees(input.repoRoot)).filter((w) => isInside(wsReal, real(w)) && !same(real(w), wsReal)) : [];
   const packetsDir = join(stateDir, 'packets');
@@ -61,13 +64,13 @@ export async function planClean(input: CleanInput): Promise<CleanPlan> {
   return {
     stateDir: existsSync(stateDir) ? stateDir : null,
     packets, workspacesDir: existsSync(workspaces) ? workspaces : null, worktrees,
-    keyFile: existsSync(key) ? key : null, kept,
+    keyFile: existsSync(key) ? key : null, signingKeyDir: existsSync(edKeys) ? edKeys : null, kept,
     lock: existsSync(stateDir) ? openRunLogReadOnly(stateDir).inspectWriterLock() : { state: 'free' },
     unsafe: unsafe ? `${unsafe} is, or contains, the repository` : null,
   };
 }
 
-export const isEmptyPlan = (p: CleanPlan): boolean => p.stateDir === null && p.workspacesDir === null && p.keyFile === null && p.worktrees.length === 0;
+export const isEmptyPlan = (p: CleanPlan): boolean => p.stateDir === null && p.workspacesDir === null && p.keyFile === null && p.signingKeyDir === null && p.worktrees.length === 0;
 
 /** A lock held by a live process, or one that cannot be read, means a run may be writing: clean must not pull the directory from under it. */
 export function lockProblem(lock: LockStatus): string | null {
@@ -94,6 +97,7 @@ export async function executeClean(input: CleanInput, plan: CleanPlan): Promise<
   rm(plan.workspacesDir, 'maker and checker workspaces');
   rm(plan.stateDir, 'private run state');
   rm(plan.keyFile, 'approval key');
+  rm(plan.signingKeyDir, 'Ed25519 signing key (sealed private key and public key)');
   // Directories deleted by hand or above leave registrations behind; prune is what makes the base repository clean again.
   const pruned = await gitRun(input.repoRoot, ['worktree', 'prune']);
   if (pruned.code !== 0) errors.push(`git worktree prune failed: ${pruned.stderr.trim()}`);

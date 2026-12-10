@@ -161,7 +161,7 @@ async function approve(args: string[], io: Io): Promise<number> {
   const ledger = verifiedApprovals(ctx, events, null);
   const already = ledger.judgeSuiteApprovals.find((r) => r.projectId === ctx.policy.projectId && r.suiteId === suiteId && r.suiteDigest === suite.manifest.digest);
   if (already) return refuse(`suite ${suiteId} (digest ${suite.manifest.digest.slice(0, 12)}) is already approved by ${already.approver} (${already.approvalId})`, 'Nothing to do: add different content first if you mean to change the suite.');
-  const keyed = signerFor(io, ctx, 'judge');
+  const keyed = await signerFor(io, ctx, 'judge');
   if (!keyed) return 1;
   const m = suite.manifest;
   const rows = m.tests.map((x) => `  ${x.requirement}  ${x.id}  ${x.filename}  sha256 ${x.sha256.slice(0, 12)}`);

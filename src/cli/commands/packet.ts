@@ -155,7 +155,7 @@ export async function run(args: string[], io: Io): Promise<number> {
 
   const target = join(destAbs, `${staged.sliceId}-${head7}`);
   // Recording a new approval signs it, so the key must be one init recorded before anything is confirmed or written.
-  const keyed = approval ? null : signerFor(io, ctx, 'export');
+  const keyed = approval ? null : await signerFor(io, ctx, 'export');
   if (!approval && !keyed) return 1;
   const confirmed = await confirmAction(io, [
     `Export proof packet for slice ${staged.sliceId} (candidate ${head7}) to ${shown(ctx.repoRoot, target)}`,

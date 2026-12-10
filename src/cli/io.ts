@@ -3,6 +3,7 @@ import type { DoctorProbes } from '../doctor/index.ts';
 import type { Clock, ProjectPolicy } from '../domain/types.ts';
 import type { CiProvider, IdSource } from '../controller/index.ts';
 import type { JudgeProvider } from '../judge/provider.ts';
+import type { CommandRunner } from '../seal/index.ts';
 
 /** Everything the CLI touches in the outside world. Tests inject all of it; `bin/arcfactory.mjs` supplies the real one. */
 export interface Io {
@@ -17,6 +18,11 @@ export interface Io {
   platform: string;
   /** Builds the role runner. Absent: the project's `runner` setting is used through `execRunner`. */
   runner?: (policy: ProjectPolicy, ctx: { repoRoot: string }) => RoleRunner;
+  /**
+   * Sealing seam for the Ed25519 signing key (`arcfactory keys`, and signing when the project selected Ed25519). Absent: the real host and the real
+   * `powershell`, `icacls`, `whoami` and `security`. Tests inject a platform and a fake runner so dpapi and keychain never touch a real machine.
+   */
+  sealing?: { platform?: NodeJS.Platform; runner?: CommandRunner };
   /** Network seam. Local commands never call it. */
   fetch?: typeof fetch;
   probes?: Partial<DoctorProbes>;

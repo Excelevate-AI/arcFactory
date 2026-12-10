@@ -47,7 +47,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   const [title = '', ...rest] = screen.split('\n');
   const notes: string[] = [];
   // `arcfactory init` writes the key's creation record and `boundary-check` its receipt to the log: setup and measurement, not a run.
-  if (!hasRunState(ctx.stateDir) || events.every((e) => e.type === 'key.created' || e.type === 'boundary.receipt')) notes.push('No run state yet for this project: no run has started.');
+  if (!hasRunState(ctx.stateDir) || events.every((e) => e.type === 'key.created' || e.type === 'signing.key.created' || e.type === 'signing.scheme.selected' || e.type === 'boundary.receipt')) notes.push('No run state yet for this project: no run has started.');
   if (!mapResult.ok && mapExists) notes.push(`WARNING: ${MAP_FILE} is not valid: ${mapResult.errors.join('; ')}`);
   const tail = p.values.source
     ? `\nPrivate state (outside the repository):\n   State directory: ${ctx.stateDir}\n   Run log: ${join(ctx.stateDir, EVENT_LOG)}\n`

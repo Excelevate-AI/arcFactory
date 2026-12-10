@@ -1,6 +1,6 @@
 # Rooms and the credential proxy (library layer, PR4 workstream G1)
 
-**Status, stated first.** This is library code with tests. It is wired into one place only, the judge check ([JUDGE.md](JUDGE.md), workstream G2); no runner profile or other check uses it, and it does not change the boundary status: **Gate 4 is not met** ([ADR-004](ADR-004.md)). Everything measured below was measured on one Linux host on 10 December 2026 (Docker 29.9.3, cgroup v1, Node 22.23.5). Nothing was measured on Windows 11, and nothing here has made a real model call.
+**Status, stated first.** This is library code with tests. It is wired into two places: the judge check ([JUDGE.md](JUDGE.md), workstream G2) and the `rooms` runner profile, which runs the maker in an egress room (workstream G3, [ISOLATION.md](ISOLATION.md#rooms-profile-pr4-workstream-g3)); no other runner profile or check uses it, and it does not change the boundary status: **Gate 4 is not met** ([ADR-004](ADR-004.md)). Everything measured below was measured on one Linux host on 10 December 2026 (Docker 29.9.3, cgroup v1, Node 22.23.5). Nothing was measured on Windows 11, and nothing here has made a real model call.
 
 The code is adapted from the author's own MIT project VeriFact (`src/rooms`, `src/proxy`, `src/util`) and rewritten to this repository's rules (see `NOTICE`). VeriFact's second room backend, the Docker sandboxes (`sbx`) driver, is **not** ported.
 

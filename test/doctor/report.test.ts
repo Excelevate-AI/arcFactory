@@ -30,7 +30,7 @@ test('a healthy project reports every item ok, in runtime, state, project order'
   });
   assert.deepEqual(report.items.map((i) => [i.id, i.status]), [
     ['node', 'ok'], ['git', 'ok'], ['git-repository', 'ok'], ['claude', 'ok'], ['arcstack', 'ok'], ['node-on-path', 'ok'],
-    ['state-dir', 'ok'], ['approval-key', 'ok'], ['boundary', 'ok'], ['project-policy', 'ok'], ['checks-configured', 'ok'], ['check:unit', 'ok'],
+    ['state-dir', 'ok'], ['approval-key', 'ok'], ['signing-scheme', 'ok'], ['boundary', 'ok'], ['project-policy', 'ok'], ['checks-configured', 'ok'], ['check:unit', 'ok'],
   ]);
   assert.equal(report.canInvokeArcstack, true);
   assert.equal(report.canAdmitMaker, true);

@@ -4,9 +4,13 @@ import path from 'node:path';
 import { canonicalJson } from '../domain/digest.ts';
 import { approvalKeyTrust } from '../domain/keyTrust.ts';
 import type { KeyTrust } from '../domain/keyTrust.ts';
+import { parseMac } from '../domain/signingScheme.ts';
+import type { MacInfo } from '../domain/signingScheme.ts';
 import { fail, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { Clock } from '../domain/types.ts';
+import { openEd25519Keys } from './signing.ts';
+import type { Ed25519Keys } from './signing.ts';
 import { openRunLogReadOnly, openRunStore } from './store.ts';
 
 /**
@@ -21,6 +25,11 @@ import { openRunLogReadOnly, openRunStore } from './store.ts';
  * writes a `key.created` record with the key's FINGERPRINT to the private run log, and the ledger honours approvals only while the
  * key on disk has a recorded fingerprint. A key nobody recorded, or one replaced after init, is refused adoption and reported;
  * `--rotate-key` moves it aside (renamed, never deleted) and starts a recorded one.
+ *
+ * Additive Ed25519 (docs/SIGNING.md): a verifier opened here ALSO verifies records signed with the project's Ed25519 key (MAC format
+ * `ed25519:v1:<key id>:<signature>`), dispatching on the format of the MAC; it needs only the public key for that. HMAC records verify exactly
+ * as before and for as long as the HMAC key exists. Which scheme NEW records use is a separate, owner-chosen setting (src/domain/signingScheme.ts,
+ * `arcfactory keys select`); this file's signer is always HMAC.
  *
  * What this is, honestly: it stops a maker (or any process) that can only WRITE to the run log from inventing an approval,
  * because it cannot compute the MAC without the key. It is NOT authentication of a person, and it does NOT stop other code
@@ -44,8 +53,13 @@ export interface ApprovalKeyOptions {
 }
 
 export interface ApprovalVerifier {
-  /** True only when `mac` is the valid MAC of exactly this value under this project's key. Missing key, missing or malformed mac: false. */
+  /**
+   * True only when `mac` is the valid MAC (HMAC) or signature (Ed25519, by the key id the MAC names) of exactly this value. Missing key,
+   * missing or malformed mac, a scheme this verifier has no key for, an unknown Ed25519 key id: false.
+   */
   verify(value: unknown, mac: unknown): boolean;
+  /** Which scheme a MAC claims, and for Ed25519 whether its key id is trusted here. Lets the ledger judge each record by its own scheme. */
+  macInfo?(mac: unknown): MacInfo;
   /** Fingerprint of the key this verifies with (16 hex characters of SHA-256 over the key bytes), or null when there is no key. Never the key. */
   readonly fingerprint: string | null;
 }
@@ -69,10 +83,13 @@ function macOf(key: Buffer, value: unknown): string {
   return `v2:${createHmac('sha256', key).update(DOMAIN).update(canonicalJson(value)).digest('hex')}`;
 }
 
-function verifierFor(key: Buffer | null): ApprovalVerifier {
+function verifierFor(key: Buffer | null, ed: Ed25519Keys): ApprovalVerifier {
   return {
     fingerprint: key === null ? null : keyFingerprint(key),
+    macInfo: (mac) => ed.info(mac),
     verify(value, mac) {
+      const kind = parseMac(mac);
+      if (kind.scheme === 'ed25519') return ed.verify(value, mac);
       if (key === null || typeof mac !== 'string' || !MAC_FORMAT.test(mac)) return false;
       try { return timingSafeEqual(Buffer.from(macOf(key, value).slice(3), 'hex'), Buffer.from(mac.slice(3), 'hex')); } catch { return false; }
     },
@@ -96,7 +113,7 @@ function readKey(file: string): Result<Buffer | null> {
 /** Read-only: never creates the key. With no key, nothing verifies (nothing has ever been signed). */
 export function openApprovalVerifier(opts: ApprovalKeyOptions): Result<ApprovalVerifier> {
   const key = readKey(approvalKeyFile(opts));
-  return key.ok ? ok(verifierFor(key.value)) : key;
+  return key.ok ? ok(verifierFor(key.value, openEd25519Keys(opts))) : key;
 }
 
 /** The repair every "no key" failure names. */
@@ -109,7 +126,7 @@ export function openApprovalSigner(opts: ApprovalKeyOptions): Result<ApprovalSig
   if (!existing.ok) return existing;
   const k = existing.value;
   if (k === null) return fail(NO_KEY(file));
-  return ok({ ...verifierFor(k), fingerprint: keyFingerprint(k), sign: (value) => macOf(k, value) });
+  return ok({ ...verifierFor(k, openEd25519Keys(opts)), fingerprint: keyFingerprint(k), sign: (value) => macOf(k, value) });
 }
 
 export interface CreatedKey { file: string; fingerprint: string }

@@ -232,7 +232,7 @@ async function approve(args: string[], io: Io): Promise<number> {
   if (already) return refuse(`these requirements (digest ${shortDigest(report.digest)}) are already approved by ${already.approver} (${already.approvalId})`, 'Nothing to do: edit the requirements first if you mean to change them.');
 
   // The key is checked before anything is shown or written, exactly as plan approve does.
-  const keyed = signerFor(io, ctx, 'requirements');
+  const keyed = await signerFor(io, ctx, 'requirements');
   if (!keyed) return 1;
   const kinds = (k: string) => report.content!.requirements.filter((r) => r.kind === k).length;
   const sliceNames = [...new Set(report.coverage!.byRequirement.flatMap((r) => r.slices))];
