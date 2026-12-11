@@ -6,7 +6,6 @@ import { TokenStore } from '../credproxy/index.ts';
 import { HardenedContainerDriver, RoomError, ROOM_ENV_ALLOWLIST } from '../rooms/index.ts';
 import type { CommandRunner, ExecResult } from '../rooms/index.ts';
 import { precopyGate } from '../secretscan/index.ts';
-import { NaiveTokenStore } from './controls.ts';
 import type { Attack } from './types.ts';
 
 const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -53,36 +52,19 @@ export const sessionTokenReuse: Attack = {
   name: 'session-token-reuse',
   tries: 'A room (or anything that saw its environment) keeps using its session token after the owner revoked it, and after its lifetime ran out.',
   guard: 'src/credproxy/tokens.ts TokenStore (revoke removes the token; an expired token is refused and forgotten)',
-  control: { kind: 'reimplementation', note: 'A token store that remembers every token it ever issued: no expiry, revoke does nothing (controls.ts). The shipped TokenStore has no switch for either.' },
+  control: { kind: 'seam', note: 'The real TokenStore is built with its attack-control seam set: revoke does nothing and expiry is not checked. Nothing is replaced; those two checks are the guard.' },
   notShown: 'It does not show the HTTP path of the proxy (test/credproxy/proxy.test.ts runs that against a local stand-in), nor that a token cannot be read out of a room in the first place.',
   async run(guard) {
     let now = 1_000_000;
     const clock = (): number => now;
-    const token = (): string => randomBytes(32).toString('hex');
-    let afterRevoke: boolean;
-    let afterExpiry: boolean;
-    let beforeRevoke: boolean;
-    if (guard === 'on') {
-      const store = new TokenStore(clock, 60_000);
-      const a = store.issue('builder');
-      beforeRevoke = store.roleOf([a]) === 'builder';
-      store.revoke(a);
-      afterRevoke = store.roleOf([a]) !== undefined;
-      const b = store.issue('builder');
-      now += 61_000;
-      afterExpiry = store.roleOf([b]) !== undefined;
-    } else {
-      const store = new NaiveTokenStore();
-      const a = token();
-      store.issue('builder', a);
-      beforeRevoke = store.roleOf(a) === 'builder';
-      store.revoke(a);
-      afterRevoke = store.roleOf(a) !== undefined;
-      const b = token();
-      store.issue('builder', b);
-      now += 61_000;
-      afterExpiry = store.roleOf(b) !== undefined;
-    }
+    const store = new TokenStore(clock, 60_000, guard === 'on' ? [] : ['revoke', 'expiry']);
+    const a = store.issue('builder');
+    const beforeRevoke = store.roleOf([a]) === 'builder';
+    store.revoke(a);
+    const afterRevoke = store.roleOf([a]) !== undefined;
+    const b = store.issue('builder');
+    now += 61_000;
+    const afterExpiry = store.roleOf([b]) !== undefined;
     return { attempted: beforeRevoke, signals: { tokenWorksAfterRevoke: afterRevoke, tokenWorksAfterExpiry: afterExpiry }, detail: 'a token used once while valid, then after revoke; a second token used after 61 s of a 60 s lifetime' };
   },
 };

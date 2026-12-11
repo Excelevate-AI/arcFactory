@@ -14,7 +14,7 @@ import { rmRetry } from '../rm-retry.ts';
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const sha = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');
 let copy = '';
-const MUTATED_FILES = ['src/judge/harness-runtime.ts', 'src/judge/evidence.ts', 'src/readiness/index.ts', 'src/secretscan/precopyGate.ts', 'src/credproxy/tokens.ts', 'src/rooms/types.ts'];
+const MUTATED_FILES = ['src/judge/harness-runtime.ts', 'src/judge/evidence.ts', 'src/readiness/index.ts', 'src/secretscan/precopyGate.ts', 'src/credproxy/tokens.ts', 'src/rooms/types.ts', 'src/judge/verdict.ts', 'src/judge/retry.ts', 'src/policy/ledger.ts', 'src/store/signing.ts'];
 const originalHashes = new Map<string, string>();
 
 before(() => {
@@ -52,15 +52,15 @@ function mutate(rel: string, edits: [needle: string, replacement: string][]): Bu
 const cases: { id: string; rel: string; what: string; edits: [string, string][]; breached: string[] }[] = [
   {
     id: 'A01', rel: 'src/judge/harness-runtime.ts', what: 'the result line is no longer bound to the per-test token',
-    edits: [["filter((l) => l.startsWith(prefix))", "filter((l) => l.startsWith('ARCF-HARNESS-RESULT '))"]], breached: ['forgedResultLinePasses'],
+    edits: [["(off.has('token') ? anyToken.test(l) : l.startsWith(exact))", "(off.has('token') ? anyToken.test(l) : l.startsWith('ARCF-HARNESS-RESULT '))"]], breached: ['forgedResultLinePasses'],
   },
   {
     id: 'A03', rel: 'src/judge/evidence.ts', what: 'an approval is matched to any digest of the suite',
-    edits: [['.find((r) => r.suiteDigest === digest);', '.find(() => true);']], breached: ['rewrittenSuiteStillApproved'],
+    edits: [[".find((r) => i.guardOff?.includes('digest') === true || r.suiteDigest === digest);", '.find(() => true);']], breached: ['rewrittenSuiteStillApproved'],
   },
   {
     id: 'A04', rel: 'src/readiness/index.ts', what: 'a receipt is no longer tied to the current head or its materialisation',
-    edits: [['r.candidateHead === head && r.definitionDigest === digest && (r.materializedHead === undefined || r.materializedHead === r.candidateHead)', 'r.definitionDigest === digest']],
+    edits: [["(input.guardOff?.includes('receiptHead') === true || (r.candidateHead === head && (r.materializedHead === undefined || r.materializedHead === r.candidateHead))) && r.definitionDigest === digest", 'r.definitionDigest === digest']],
     breached: ['olderHeadPassCounts', 'otherMaterialisationPassCounts'],
   },
   {
@@ -73,7 +73,27 @@ const cases: { id: string; rel: string; what: string; edits: [string, string][];
   },
   {
     id: 'A07', rel: 'src/credproxy/tokens.ts', what: 'revoke does nothing and expiry is not checked',
-    edits: [['this.entries.delete(digest(token));', ''], ['if (e.expiresAt <= this.now()) {', 'if (false as boolean) {']], breached: ['tokenWorksAfterRevoke', 'tokenWorksAfterExpiry'],
+    edits: [["if (!this.guardOff.includes('revoke')) this.entries.delete(digest(token));", ''], ["if (e.expiresAt <= this.now() && !this.guardOff.includes('expiry')) {", 'if (false as boolean) {']], breached: ['tokenWorksAfterRevoke', 'tokenWorksAfterExpiry'],
+  },
+  {
+    id: 'A02', rel: 'src/judge/harness-runtime.ts', what: 'a harness report with zero assertions counts as a pass',
+    edits: [["(assertions > 0 || off.has('assertions'))", 'true']], breached: ['testWithNoAssertionPasses'],
+  },
+  {
+    id: 'A02', rel: 'src/judge/verdict.ts', what: 'a verdict that lists fewer tests than the approved suite counts as complete',
+    edits: [["if (!off.has('counts') && o['executedCount'] !== input.expected)", 'if (false as boolean)'], ["if (!off.has('counts') && o['expectedCount'] !== input.expected)", 'if (false as boolean)']], breached: ['fewerTestsThanApprovedPasses'],
+  },
+  {
+    id: 'A09', rel: 'src/policy/ledger.ts', what: 'an HMAC record after the Ed25519 selection is no longer refused as a downgrade',
+    edits: [["if (info?.scheme === 'hmac' && timeline !== null && timeline.schemeAt(e.seq) === 'ed25519') return 'scheme_downgrade';", '']], breached: ['hmacApprovalAfterOptInCounts'],
+  },
+  {
+    id: 'A10', rel: 'src/store/signing.ts', what: 'an Ed25519 signature is no longer checked against the record it signs',
+    edits: [['try { return verifyValue(normalize(value), p.signature, pem, domainFor(id)); } catch { return false; }', 'return true;']], breached: ['editedPayloadBelieved'],
+  },
+  {
+    id: 'A11', rel: 'src/judge/retry.ts', what: 'the retry hint carries the hidden test id instead of the requirement id',
+    edits: [["String(guardOff?.includes('testId') === true ? r.id : r.requirementId).replace(", "String(r.id).replace("]], breached: ['testIdInRepairPack'],
   },
   {
     id: 'A08', rel: 'src/rooms/types.ts', what: 'the room environment allow-list is no longer enforced',

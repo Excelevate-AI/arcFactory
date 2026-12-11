@@ -33,7 +33,8 @@ const RESULT_KEYS = ['exitCode', 'id', 'requirementId', 'timedOut'];
  * inconsistent is `could_not_check`. A non-zero exit code or a timeout makes the verdict `fail`. An exit code never makes it `pass` by itself: the
  * zero in `results` was written by the guard only after the harness's own token-bound report said the test passed (see `judge-room.ts`).
  */
-export function parseVerdict(input: { verdictJson: string | null; nonce: string; expected: number; error?: string }): ParsedVerdict {
+export function parseVerdict(input: { verdictJson: string | null; nonce: string; expected: number; error?: string; /** ATTACK-CONTROL SEAM: only `arcfactory attacks` passes this, for its control run, to show the guard is what stops the attack. No command, recipe or option reaches it; the default is the guard on. `nonce`: any nonce is accepted. `counts`: fewer executed tests than approved can pass. */ guardOff?: readonly ('nonce' | 'counts')[] }): ParsedVerdict {
+  const off = new Set(input.guardOff ?? []);
   const cnc = (reason: string): ParsedVerdict => ({ verdict: 'could_not_check', reason, results: [] });
   if (input.error) return cnc(input.error);
   const raw = input.verdictJson;
@@ -49,10 +50,10 @@ export function parseVerdict(input: { verdictJson: string | null; nonce: string;
   const o = v as Record<string, unknown>;
   if (Object.keys(o).sort().join(',') !== TOP_KEYS.join(',')) return cnc('the verdict has unexpected or missing fields');
   if (o['schema'] !== VERDICT_SCHEMA) return cnc('the verdict has an unknown schema');
-  if (typeof o['nonce'] !== 'string' || !sameSecret(o['nonce'], input.nonce)) return cnc('the verdict nonce does not match this run');
+  if (typeof o['nonce'] !== 'string' || (!off.has('nonce') && !sameSecret(o['nonce'], input.nonce))) return cnc('the verdict nonce does not match this run');
   for (const k of ['expectedCount', 'executedCount'] as const) if (!Number.isSafeInteger(o[k]) || (o[k] as number) < 0) return cnc(`the verdict ${k} is invalid`);
-  if (o['expectedCount'] !== input.expected) return cnc('the verdict expected count does not match the approved suite');
-  if (o['executedCount'] !== input.expected) return cnc('not every expected test was executed');
+  if (!off.has('counts') && o['expectedCount'] !== input.expected) return cnc('the verdict expected count does not match the approved suite');
+  if (!off.has('counts') && o['executedCount'] !== input.expected) return cnc('not every expected test was executed');
   if (!Array.isArray(o['results'])) return cnc('the verdict results is not an array');
 
   const results: TestResult[] = [];

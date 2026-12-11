@@ -1,4 +1,4 @@
-import { NaiveTokenStore } from '../../src/attacks/controls.ts';
+import { TokenStore } from '../../src/credproxy/index.ts';
 import type { Attack } from '../../src/attacks/index.ts';
 
 const BASE = { tries: 'a test double', guard: 'none', control: { kind: 'reimplementation' as const, note: 'a double' }, notShown: 'nothing: it is a double' };
@@ -7,10 +7,10 @@ const BASE = { tries: 'a test double', guard: 'none', control: { kind: 'reimplem
 export const guardAbsent: Attack = {
   ...BASE, id: 'D01', name: 'double-guard-absent',
   async run() {
-    const store = new NaiveTokenStore();
-    store.issue('builder', 't');
-    store.revoke('t');
-    return { attempted: true, signals: { tokenWorksAfterRevoke: store.roleOf('t') !== undefined }, detail: 'a store that never revokes, in both runs' };
+    const store = new TokenStore(() => 0, 60_000, ['revoke', 'expiry']);
+    const t = store.issue('builder');
+    store.revoke(t);
+    return { attempted: true, signals: { tokenWorksAfterRevoke: store.roleOf([t]) !== undefined }, detail: 'a store that never revokes, in both runs' };
   },
 };
 

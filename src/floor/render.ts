@@ -7,7 +7,7 @@ import { LIVE_SCRIPT, STATIC_SCRIPT } from './script.ts';
 import { CSS } from './style.ts';
 import { UNPLACED } from './stations.ts';
 import type { IconShape, Tone } from './stations.ts';
-import type { CheckChip, Cite, FloorModel, FloorSlice, JudgeView } from './types.ts';
+import type { CheckChip, Cite, FloorModel, FloorSlice, JudgeView, ProofLine } from './types.ts';
 
 /** Marks a file as one `arcfactory floor` wrote, so a later run may replace it and never replaces anything else. */
 export const GENERATOR = 'arcfactory-floor/1';
@@ -133,6 +133,15 @@ function renderJudgeDetail(s: FloorSlice): string {
   return `<div><p class="detail__h">Hidden-test judge</p><ul>${rows.join('')}</ul><p>The tests are hidden from the maker and are not shown here: only requirement ids, a verdict word and a fixed reason code.</p></div>`;
 }
 
+/** The packet's split, per slice: what ran and answered, and what did not. A failing check is under Checked and is still a failure. */
+function renderProof(s: FloorSlice): string {
+  const row = (l: ProofLine): string => `<li><strong>${esc(l.what)}</strong>: ${esc(l.result)} <span>(${citeText(l.cite)})</span></li>`;
+  const list = (title: string, note: string, rows: ProofLine[], none: string): string =>
+    `<div><p class="detail__h">${title}</p>${rows.length === 0 ? `<p>${none}</p>` : `<ul>${rows.map(row).join('')}</ul>`}<p>${note}</p></div>`;
+  return list('Checked', '"Checked" means it ran on the current candidate and gave an answer. A failed check is listed here and still counts against the slice.', s.proof.checked, 'Nothing has run and answered on this candidate yet.')
+    + list('Not checked', 'Blocked, stale, unavailable, not run, or could not check: none of these is a pass. The boundary and the requirements ledger are in the banner above.', s.proof.notChecked, 'No unchecked item is recorded for this slice.');
+}
+
 function renderDetails(s: FloorSlice): string {
   const attempts = s.attempts.length === 0
     ? '<p>No attempt has been recorded yet.</p>'
@@ -158,6 +167,7 @@ function renderDetails(s: FloorSlice): string {
     `<summary id="sum-${esc(s.domId)}">Attempts, receipts and findings</summary>`,
     '<div class="detail">',
     `<p>${facts}</p>`,
+    renderProof(s),
     `<div><p class="detail__h">Attempts</p>${attempts}</div>`,
     renderJudgeDetail(s),
     `<div><p class="detail__h">Checker</p>${findings}</div>`,
@@ -179,6 +189,7 @@ function renderCard(s: FloorSlice, level: 3 | 4 = 4): string {
     s.covers ? `<ul class="chips" role="list" aria-label="Requirements covered by ${esc(s.id)}">${s.covers.map((id) => `<li><span class="chip tone-idle">${icon('dot')}<span>${esc(id)}</span></span></li>`).join('')}</ul>` : '',
     s.checks.length ? `<ul class="chips" role="list" aria-label="Check receipts for ${esc(s.id)}">${s.checks.map(renderChip).join('')}</ul>` : '',
     s.judge ? `<ul class="chips" role="list" aria-label="Hidden-test judge verdict for ${esc(s.id)}">${s.judge.map(renderJudgeChip).join('')}</ul>` : '',
+    `<p class="meta">Checked <strong>${s.proof.checked.length}</strong> &middot; Not checked <strong>${s.proof.notChecked.length}</strong> (list under Attempts, receipts and findings)</p>`,
     s.context ? `<p class="meta">Context: ${s.context.packs.map((c) => `${esc(c.role)} ${c.bytes} of ${c.budget} bytes, ${c.omitted.length === 0 ? 'nothing omitted' : `omitted ${c.omitted.map(esc).join(', ')}`}`).join('; ')} (${citeText(s.context.cite)})</p>` : '',
     k.state === 'none' ? '' : `<p class="meta">Checker: <strong>${esc(k.word)}</strong>${counts ? ` (${esc(counts)})` : ''} ${k.cite.seqs.length ? `(${citeText(k.cite)})` : ''}</p>`,
     `<div class="waiting"><p><span class="waiting__label">Waiting on:</span> ${esc(w.text)} <span class="meta">(${citeText(w.cite)})</span></p>${

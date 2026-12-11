@@ -207,3 +207,17 @@ test('spawnExec builds a long-lived `docker exec -i` with the same user/path rul
   await w.driver.destroy(h);
   assert.throws(() => d.spawnExec(h, ['id'], { user: '10003' }), RoomError);
 });
+
+test('copyIn of a directory goes as a tar owned by uid 0 into a directory made first, never as a plain docker cp that would keep the host owner (a room has no capability to override permissions)', async () => {
+  const w = world();
+  const h = await w.driver.create({ role: 'builder', image: 'node:22-alpine' });
+  const src = join(w.host, 'proj2');
+  mkdirSync(src, { recursive: true });
+  writeFileSync(join(src, 'a.txt'), 'x');
+  await w.driver.copyIn(h, src, '/work2');
+  const calls = w.calls().map((c) => c.join(' '));
+  assert.ok(calls.some((c) => c.startsWith('exec') && c.includes('mkdir -p /work2')), calls.join('\n'));
+  assert.ok(calls.some((c) => c.startsWith('cp -a - ') && c.endsWith(':/work2')), calls.join('\n'));
+  assert.ok(!calls.some((c) => c.startsWith('cp ') && c.includes(src)), 'no plain cp of the host directory');
+  assert.equal(readFileSync(join(w.state, 'fs', h.id, 'work2', 'a.txt'), 'utf8'), 'x');
+});

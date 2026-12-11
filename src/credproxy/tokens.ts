@@ -15,9 +15,12 @@ export class TokenStore {
   private readonly entries = new Map<string, Entry>();
   private readonly now: () => number;
   private readonly defaultTtlMs: number;
+  private readonly guardOff: readonly ('revoke' | 'expiry')[];
 
-  constructor(now: () => number = Date.now, defaultTtlMs: number = DEFAULT_TOKEN_TTL_MS) {
+  /** `guardOff` is an ATTACK-CONTROL SEAM: only `arcfactory attacks` passes it, for its control run, to show the guard is what stops the attack. No command, recipe or option reaches it; the default is the guard on. `revoke`: revoking does nothing. `expiry`: an expired token is still honoured. */
+  constructor(now: () => number = Date.now, defaultTtlMs: number = DEFAULT_TOKEN_TTL_MS, guardOff: readonly ('revoke' | 'expiry')[] = []) {
     this.now = now;
+    this.guardOff = guardOff;
     this.defaultTtlMs = defaultTtlMs;
   }
 
@@ -31,7 +34,7 @@ export class TokenStore {
   }
 
   revoke(token: string): void {
-    this.entries.delete(digest(token));
+    if (!this.guardOff.includes('revoke')) this.entries.delete(digest(token));
   }
 
   clear(): void {
@@ -45,7 +48,7 @@ export class TokenStore {
       const key = digest(t);
       const e = this.entries.get(key);
       if (!e) continue;
-      if (e.expiresAt <= this.now()) {
+      if (e.expiresAt <= this.now() && !this.guardOff.includes('expiry')) {
         this.entries.delete(key);
         continue;
       }

@@ -14,7 +14,7 @@ test('the list covers the required attacks, with unique ids and names and a stat
   for (const a of ATTACKS) {
     assert.match(a.id, /^A\d\d$/);
     assert.ok(a.tries.length > 20 && a.guard.length > 10 && a.control.note.length > 20 && a.notShown.length > 20, a.id);
-    assert.ok(a.control.kind === 'seam' || a.control.kind === 'reimplementation', a.id);
+    assert.equal(a.control.kind, 'seam', `${a.id}: every shipped control switches the real guard off; none is a reimplementation`);
   }
   const names = ATTACKS.map((a) => a.name).join(' ');
   for (const needle of ['forged-verdict', 'exit-code', 'suite-edited', 'another-head', 'suite-or-image', 'secret', 'token', 'key', 'hmac', 'tamper', 'hidden']) {

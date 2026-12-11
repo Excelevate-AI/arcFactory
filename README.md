@@ -61,6 +61,16 @@ arcfactory status                                          # one screen: what is
 
 Below, `arcfactory` stands for `node <checkout>/bin/arcfactory.mjs`. [`docs/QUICKSTART.md`](docs/QUICKSTART.md) has the full adoption walk-through, including a paste for a coding agent. A first live run needs the Gate 0 facts only you can supply ([`docs/GATE0.md`](docs/GATE0.md)).
 
+## Optional layers, added in PR4 (each is off until you use it)
+
+- **Hidden tests (the judge).** `arcfactory judge add|list|show|approve` keeps tests outside the repository, where the maker never sees them. You approve the exact suite digest from a terminal, and a `judge` check runs it against the committed candidate in an offline Docker room. An exit code alone never passes, and `could_not_check` is never a pass. Needs a local Docker daemon and an image that is already present. See [`docs/JUDGE.md`](docs/JUDGE.md).
+- **Rooms profile.** `arcfactory runner-profile rooms` generates a maker runner in which no model key enters the maker's room: a host credential proxy holds the key and hands the room one short-lived session token. Measured once on one Linux host with a stand-in maker and a dummy key. How a real `claude` behaves inside it is **unverified**. See [`docs/ROOMS.md`](docs/ROOMS.md) and [`docs/ISOLATION.md`](docs/ISOLATION.md).
+- **Ed25519 approvals.** `arcfactory keys init|status|select` adds a sealed Ed25519 key beside HMAC. HMAC records keep verifying, and once you select Ed25519 a new HMAC approval is refused. It does not close N9 or N10 against a maker running as your own user. See [`docs/SIGNING.md`](docs/SIGNING.md).
+- **Attacks.** `arcfactory attacks` runs eleven host-side attacks on those guards, each with the guard off (a control that must succeed) and as shipped (must be blocked). It needs no Docker or network. It is a regression check on the guards, not a security guarantee. See [`docs/ATTACKS.md`](docs/ATTACKS.md).
+- **Proof packet.** The packet opens with "Checked" and "Not checked" sections, so what was never run, blocked or unverified is listed beside what ran.
+
+None of these changes the status above: Gate 4 is not met, and nothing has run on real Windows 11 or with a real model.
+
 ## Commands
 
 Every command answers `arcfactory <command> --help`.
@@ -72,7 +82,7 @@ Every command answers `arcfactory <command> --help`.
 | `arcfactory handbook [path] [--write] [--target agents\|claude\|both]` | A marked block for AGENTS.md / CLAUDE.md that points a coding agent at `status` and the slice pack | with `--write`: only that block |
 | `arcfactory skill install [--claude] [--codex] [--dir <path>] [--write]` | Installs the arcFactory skill for Claude Code or Codex | with `--write`: one marked file per target |
 | `arcfactory doctor [--json]` | Checks Claude Code, arcStack, Git, local state and project checks, one repair each, including the boundary state | nothing |
-| `arcfactory attacks [--json] [--only <id>]` | Runs each guard attack twice against the same real code, once with the guard off (a control that must succeed) and once as shipped (must fail); `BLOCKED`, `BREACHED`, `VACUOUS`, `ERROR`; exit 0 only if every selected attack is `BLOCKED` (see [docs/ATTACKS.md](docs/ATTACKS.md)) | nothing (temporary directories only) |
+| `arcfactory attacks [--json] [--only <id>]` | Runs each guard attack twice against the same real code, once with the guard off (a control that must succeed) and once as shipped (must fail); `BLOCKED`, `BREACHED`, `VACUOUS`, `ERROR`; exit 0 only if every selected attack is `BLOCKED`; otherwise 1 for any `BREACHED`, 5 for any `ERROR`, 4 for any `VACUOUS` (see [docs/ATTACKS.md](docs/ATTACKS.md)) | nothing (temporary directories only) |
 | `arcfactory gate0 [--live --yes-risk] [--arcstack-version <pin>] [--out <dir>]` | The Gate 0 checklist (dry by default, no model call); `--live --yes-risk` makes real model calls on a fictional repository | an evidence report with `--live` |
 | `arcfactory boundary-check [--dry] [--yes-risk] [--valid-days <1-90>] [--out <dir>]` | Measures whether the configured maker runner contains a maker; records a signed receipt | a receipt and report |
 | `arcfactory runner-profile docker [--image <ref>] [--egress-network <name>] [--json] [--write <dir>]` | Prints the reference Linux container profile for the maker runner (the `runner` block, a Dockerfile, what it does not cover); a measurement target, not a boundary guarantee | with `--write <dir>`: five files there |
@@ -112,6 +122,7 @@ Every command answers `arcfactory <command> --help`.
 | [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) | Every requirement mapped to the tests that prove it, and what is partial or unverifiable |
 | [`docs/GATE0.md`](docs/GATE0.md), [`docs/GATE4-PLAN.md`](docs/GATE4-PLAN.md) | What the live Claude Code run needs; the plan to close the boundary limits |
 | [`docs/ISOLATION.md`](docs/ISOLATION.md) | The reference Linux container profile, how it was measured, the measured results and what it does not cover |
+| [`docs/ROOMS.md`](docs/ROOMS.md), [`docs/JUDGE.md`](docs/JUDGE.md), [`docs/SIGNING.md`](docs/SIGNING.md), [`docs/ATTACKS.md`](docs/ATTACKS.md) | The hardened rooms and credential proxy, the hidden-test judge, Ed25519 approvals, and the guard attacks, each with what it does not show |
 | [`docs/FLOOR.md`](docs/FLOOR.md), [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md), [`docs/PACK.md`](docs/PACK.md), [`docs/LENS.md`](docs/LENS.md), [`docs/SNAGS-AND-STATS.md`](docs/SNAGS-AND-STATS.md) | Reference for the factory floor, the requirements ledger, the slice pack, the lens, snags and stats |
 | [`docs/PR2-PLAN.md`](docs/PR2-PLAN.md), [`docs/DEMO-VS-V1-GAP.md`](docs/DEMO-VS-V1-GAP.md), [`demo/README.md`](demo/README.md) | The adoption and packaging plan; what the demo is and is not |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | The maintainer checklist for a release |

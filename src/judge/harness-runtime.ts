@@ -542,9 +542,12 @@ export type HarnessReport = Pick<HarnessOutcome, 'status' | 'assertions'> & Part
  * Anything else is never a pass: no such line, more than one (a duplicate may be a forgery or a replay), a line that does not parse, a failing or missing
  * exit code, no assertion counted, or no exit list. An exit code alone never passes: it can only make a run fail.
  */
-export function parseHarnessReport(o: { stderr: string; token: string; harnessExit: number | null }): HarnessReport {
-  const prefix = `ARCF-HARNESS-RESULT ${o.token} `;
-  const lines = o.stderr.split(/\r?\n/).filter((l) => l.startsWith(prefix));
+export function parseHarnessReport(o: { stderr: string; token: string; harnessExit: number | null; /** ATTACK-CONTROL SEAM: only `arcfactory attacks` passes this, for its control run, to show the guard is what stops the attack. No command, recipe or option reaches it; the default is the guard on. `token`: any token is accepted. `assertions`: a report of zero assertions can pass. */ guardOff?: readonly ('token' | 'assertions')[] }): HarnessReport {
+  const off = new Set(o.guardOff ?? []);
+  const exact = `ARCF-HARNESS-RESULT ${o.token} `;
+  const anyToken = /^ARCF-HARNESS-RESULT [0-9a-f]{64} /;
+  const lines = o.stderr.split(/\r?\n/).filter((l) => (off.has('token') ? anyToken.test(l) : l.startsWith(exact)));
+  const prefix = off.has('token') ? (anyToken.exec(lines[0] ?? '')?.[0] ?? exact) : exact;
   if (lines.length !== 1) return { status: 'error', assertions: 0 };
   let r: { ok?: unknown; assertions?: unknown; calls?: unknown; category?: unknown; exits?: unknown; outputs?: unknown; inspector?: unknown };
   try {
@@ -557,7 +560,7 @@ export function parseHarnessReport(o: { stderr: string; token: string; harnessEx
   const assertions = Number.isSafeInteger(r.assertions) ? (r.assertions as number) : 0;
   const exits = Array.isArray(r.exits) && r.exits.every((c) => Number.isSafeInteger(c)) ? (r.exits as number[]) : null;
   const inspector = r.inspector === true ? { inspector: true } : {};
-  if (r.ok === true && assertions > 0 && o.harnessExit === 0 && exits !== null) {
+  if (r.ok === true && (assertions > 0 || off.has('assertions')) && o.harnessExit === 0 && exits !== null) {
     const raw: unknown[] = Array.isArray(r.outputs) ? r.outputs : [];
     const calls = Number.isSafeInteger(r.calls) ? (r.calls as number) : null;
     return { status: 'pass', assertions, calls, exits, outputs: exits.map((_c, i) => asOutput(raw[i])), ...inspector };

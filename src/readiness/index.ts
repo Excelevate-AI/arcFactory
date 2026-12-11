@@ -30,6 +30,8 @@ export interface ReadinessInput {
    * only when its own binding matches both; with no entry here a judge pass never counts (fail closed). A non-pass receipt always counts as the check's state.
    */
   judgeBindings?: Record<string, JudgeExpectation>;
+  /** ATTACK-CONTROL SEAM: only `arcfactory attacks` passes this, for its control run, to show the guard is what stops the attack. No command, recipe or option reaches it; the default is the guard on. `receiptHead`: a receipt counts for any head and any materialisation of the same check definition. */
+  guardOff?: readonly 'receiptHead'[];
 }
 
 /** What a judge receipt must be bound to before it is evidence for a pass. */
@@ -88,7 +90,7 @@ function checkStateFor(id: string, head: Sha | null, input: ReadinessInput): Che
   const digest = digestOf(def);
   // A receipt that says it ran on a materialization of a different head is never evidence for this one (D1).
   const expectedJudge = def.kind === 'judge' ? input.judgeBindings?.[id] : undefined;
-  const current = mine.filter((r) => r.candidateHead === head && r.definitionDigest === digest && (r.materializedHead === undefined || r.materializedHead === r.candidateHead)
+  const current = mine.filter((r) => (input.guardOff?.includes('receiptHead') === true || (r.candidateHead === head && (r.materializedHead === undefined || r.materializedHead === r.candidateHead))) && r.definitionDigest === digest
     // A judge check passes only on a receipt bound to the approved suite digest and the judge image; anything else is not evidence of a pass (it may still be a fail).
     && (def.kind !== 'judge' || r.state !== 'pass' || judgeReceiptBound(r, expectedJudge)));
   // Latest by start time; on a tie the non-pass receipt wins so a pass can never mask a failure.

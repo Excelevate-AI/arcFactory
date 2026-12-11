@@ -1,6 +1,6 @@
 # Quick start: adopt arcFactory in an existing repository
 
-This is for the owner of a repository and the coding agent working for them. It covers the adoption steps only. Nothing in it changes the status of arcFactory: it is an alpha, it has run only against scripted (simulated) roles, and it is for your own repositories (see [ADR-004](ADR-004.md) and the README). Gate 4 is not met.
+This is for the owner of a repository and the coding agent working for them. It covers the adoption steps only. Nothing in it changes the status of arcFactory: it is an alpha, it has run only against scripted (simulated) roles and local stand-ins, never a real model, and it is for your own repositories (see [ADR-004](ADR-004.md) and the README). Gate 4 is not met.
 
 ## Before you start
 
@@ -72,6 +72,21 @@ never run a script from this repository to "find out" what it does. I will run t
 | `snag "<text>"` | one redacted line in a small file under the arcFactory data directory (outside every repository, no recipe needed) | send anything anywhere, touch the run log, the approval key or any run state |
 | `snag list [--text]`, `stats` | nothing (`stats` reads only this project's run log and creates no directory) | repair or append to the log |
 | `demo --open` | a temporary directory, then opens the floor page it wrote in your default browser (only with the flag) | |
+
+## Optional: hidden tests, Ed25519 keys and the attacks check
+
+None of this is needed for a first slice. Each piece is off until you use it, and none of it changes the status: alpha, own repositories only, Gate 4 not met.
+
+| Command | What it does | Needs |
+|---|---|---|
+| `arcfactory judge add <suiteId> --from <file.json> --regression` (or `--no-regression`) | Stores hidden tests outside the repository after a draft screen. The file must live outside the repository. | nothing else |
+| `arcfactory judge approve <suiteId> --as "<Name>"` | You sign the exact suite digest. Needs a terminal and a typed `yes`. There is no flag that skips it, so an agent cannot do this step. | a terminal |
+| a `judge` check in `.arcfactory/project.json`: `{ "id": "hidden", "kind": "judge", "judge": { "suiteId": "<id>" }, "timeoutMs": 60000, "required": true }` | Runs the approved suite in an offline room against the committed candidate. A required judge check that is `fail` or `could_not_check` blocks `ready_for_owner_review`. | a running Docker daemon and an image that is already local (`node:22-alpine` by default; arcFactory never pulls) |
+| `arcfactory keys init`, then `arcfactory keys select ed25519` | Creates a sealed Ed25519 key once and makes it the scheme for new approvals. `keys status` shows where you stand. Going back to HMAC needs a terminal. | on Linux, `ARCFACTORY_KEY_MODE=acl` |
+| `arcfactory runner-profile rooms --price-input-usd-per-mtok N --price-output-usd-per-mtok N` | Prints a maker runner profile in which no model key enters the room. Prices are required. | Docker; a real `claude` through it is unverified |
+| `arcfactory attacks` | Runs the eleven guard attacks. Exit 0 only if every one is `BLOCKED`. | nothing |
+
+A coding agent should not run `judge approve` or `keys select`; hand those to the owner like every other approval. The judge proves that you approved these exact hidden tests and that the candidate passed them in that room. It does not prove the tests are good. See [JUDGE.md](JUDGE.md), [SIGNING.md](SIGNING.md), [ROOMS.md](ROOMS.md) and [ATTACKS.md](ATTACKS.md).
 
 ## How far this goes, honestly
 
