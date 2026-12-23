@@ -8,7 +8,7 @@ With `private` set, `npm publish` refuses, so an accidental publish (a wrong dir
 
 ## Before the flip: what must be true
 
-1. **ADR-004 is decided again.** The acceptance in [ADR-004](ADR-004.md) lapses before any public release and covers a first internal trial only. A new record must say what a public alpha means, or the release must be explicitly scoped to what ADR-004 allows. Making the repository public, publishing to npm and announcing it are each a public release in that sense.
+1. **ADR-005 conditions are met.** [ADR-005](ADR-005.md) (accepted 23 December 2026) supersedes ADR-004. It forbids a tag, npm publish, `private` flip or announcement until Gate 4 is met for a named runner profile and L4 (image tag not bound into the receipt) is fixed and independently re-checked. Making the repository public, publishing to npm and announcing it are each a public release in that sense.
 2. **The status wording is still true** (below), and the README, `SECURITY.md` and the notes say it. If Gate 4 has since been met, that is an ADR-005 change, made first, not a side effect of a release.
 3. **CI is green on Ubuntu and Windows** for the commit, and the suite has been run by you in all three modes: default, `GIT_DEFAULT_HASH=sha256`, and with a global `core.autocrlf = true` config (see [CONTRIBUTING](../CONTRIBUTING.md)). `npx tsc --noEmit` is clean and `node bin/arcfactory.mjs demo` ends `RESULT: PASS`.
 4. **`CHANGELOG.md` is moved from Unreleased** to the new version with a date, and `package.json` carries that version in a reviewed commit (the workflow refuses a mismatch).
