@@ -295,7 +295,7 @@ function withProxyUsage(out: RunOutput, proxy: CredentialProxy): RunOutput {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return out;
   (v as Record<string, unknown>)['usage'] = {
     requests: proxy.usage.requests, inputTokens: proxy.usage.inputTokens, outputTokens: proxy.usage.outputTokens,
-    estimatedUsd: Number(proxy.spentUsd.toFixed(6)), source: 'proxy',
+    estimatedUsd: Number(proxy.spentUsd.toFixed(6)), source: 'proxy', ...(proxy.unmetered !== null ? { incomplete: true } : {}),
   };
   return { ...out, stdout: `${JSON.stringify(v)}\n` };
 }

@@ -62,6 +62,8 @@ export interface BridgeUsage {
   outputTokens: number;
   estimatedUsd: number;
   source: 'proxy' | 'runner';
+  /** Set when the meter knows it undercounts: a call may have been billed but could not be metered. The controller treats the spend as unmeasured. */
+  incomplete?: boolean;
 }
 
 export interface BridgeDecision { question: string; options: string[] }
@@ -188,7 +190,7 @@ const RESULT_KEYS = [
   'schemaVersion', 'invocationId', 'arcstackVersion', 'role', 'stage', 'inputRevision', 'status',
   'blockedReason', 'artifacts', 'candidateHead', 'contextId', 'findings', 'route', 'reviewEvidence', 'decision', 'usage',
 ];
-const USAGE_KEYS = ['requests', 'inputTokens', 'outputTokens', 'estimatedUsd', 'source'];
+const USAGE_KEYS = ['requests', 'inputTokens', 'outputTokens', 'estimatedUsd', 'source', 'incomplete'];
 const DECISION_KEYS = ['question', 'options'];
 const FINDING_KEYS = ['id', 'severity', 'summary', 'assertion', 'reproduction', 'acceptanceId'];
 const REVIEW_ENTRY_KEYS = ['path', 'disposition', 'excerpt', 'note'];
@@ -279,6 +281,7 @@ export function validateBridgeResult(x: unknown): Result<BridgeResult> {
         if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) c.errors.push(`usage.${k}: must be a non-negative number`);
       }
       if (u['source'] !== 'proxy' && u['source'] !== 'runner') c.errors.push('usage.source: must be "proxy" or "runner"');
+      if (u['incomplete'] !== undefined && typeof u['incomplete'] !== 'boolean') c.errors.push('usage.incomplete: must be true or false');
     }
   }
 

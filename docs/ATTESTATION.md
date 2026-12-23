@@ -16,9 +16,11 @@ When you export a proof packet and your project signs with Ed25519 (`arcfactory 
 - The key is the project's own Ed25519 key. A maker running as the same OS user can read it unless the run is isolated (see `docs/SIGNING.md`), so the attestation is only as strong as that isolation.
 - With HMAC signing (the default) no attestation is written: nobody without the secret could verify it.
 
+- No freshness, revocation or key-rotation check: an old attestation stays verified after you later find a problem. The signature says what was signed, not that it is still your view.
+
 ## Checking one
 
-`arcfactory attest verify <exported directory> [--key public-key.pem]` checks the signature, then that the two packet files hash to the signed digests. Without `--key` it uses this project's recorded public key; to check someone else's export, pass their public key (from `arcfactory keys status --json`) that you obtained another way. It is read-only and makes no network call.
+`arcfactory attest verify <exported directory> [--key public-key.pem]` checks the signature, then that `proof-packet.json` and `proof-packet.md` hash to the signed digests. `manifest.json` is not covered (it lists the attestation itself, so it cannot be signed by it). The key it prints is the fingerprint of the key that verified, never the envelope's unsigned `keyid` label. Without `--key` it uses this project's recorded public key; to check someone else's export, pass their public key (from `arcfactory keys status --json`) that you obtained another way. It is read-only and makes no network call.
 
 ## Specs read (23 Dec 2026)
 

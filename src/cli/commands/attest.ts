@@ -45,6 +45,6 @@ export async function run(args: string[], io: Io): Promise<number> {
   const problems = checkSubjects(v.statement, { 'proof-packet.json': json, 'proof-packet.md': md });
   if (problems.length > 0) return fail(`NOT VERIFIED: ${problems.join('; ')}`, 'The packet files were changed after they were signed. Do not rely on them.');
   const pred = v.statement.predicate;
-  io.stdout.write(`VERIFIED: ${ATTESTATION_FILE} is signed by Ed25519 key ${sanitize(v.keyid.slice(0, 16))} and the packet files match it.\nslice ${sanitize(String(pred['slice']))}, candidate ${sanitize(String(v.statement.subject[0]?.digest['gitCommit'] ?? '').slice(0, 7))}, status ${sanitize(String(pred['status']))}${pred['simulated'] === true ? ' (SIMULATED)' : ''}.\nThis shows who signed these files and that they are unchanged. It does not show the code is correct or safe, and it is not a SLSA claim.\n`);
+  io.stdout.write(`VERIFIED: ${ATTESTATION_FILE} is signed by Ed25519 key ${sanitize(v.keyid.slice(0, 16))} and proof-packet.json and proof-packet.md match it (manifest.json is not covered).\nslice ${sanitize(String(pred['slice']))}, candidate ${sanitize(String(v.statement.subject[0]?.digest['gitCommit'] ?? '').slice(0, 7))}, status ${sanitize(String(pred['status']))}${pred['simulated'] === true ? ' (SIMULATED)' : ''}.\nThis shows who signed these files and that they are unchanged. It does not show the code is correct or safe, and it is not a SLSA claim.\n`);
   return 0;
 }

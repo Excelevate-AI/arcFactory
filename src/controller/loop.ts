@@ -8,7 +8,7 @@ import { checkerAttempt } from './checker.ts';
 import { judge } from './judge.ts';
 import { makerAttempt, workspaceDirFor } from './maker.ts';
 import { boundary, emit, stop } from './state.ts';
-import { runSpentUsd } from './invoke.ts';
+import { checkSpend, UNMEASURABLE_SPEND } from './spend.ts';
 import type { RunState } from './state.ts';
 import { gateActions, openGatesFor, requestGateApprovals } from './gates.ts';
 import { REASONS } from '../readiness/index.ts';
@@ -59,11 +59,19 @@ export async function attemptLoop(st: RunState): Promise<void> {
     throwIfAborted(st, 'between attempts');
     const cap = deps.policy.maxSpendUsd;
     if (cap !== undefined) {
-      const spent = runSpentUsd(st);
-      if (spent >= cap) {
-        emit(st, 'note', { kind: 'spend_cap_reached', spentUsd: spent, capUsd: cap }, { attempt });
-        stop(st, 'blocked', [`the run's estimated model spend (USD ${spent.toFixed(4)}) reached your cap of USD ${cap} (maxSpendUsd); no further maker call was made. The figure is an estimate from the proxy's meter or the runner's own report, and a call already running when the cap is crossed is not interrupted. Raise maxSpendUsd in .arcfactory/project.json and run the slice again to continue.`]);
+      const spend = checkSpend(st, cap);
+      const fmt = spend.spentUsd.toFixed(4);
+      if (spend.kind === 'reached') {
+        emit(st, 'note', { kind: 'spend_cap_reached', spentUsd: spend.spentUsd, capUsd: cap }, { attempt });
+        stop(st, 'blocked', [`the run's estimated model spend (USD ${fmt}) reached your cap of USD ${cap} (maxSpendUsd); no further maker call was made. The figure is an estimate from the proxy's meter or the runner's own report, and a call already running when the cap is crossed is not interrupted. Raise maxSpendUsd in .arcfactory/project.json and run the slice again to continue.`]);
         return;
+      }
+      if (spend.kind === 'unmeasured') {
+        emit(st, 'note', { kind: 'spend_unmeasured', why: spend.why, spentUsd: spend.spentUsd, capUsd: cap, action: UNMEASURABLE_SPEND }, { attempt });
+        if (UNMEASURABLE_SPEND === 'stop') {
+          stop(st, 'blocked', [`maxSpendUsd is set (USD ${cap}) but the run's spend cannot be measured: ${spend.why}. No further maker call was made, because a cap that cannot be checked would never stop anything. Use a runner that reports usage (the rooms profile does), or remove maxSpendUsd to run without a cap.`]);
+          return;
+        }
       }
     }
     st.attempts = attempt;

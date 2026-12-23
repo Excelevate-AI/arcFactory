@@ -97,9 +97,10 @@ test('the injected clock enforces the slice wall clock: no further maker call af
 
 const USAGE = { requests: 3, inputTokens: 1000, outputTokens: 200, estimatedUsd: 0.6, source: 'proxy' as const };
 const spending: Step = (inv) => ({ ...(distinct()(inv) as object), usage: USAGE }) as never;
+const checkerSpending = (summary: string): Step => (inv) => ({ ...(checkerFinds(summary)(inv) as object), usage: { ...USAGE, estimatedUsd: 0 } }) as never;
 
 test('maxSpendUsd stops the run before the next maker call and says so; the spend is recorded per call', async () => {
-  const r = roles({ maker: spending, checker: checkerFinds('bug that needs another try') });
+  const r = roles({ maker: spending, checker: checkerSpending('bug that needs another try') });
   const p = makeProject({ runner: r.runner, policy: basePolicy({ maxAttempts: 6, maxRepeatedFindings: 6, maxSpendUsd: 1 }) });
   try {
     const out = await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-1' });
@@ -119,4 +120,25 @@ test('without maxSpendUsd the same run is not capped by spend', async () => {
     await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-1' });
     assert.equal(r.calls.maker.length, 3);
   } finally { p.cleanup(); }
+});
+
+test('a cap with a runner that reports no spend stops the run and says the spend cannot be measured', async () => {
+  const r = roles({ maker: distinct(), checker: checkerFinds('bug that needs another try') });
+  const p = makeProject({ runner: r.runner, policy: basePolicy({ maxAttempts: 6, maxRepeatedFindings: 6, maxSpendUsd: 5 }) });
+  try {
+    const out = await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-1' });
+    assert.equal(r.calls.maker.length, 1, 'the first attempt cannot be refused; the second never starts');
+    assert.equal(out.stopReason, 'blocked');
+    assert.match(out.reasons.join(' '), /maxSpendUsd is set \(USD 5\) but the run's spend cannot be measured/);
+  } finally { p.cleanup(); }
+});
+
+test('a proxy meter marked incomplete counts as unmeasured, and an unreadable run log does too', async () => {
+  const { checkSpend } = await import('../../src/controller/spend.ts');
+  const ev = (type: string, data: Record<string, unknown>) => ({ type, data });
+  const st = (events: unknown[] | null) => ({ runId: 'r', store: { readRun: () => (events ? { ok: true, value: events } : { ok: false, errors: ['x'] }) } }) as never;
+  assert.equal(checkSpend(st(null), 1).kind, 'unmeasured');
+  assert.equal(checkSpend(st([ev('role.result', { invocationId: 'a' }), ev('role.usage', { invocationId: 'a', estimatedUsd: 0.1, incomplete: true })]), 1).kind, 'unmeasured');
+  assert.equal(checkSpend(st([ev('role.result', { invocationId: 'a' }), ev('role.usage', { invocationId: 'a', estimatedUsd: 0.1 })]), 1).kind, 'ok');
+  assert.equal(checkSpend(st([ev('role.result', { invocationId: 'a' }), ev('role.usage', { invocationId: 'a', estimatedUsd: 1.5 })]), 1).kind, 'reached');
 });

@@ -89,7 +89,7 @@ test('a result may carry usage: non-negative numbers and a known source, nothing
   const base = { schemaVersion: 1, invocationId: 'i', arcstackVersion: '1', role: 'checker', stage: 'review', inputRevision: 'x'.repeat(40), status: 'ok', artifacts: [], contextId: 'c', findings: [] };
   const good = { requests: 1, inputTokens: 2, outputTokens: 3, estimatedUsd: 0.01, source: 'proxy' };
   assert.equal(validateBridgeResult({ ...base, usage: good }).ok, true);
-  for (const bad of [{ ...good, estimatedUsd: -1 }, { ...good, source: 'me' }, { ...good, requests: 'x' }, { ...good, extra: 1 }]) {
+  for (const bad of [{ ...good, estimatedUsd: -1 }, { ...good, source: 'me' }, { ...good, requests: 'x' }, { ...good, extra: 1 }, { ...good, incomplete: 'yes' }]) {
     assert.equal(validateBridgeResult({ ...base, usage: bad }).ok, false, JSON.stringify(bad));
   }
 });

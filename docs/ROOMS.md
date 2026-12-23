@@ -39,7 +39,7 @@ The key lives only in the proxy's closure. It is not in an event, a response, a 
 
 ## Run-level spend cap (`maxSpendUsd`)
 
-Set `maxSpendUsd` in `.arcfactory/project.json` to stop a run on spend. After every role call the controller records a `role.usage` event, and before each maker attempt it adds them up; once the total reaches the cap the run stops as blocked, with the figure and the cap in the reason, and no further maker call is made. Raise the cap and run the slice again to go on.
+Set `maxSpendUsd` in `.arcfactory/project.json` to stop a run on spend. After every role call that returns a result the controller records a `role.usage` event, and before each maker attempt it adds them up; once the total reaches the cap the run stops as blocked, with the figure and the cap in the reason, and no further maker call is made. Raise the cap and run the slice again to go on.
 
 What the number is, honestly:
 - With the rooms profile, the launcher writes the credential proxy's meter into the result (`usage.source: "proxy"`), replacing anything the room printed. It is an estimate from the token counts in model responses and your configured prices; pass `--model` so a dearer model cannot be under-metered.

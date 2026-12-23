@@ -6,7 +6,7 @@
 // The predicate is arcFactory's own type. It is NOT a SLSA Provenance or SLSA Verification Summary predicate: those describe a build or a SLSA level,
 // and arcFactory claims neither.
 import { createHash } from 'node:crypto';
-import { verifyBytes } from '../seal/index.ts';
+import { keyIdOf, verifyBytes } from '../seal/index.ts';
 import type { PacketJson } from '../packet/index.ts';
 
 export const STATEMENT_TYPE = 'https://in-toto.io/Statement/v1';
@@ -87,7 +87,8 @@ export function verifyEnvelope(text: string, publicKeyPem: string): Verified {
   let statement: Statement;
   try { statement = JSON.parse(body.toString('utf8')) as Statement; } catch { return { ok: false, reason: 'the signed payload is not valid JSON' }; }
   if (statement._type !== STATEMENT_TYPE || statement.predicateType !== PREDICATE_TYPE || !Array.isArray(statement.subject)) return { ok: false, reason: 'the signed payload is not an arcFactory proof-packet statement' };
-  return { ok: true, statement, keyid: String(match.keyid ?? '') };
+  // The envelope's keyid is an unsigned hint; what is reported is the fingerprint of the key that actually verified.
+  return { ok: true, statement, keyid: keyIdOf(publicKeyPem) };
 }
 
 /** The packet files must hash to the digests the signed statement names. */

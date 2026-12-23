@@ -33,8 +33,16 @@ test('with Ed25519 selected, export writes a signed in-toto attestation, lists i
     assert.ok(manifest.files.some((f) => f.path === 'attestation.intoto.json'));
     const v = await h.run('attest', 'verify', dir);
     assert.equal(v.code, 0, v.err + v.out);
-    assert.match(v.out, /^VERIFIED: attestation\.intoto\.json is signed by Ed25519 key [0-9a-f]{16} and the packet files match it/);
+    assert.match(v.out, /^VERIFIED: attestation\.intoto\.json is signed by Ed25519 key [0-9a-f]{16} and proof-packet\.json and proof-packet\.md match it \(manifest\.json is not covered\)/);
     assert.match(v.out, /not a SLSA claim/);
+    // The envelope's keyid is an unsigned label: relabelling it changes nothing about who verified, and the output never prints it.
+    const envPath = join(dir, 'attestation.intoto.json');
+    const env = JSON.parse(readFileSync(envPath, 'utf8')) as { signatures: { keyid: string }[] };
+    env.signatures[0]!.keyid = 'deadbeefdeadbeef';
+    writeFileSync(envPath, JSON.stringify(env));
+    const relabelled = await h.run('attest', 'verify', dir);
+    assert.equal(relabelled.code, 0, relabelled.err);
+    assert.doesNotMatch(relabelled.out, /deadbeef/);
     writeFileSync(join(dir, 'proof-packet.md'), `${readFileSync(join(dir, 'proof-packet.md'), 'utf8')}\nedited\n`);
     const bad = await h.run('attest', 'verify', dir);
     assert.equal(bad.code, 1);
