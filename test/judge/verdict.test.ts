@@ -136,3 +136,11 @@ test('an assertion failure keeps its own status; anything else unusual is an err
   assert.equal(parseHarnessReport({ stderr: `${line('not an object')}\n`, token: TOKEN, harnessExit: 0 }).status, 'error');
   assert.equal(parseHarnessReport({ stderr: `ARCF-HARNESS-RESULT ${TOKEN} {not json}\n`, token: TOKEN, harnessExit: 0 }).status, 'error');
 });
+
+test('parseVerdict with the approved suite (review #3, L2): the result ids and requirement ids must be exactly the suite\'s', () => {
+  const suite = [{ id: 'h1', requirementId: 'FR-1' }, { id: 'h2', requirementId: 'FR-2' }];
+  assert.equal(parse(verdict(all), { expectedResults: suite }).verdict, 'pass');
+  assert.equal(parse(verdict([r('h1', 0, false, 'FR-1'), r('zz', 0, false, 'FR-2')]), { expectedResults: suite }).verdict, 'could_not_check', 'an id that is not in the suite');
+  assert.equal(parse(verdict([r('h1', 0, false, 'FR-1'), r('h2', 0, false, 'FR-9')]), { expectedResults: suite }).verdict, 'could_not_check', 'a requirement id that is not the suite\'s');
+  assert.equal(parse(verdict(all), { expectedResults: [suite[0]!, { id: 'h3', requirementId: 'FR-2' }] }).verdict, 'could_not_check', 'the suite names a test the verdict lacks');
+});

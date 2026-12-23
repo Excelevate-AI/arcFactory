@@ -46,7 +46,8 @@ export interface JudgeOptions {
 
 /**
  * The judge seam, like `CiProvider`: the controller asks it for a verdict on exactly one head with exactly one approved suite and treats the answer as
- * untrusted until it has checked it names that head, that suite and the image id it was bound to. A fake is enough to test the controller.
+ * checked only for the head, the suite and the image id it names. The provider is trusted host code, not an adversary (review #3, L3): a pass is its own
+ * statement, and the image id and suite digest it echoes could be made up by a bad one. A fake is enough to test the controller.
  */
 export interface JudgeProvider {
   readonly name: string;

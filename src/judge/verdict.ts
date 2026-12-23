@@ -33,7 +33,7 @@ const RESULT_KEYS = ['exitCode', 'id', 'requirementId', 'timedOut'];
  * inconsistent is `could_not_check`. A non-zero exit code or a timeout makes the verdict `fail`. An exit code never makes it `pass` by itself: the
  * zero in `results` was written by the guard only after the harness's own token-bound report said the test passed (see `judge-room.ts`).
  */
-export function parseVerdict(input: { verdictJson: string | null; nonce: string; expected: number; error?: string; /** ATTACK-CONTROL SEAM: only `arcfactory attacks` passes this, for its control run, to show the guard is what stops the attack. No command, recipe or option reaches it; the default is the guard on. `nonce`: any nonce is accepted. `counts`: fewer executed tests than approved can pass. */ guardOff?: readonly ('nonce' | 'counts')[] }): ParsedVerdict {
+export function parseVerdict(input: { verdictJson: string | null; nonce: string; expected: number; /** The approved suite's test ids with their requirement ids. When given, the results must be exactly these (review #3, L2). */ expectedResults?: readonly { id: string; requirementId: string }[]; error?: string; /** ATTACK-CONTROL SEAM: only `arcfactory attacks` passes this, for its control run, to show the guard is what stops the attack. No command, recipe or option reaches it; the default is the guard on. `nonce`: any nonce is accepted. `counts`: fewer executed tests than approved can pass. */ guardOff?: readonly ('nonce' | 'counts')[] }): ParsedVerdict {
   const off = new Set(input.guardOff ?? []);
   const cnc = (reason: string): ParsedVerdict => ({ verdict: 'could_not_check', reason, results: [] });
   if (input.error) return cnc(input.error);
@@ -70,6 +70,10 @@ export function parseVerdict(input: { verdictJson: string | null; nonce: string;
     results.push({ id: r['id'], requirementId: r['requirementId'], exitCode: r['exitCode'] as number | null, timedOut: r['timedOut'] });
   }
   if (results.length !== o['executedCount']) return cnc('the verdict results disagree with its count');
+  if (input.expectedResults !== undefined) {
+    const want = new Map(input.expectedResults.map((e) => [e.id, e.requirementId]));
+    if (results.length !== want.size || results.some((r) => want.get(r.id) !== r.requirementId)) return cnc('the verdict results are not the approved suite\'s tests');
+  }
   if (results.length === 0) return cnc('no tests ran');
 
   const failed = results.filter((r) => r.timedOut || r.exitCode !== 0);

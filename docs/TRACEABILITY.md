@@ -410,3 +410,19 @@ Written by the implementer of this work, not by an independent reviewer. **Gate 
 | The shipped guards behind all eleven attacks (A01 to A11) are live: removing each in a copy of the tree gives BREACHED and exit 1, restoring it byte for byte gives BLOCKED | covered | `test/attacks/mutation.test.ts` | Applied to a copy, never the working tree. A02 is checked by two mutations (harness assertion count, verdict test count). A10's mutation removes the Ed25519 payload check only; swapping the key id is also stopped earlier by the ledger's key-trust check, so it has no separate mutation. |
 | The proof packet has a top-level "Checked" and "Not checked" pair; a could_not_check judge, a blocked or stale receipt, an unrun check, a missing checker and an unmeasured boundary are listed under Not checked, never under Checked | covered | `test/packet/checked.test.ts` | Schema string unchanged, fields additive. "Checked" means ran and answered, so a failing check is listed there and still blocks readiness. There is no HTML packet renderer. |
 | The floor shows the judge verdict per slice with requirement ids and a fixed reason code only; a pass shows only when bound to the approved suite | covered | `test/floor/judge.test.ts` | No suite content reaches the model or the page (canary test). Read-only and loopback-only unchanged. No browser check of the new chips beyond structural HTML tests. |
+
+## Independent review #3 follow-up (D1 to D5, L1 to L3)
+
+Written by the implementer. The reviewer has not re-checked these fixes, and **Gate 4 is unchanged and not met**; do not re-grade it or the NFR rows on this section alone.
+
+| Finding | Status | Evidence | Limits |
+|---|---|---|---|
+| D1 a replayed boundary receipt undid a later leak | fixed, not re-reviewed | `test/boundary/receipt.test.ts` (replay test fails without the change): the newest receipt decides by its signed `checkedAt`, a non-passing result wins on equal times | A same-user process that can sign (N9) can still write a newer receipt. "Newest" now means newest by the time the signer states, so a clock set far ahead matters. |
+| D2 HMAC receipt accepted after the Ed25519 opt-in | fixed, not re-reviewed | `test/boundary/receipt-ed25519.test.ts` (downgrade test); `docs/SIGNING.md` | Protects receipts written after the selection. Receipts before it stay valid until they expire. |
+| D3 room output written through a symlinked directory | fixed, not re-reviewed | `test/runner-profile/rooms-launcher.test.ts` (writes and deletes) | Checked at write time with `lstat`; a link swapped in between the check and the write by a concurrent process is not covered (the maker has exited by then). |
+| D4 quadratic `parseTar` | fixed, not re-reviewed | `test/rooms/tar.test.ts` (44,000 entries; 6 s before, well under 1.5 s after) | Timing bound is a loose guard, not a benchmark. |
+| D5 spend cap is not a ceiling | **documented only** | `docs/ROOMS.md`; the run summary now says "an estimated" and "the advisory cap" | Not fixed: the `model` allow-list and per-model prices are still to do. |
+| L1 launcher closure pin covers only static relative imports | guarded by a test | `test/runner-profile/closure-static.test.ts` | Text-based; `src/rooms/egress-gate.ts` is exempt because it holds a JavaScript snippet as a string. |
+| L2 verdict ids not compared with the approved suite | fixed | `test/judge/verdict.test.ts` | Defence in depth only. |
+| L3 judge provider called "not trusted" | wording fixed | `src/judge/provider.ts`, `docs/JUDGE.md` | The provider's pass is still its own statement. |
+| L4 to L7 | open | review #3 report | |

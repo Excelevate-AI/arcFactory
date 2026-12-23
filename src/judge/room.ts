@@ -406,7 +406,7 @@ export async function runJudgeRoom(o: {
     await guard(['finalize']);
     const verdictFile = join(stage, 'verdict.json');
     await o.driver.copyOut(h, `${JUDGE_PATHS.judge}/verdict.json`, verdictFile);
-    const parsed = parseVerdict({ verdictJson: readFileSync(verdictFile, 'utf8'), nonce, expected });
+    const parsed = parseVerdict({ verdictJson: readFileSync(verdictFile, 'utf8'), nonce, expected, expectedResults: tests.map((t) => ({ id: t.id, requirementId: t.requirement })) });
     if (parsed.verdict === 'pass' && inspected.size > 0) {
       return cnc('debugger_opened', 'a debugger (Node inspector) was opened during a hidden test: the judging processes may have been driven from outside');
     }

@@ -122,6 +122,7 @@ export function parseTar(buf: Buffer): (TarEntry & { data: Buffer })[] {
     }
     const raw = pending ?? headerName(h);
     pending = undefined;
+    if (type === '1') throw new RoomError(`the room's output holds a hard link (${JSON.stringify(raw.slice(0, 80))}); links are refused because they can alias a file outside the workspace. Copy the file instead of linking it`);
     if (type !== '0' && type !== '\0' && type !== '5') throw new RoomError(`unsupported tar entry type "${type}" for ${JSON.stringify(raw)} (only files and directories)`);
     const kind = type === '5' ? 'dir' : 'file';
     const path = safePath(raw.replace(/\/+$/, ''));
