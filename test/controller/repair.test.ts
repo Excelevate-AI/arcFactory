@@ -18,6 +18,8 @@ test('a checker finding goes back to the maker on a new candidate; earlier recei
     assert.equal(r.calls.maker.length, 2);
     const repairBrief = briefOf(r.calls.maker[1]!);
     assert.equal(repairBrief['repair'].findings.length, 1);
+    assert.equal(repairBrief['repair'].repairKind, 'changes');
+    assert.equal((p.store.readRun('run-1') as { ok: true; value: Array<{ type: string; data: Record<string, unknown> }> }).value.find((e) => e.type === 'repair.requested')?.data['kind'], 'changes');
     assert.equal(repairBrief['repair'].findings[0].assertion, 'assert leaks the excerpt');
     assert.equal(repairBrief['repair'].findings[0].reproduction, 'node probe.js');
     assert.equal(briefOf(r.calls.maker[0]!)['repair'], undefined);
@@ -48,6 +50,7 @@ test('a failing required check becomes a reproducible finding for the maker with
     assert.equal(r.calls.checker.length, 1);
     const finding = briefOf(r.calls.maker[1]!)['repair'].findings[0];
     assert.equal(finding.id, 'check-unit');
+    assert.equal(briefOf(r.calls.maker[1]!)['repair'].repairKind, 'ci_fix');
     assert.equal(finding.severity, 'blocker');
     assert.match(finding.assertion, /expected done, got nope/);
     assert.match(finding.reproduction, /-e /);

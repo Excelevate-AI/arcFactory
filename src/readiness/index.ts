@@ -218,6 +218,16 @@ export interface RepairDecision {
   preservedFindings?: CheckerFinding[];
 }
 
+/**
+ * Why a repair was asked for. `ci_fix`: every finding comes from a failed required check. `changes`: the checker
+ * (or a mix with the checker) asked for changes. A merge `conflict` has no repair path here: arcFactory never merges.
+ */
+export type RepairKind = 'ci_fix' | 'changes';
+
+export function repairKindOf(findings: CheckerFinding[]): RepairKind {
+  return findings.length > 0 && findings.every((f) => f.id.startsWith('check-')) ? 'ci_fix' : 'changes';
+}
+
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** Stable identity of a defect: severity + normalised assertion + reproduction. Not the id or wording of the summary. */

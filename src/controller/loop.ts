@@ -1,4 +1,4 @@
-import { fingerprintFinding, nextRepair } from '../readiness/index.ts';
+import { fingerprintFinding, nextRepair, repairKindOf } from '../readiness/index.ts';
 import { removeWorkspace } from '../workspace/index.ts';
 import type { Workspace } from '../workspace/index.ts';
 import type { Candidate, CheckReceipt, CheckerFinding, ProjectPolicy } from '../domain/types.ts';
@@ -107,9 +107,9 @@ export async function attemptLoop(st: RunState): Promise<void> {
       return;
     }
     sightings.push(...decision.sendToMaker!.map(fingerprintFinding));
-    emit(st, 'repair.requested', { findings: decision.sendToMaker, previousHead: made.candidate.head }, { attempt });
+    emit(st, 'repair.requested', { kind: repairKindOf(decision.sendToMaker!), findings: decision.sendToMaker, previousHead: made.candidate.head }, { attempt });
     emit(st, 'candidate.invalidated', { head: made.candidate.head, reason: 'repair' }, { attempt });
-    repair = repairInput(st, made.candidate, decision.sendToMaker!);
+    repair = { repairKind: repairKindOf(decision.sendToMaker!), ...repairInput(st, made.candidate, decision.sendToMaker!) };
     previous = made.ws;
   }
 }
