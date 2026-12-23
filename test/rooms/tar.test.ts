@@ -144,3 +144,27 @@ test('assertSafeCopiedTree removes the copy when a directory in it cannot be rea
   assert.throws(() => assertSafeCopiedTree(copy), /could not be inspected/);
   assert.equal(existsSync(copy), false, 'nothing is left on the host');
 });
+
+test('deep paths parse in time linear in the path length, not its depth squared (review #3 D4, deep shape)', () => {
+  const chain = Array.from({ length: 480 }, () => 'd').join('/');
+  const tar = buildTar(Array.from({ length: 3000 }, (_, i) => ({ path: `${chain}/f${i}`, type: 'file' as const, mode: 0o644, uid: 1000, gid: 1000, data: Buffer.alloc(0) })));
+  const start = Date.now();
+  assert.equal(parseTar(tar).length, 3000);
+  const ms = Date.now() - start;
+  assert.ok(ms < 3000, `3000 entries of a 480-deep path took ${ms} ms (about 10 s before the fix, about 0.2 s after)`);
+});
+
+test('collision rules are unchanged by the path trie: file inside file, directory over a file below it, and case', () => {
+  const f = (path: string) => ({ path, type: 'file' as const, mode: 0o644, uid: 1, gid: 1, data: Buffer.from('x') });
+  const d = (path: string) => ({ path, type: 'dir' as const, mode: 0o755, uid: 1, gid: 1 });
+  assert.throws(() => parseTar(buildTar([f('a'), f('a/b')])), /inside file a/);
+  assert.throws(() => parseTar(buildTar([f('a/b/c'), d('a/b')])), /collide/);
+  assert.throws(() => parseTar(buildTar([f('A/x'), f('a/X')])), /case-insensitively/);
+  assert.equal(parseTar(buildTar([d('a'), f('a/b'), f('a/c'), d('z')])).length, 4);
+});
+
+test('an archive that names more distinct directories than allowed is refused, so memory stays bounded', () => {
+  const tar = buildTar(Array.from({ length: 50 }, (_, i) => ({ path: `d${i}/f`, type: 'file' as const, mode: 0o644, uid: 1, gid: 1, data: Buffer.alloc(0) })));
+  assert.throws(() => parseTar(tar, { maxDirectories: 40 }), /too many distinct directories/);
+  assert.equal(parseTar(tar, { maxDirectories: 50 }).length, 50);
+});

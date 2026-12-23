@@ -17,6 +17,11 @@ export interface TarEntry {
 
 const BLOCK = 512;
 const MAX_ENTRIES = 500_000;
+/**
+ * Distinct directories an archive may name. A real workspace is capped near 64k directories by the 256 MB `du` limit (4 KB each); this bounds the
+ * memory a hostile archive of long, never-repeating paths can make the host spend (review #3, D4 follow-up).
+ */
+export const MAX_DIRECTORIES = 150_000;
 const WIN_INVALID = /[<>:"|?*\x00-\x1f]/;
 const WIN_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 
@@ -89,12 +94,16 @@ export function unpackTar(buf: Buffer, dest: string): TarEntry[] {
   return entries.map(({ path, type, size, mode, uid, gid }) => ({ path, type, size, mode, uid, gid }));
 }
 
+interface PathNode { children: Map<string, PathNode>; kind: 'file' | 'dir' | null; holdsFile: boolean }
+
 /** Parse and validate without touching the filesystem. */
-export function parseTar(buf: Buffer): (TarEntry & { data: Buffer })[] {
+export function parseTar(buf: Buffer, opts: { maxDirectories?: number } = {}): (TarEntry & { data: Buffer })[] {
+  const maxDirectories = opts.maxDirectories ?? MAX_DIRECTORIES;
+  let directories = 0;
   const entries: (TarEntry & { data: Buffer })[] = [];
-  const seen = new Map<string, 'file' | 'dir'>();
-  // Lowercased paths of every directory that holds a file, at any depth, so a later directory entry is checked in O(1) (review #3, D4).
-  const dirsWithFiles = new Set<string>();
+  // A trie of lowercased path segments (review #3, D4). Each entry walks its own path once, so the work per entry is the length of its path.
+  // The earlier forms joined every prefix of every path into a string and hashed it, which is quadratic in the depth of the path.
+  const root: PathNode = { children: new Map(), kind: null, holdsFile: false };
   let off = 0;
   let pending: string | undefined;
   let ended = false;
@@ -126,18 +135,27 @@ export function parseTar(buf: Buffer): (TarEntry & { data: Buffer })[] {
     if (type !== '0' && type !== '\0' && type !== '5') throw new RoomError(`unsupported tar entry type "${type}" for ${JSON.stringify(raw)} (only files and directories)`);
     const kind = type === '5' ? 'dir' : 'file';
     const path = safePath(raw.replace(/\/+$/, ''));
-    const key = path.toLowerCase();
-    if (seen.has(key)) throw new RoomError(`tar entries collide (case-insensitively): ${path}`);
-    const parts = path.split('/');
-    for (let i = 1; i < parts.length; i++) {
-      const parent = parts.slice(0, i).join('/').toLowerCase();
-      if (seen.get(parent) === 'file') throw new RoomError(`tar entries collide: ${path} is inside file ${parent}`);
+    const parts = path.toLowerCase().split('/');
+    const walked: PathNode[] = [];
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      let next = node.children.get(parts[i]!);
+      if (!next) {
+        if (++directories > maxDirectories) throw new RoomError(`tar archive names too many distinct directories (more than ${maxDirectories})`);
+        next = { children: new Map(), kind: null, holdsFile: false };
+        node.children.set(parts[i]!, next);
+      }
+      if (next.kind === 'file') throw new RoomError(`tar entries collide: ${path} is inside file ${parts.slice(0, i + 1).join('/')}`);
+      walked.push(next);
+      node = next;
     }
-    if (kind === 'dir' && dirsWithFiles.has(key)) {
-      throw new RoomError(`tar entries collide: ${path}`);
-    }
-    if (kind === 'file') for (let i = 1; i < parts.length; i++) dirsWithFiles.add(parts.slice(0, i).join('/').toLowerCase());
-    seen.set(key, kind);
+    const last = parts[parts.length - 1]!;
+    let leaf = node.children.get(last);
+    if (leaf?.kind) throw new RoomError(`tar entries collide (case-insensitively): ${path}`);
+    if (!leaf) { leaf = { children: new Map(), kind: null, holdsFile: false }; node.children.set(last, leaf); }
+    if (kind === 'dir' && leaf.holdsFile) throw new RoomError(`tar entries collide: ${path}`);
+    if (kind === 'file') for (const a of walked) a.holdsFile = true;
+    leaf.kind = kind;
     entries.push({ path, type: kind, size: kind === 'dir' ? 0 : size, mode: parseNumber(h.subarray(100, 108)) & 0o777, uid: parseNumber(h.subarray(108, 116)), gid: parseNumber(h.subarray(116, 124)), data });
     if (entries.length > MAX_ENTRIES) throw new RoomError('tar archive has too many entries');
   }
