@@ -7,7 +7,8 @@ import { parseOrUsage, usageError } from '../args.ts';
 import { confirmAction } from '../confirm.ts';
 import { reportFailure } from '../errors.ts';
 import type { Io } from '../io.ts';
-import { loadProject, openStore } from '../project.ts';
+import { loadProject, openStore, readEvents } from '../project.ts';
+import { renderTrial, trialRun } from '../trial.ts';
 import { refusedForUnsignedPlan, signatureCheck, verifiedApprovals } from '../approvals.ts';
 import { refusedForRequirements, requirementsEvidenceFor } from '../requirementsGate.ts';
 import { judgeProviderFor, judgeSuitesFor } from '../judgeGate.ts';
@@ -19,18 +20,20 @@ import type { Mode } from '../../domain/types.ts';
 import { MAP_FILE } from './plan.ts';
 
 export const usage = [
-  'usage: arcfactory run <sliceId> [--mode guided|autonomous] [--yes-risk]',
+  'usage: arcfactory run <sliceId> [--mode guided|autonomous] [--yes-risk] [--trial [--json]]',
   '',
   'Runs one dependency-ready slice: isolated maker, observed checks, fresh checker, bounded repair.',
   'It executes the role runner and your configured checks on this machine, so it needs a typed "yes" on a terminal or --yes-risk.',
   'When the map opts in to the requirements ledger, the requirements must also be approved for their current content (arcfactory requirements approve); otherwise it refuses before anything starts (exit 1).',
   'Autonomous mode, and any run in a project that declares repositoryClass internal, client or public, also needs a current passing boundary receipt for this exact runner',
   '(arcfactory boundary-check --yes-risk); without one it refuses before anything starts (exit 1). Otherwise the confirmation says the boundary is not verified.',
+  '--trial is a dry run: it makes every check a real run makes and prints what a real run would do or why it would be refused, labelled as simulated. It launches no role and no check,',
+  'creates no worktree and state directory and writes no event. Exit 0: a real run would start. Exit 2: a real run would be refused now.',
   'It never merges, deploys or pushes. Exit 0: ready for owner review. Exit 2: blocked or waiting on a decision. Exit 1: error.',
 ].join('\n');
 
 export async function run(args: string[], io: Io): Promise<number> {
-  const p = parseOrUsage(args, { mode: { type: 'string' }, 'yes-risk': { type: 'boolean' } }, io, usage, true);
+  const p = parseOrUsage(args, { mode: { type: 'string' }, 'yes-risk': { type: 'boolean' }, trial: { type: 'boolean' }, json: { type: 'boolean' } }, io, usage, true);
   if (typeof p === 'number') return p;
   const sliceId = p.positionals[0];
   if (!sliceId) return usageError(io, 'run needs a slice id (see "arcfactory status")', usage);
@@ -46,6 +49,14 @@ export async function run(args: string[], io: Io): Promise<number> {
   const map = mapResult.value;
   if (!map.slices.some((s) => s.id === sliceId)) {
     return reportFailure(io, { error: `slice ${sliceId} is not in ${MAP_FILE} (slices: ${map.slices.map((s) => s.id).join(', ')})`, stage: 'run', workChanged: 'no', next: 'Run "arcfactory status" to see the next ready slice.' });
+  }
+  if (p.values.json === true && p.values.trial !== true) return usageError(io, '--json is only for --trial', usage);
+  if (p.values.trial === true) {
+    const seenEvents = readEvents(io, ctx, 'run');
+    if (!seenEvents) return 1;
+    const report = await trialRun(io, ctx, map, seenEvents, sliceId, mode);
+    io.stdout.write(p.values.json === true ? `${JSON.stringify(report, null, 2)}\n` : renderTrial(report));
+    return report.refusals.length > 0 ? 2 : 0;
   }
   const runner = resolveRunner(io, ctx, 'run');
   if (!runner) return 1;

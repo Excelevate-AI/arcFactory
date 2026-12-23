@@ -12,7 +12,7 @@ import { createApprovalKey, ed25519ApprovalSigner, initApprovalKey, initSigningK
 import type { ApprovalSigner } from '../../src/store/index.ts';
 import type { RunEvent } from '../../src/domain/types.ts';
 import { rmRetry } from '../rm-retry.ts';
-import { clock, SEAL, T0 } from '../signing/helpers.ts';
+import { clock, createEd25519, edSigner, project, SEAL, select, T0 } from '../signing/helpers.ts';
 
 const DIGEST = 'a'.repeat(64);
 const DAY = 86_400_000;
@@ -106,4 +106,30 @@ test('a verifier with no Ed25519 key (an older project) refuses an Ed25519 recei
   const read = readBoundaryReceipts(events, v.value);
   assert.equal(read.receipts.length, 0);
   assert.deepEqual(read.forged.map((f) => f.reason), ['key_unrecorded']);
+});
+
+test('downgrade (review #3, D2): an HMAC receipt appended after the project selected Ed25519 is refused; one before the selection and an Ed25519 one stand', async (t) => {
+  const p = project(t);
+  await createEd25519(p);
+  const ed = await edSigner(p);
+  const stamp = (signer: ApprovalSigner) => { p.store.append(receiptEvent(signer, receipt())); return p.events().at(-1)!.seq; };
+  const before = stamp(p.hmac);
+  await select(p, 'ed25519');
+  const after = stamp(p.hmac);
+  const good = stamp(ed);
+  const v = openApprovalVerifier({ stateDir: p.stateDir });
+  assert.ok(v.ok);
+  const read = readBoundaryReceipts(p.events(), v.value);
+  assert.deepEqual(read.forged.map((f) => [f.seq, f.reason]), [[after, 'scheme_downgrade']]);
+  assert.deepEqual(read.receipts.map((r) => r.seq), [before, good]);
+  // The only receipt is the HMAC one forged after the selection: nothing passes.
+  const q = project(t, 'proj-cd34ef56');
+  await createEd25519(q);
+  await select(q, 'ed25519');
+  q.store.append(receiptEvent(q.hmac, receipt()));
+  const vq = openApprovalVerifier({ stateDir: q.stateDir });
+  assert.ok(vq.ok);
+  const cur = currentPassingReceipt({ events: q.events(), projectId: 'proj-1', runnerDigest: DIGEST, now: new Date(Date.parse(T0) + DAY), verify: vq.value });
+  assert.equal(cur.ok, false);
+  assert.equal(cur.ok ? '' : cur.reason, 'forged');
 });

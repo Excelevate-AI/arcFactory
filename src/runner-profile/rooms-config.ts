@@ -37,6 +37,8 @@ export interface RoomsConfig {
   priceOutputUsdPerMTok: number;
   /** Null: the proxy's defaults (`POST /v1/messages` billable, `POST /v1/messages/count_tokens`). */
   routes: RoomsRoute[] | null;
+  /** The model names a room may ask for, each priced by the one price pair above. Null: not checked, and the spend cap is only an estimate (review #3, D5). */
+  models: string[] | null;
   /** Null: https://api.anthropic.com. A set value is a host-trusted override (a local stand-in, a gateway) that skips the proxy's address guard. */
   upstream: RoomsUpstream | null;
   /** `docker-bridge` (resolved when the launcher starts), a loopback address, or a private IPv4 address. Never a wildcard. */
@@ -64,10 +66,11 @@ const WHOLE = /^\d{1,9}$/;
 export const KEY_SHAPE = /^[\x21-\x7e]{16,512}$/;
 
 const VALUE_FLAGS = [
-  '--image', '--gate-image', '--key-env', '--spend-cap-usd', '--price-input-usd-per-mtok', '--price-output-usd-per-mtok', '--route', '--upstream-url', '--proxy-listen-host',
+  '--image', '--gate-image', '--key-env', '--spend-cap-usd', '--price-input-usd-per-mtok', '--price-output-usd-per-mtok', '--route', '--model', '--upstream-url', '--proxy-listen-host',
   '--max-seconds', '--memory', '--pids', '--cpus', '--closure',
 ] as const;
-const REPEATABLE = new Set<string>(['--route']);
+const REPEATABLE = new Set<string>(['--route', '--model']);
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 
 export type ParsedRooms = { ok: true; config: RoomsConfig } | { ok: false; problems: string[] };
 
@@ -113,6 +116,10 @@ export function validateRoomsConfig(c: RoomsConfig): string[] {
     if (c.routes.length === 0) p.push('route: at least one route, or none to use the defaults');
     for (const r of c.routes) if (!/^\/[A-Za-z0-9_./-]*$/.test(r.path) || r.path.includes('..') || r.path.includes('//')) p.push(`route ${r.path}: must be an exact path of letters, digits and . _ / - (no query, no "..")`);
   }
+  if (c.models !== null) {
+    if (c.models.length === 0) p.push('model: at least one model name, or none to leave the model unchecked');
+    for (const m of c.models) if (!MODEL.test(m)) p.push(`model ${JSON.stringify(m.slice(0, 40))}: must be a model name of letters, digits and . _ : -`);
+  }
   const lh = listenHostProblem(c.listenHost);
   if (lh !== null) p.push(`proxy-listen-host: ${lh}`);
   if (!Number.isInteger(c.maxSeconds) || c.maxSeconds < 30 || c.maxSeconds > 86_400) p.push('max-seconds: must be a whole number from 30 to 86400');
@@ -127,11 +134,12 @@ export function validateRoomsConfig(c: RoomsConfig): string[] {
 /** The launcher's arguments for `c`, in canonical order. Parsing them gives `c` back. */
 export function renderRoomsArgs(c: RoomsConfig): string[] {
   const routes = (c.routes ?? []).flatMap((r) => ['--route', `${r.method}:${r.path}${r.billable ? ':billable' : ''}`]);
+  const models = (c.models ?? []).flatMap((m) => ['--model', m]);
   const up = c.upstream === null ? [] : ['--upstream-url', `${c.upstream.protocol}//${c.upstream.host.includes(':') ? `[${c.upstream.host}]` : c.upstream.host}:${c.upstream.port}`];
   return [
     '--image', c.image, '--gate-image', c.gateImage, '--key-env', c.keyEnv, '--spend-cap-usd', String(c.spendCapUsd),
     '--price-input-usd-per-mtok', String(c.priceInputUsdPerMTok), '--price-output-usd-per-mtok', String(c.priceOutputUsdPerMTok),
-    ...routes, ...up, '--proxy-listen-host', c.listenHost, '--max-seconds', String(c.maxSeconds), '--memory', c.memory, '--pids', String(c.pids), '--cpus', c.cpus,
+    ...routes, ...models, ...up, '--proxy-listen-host', c.listenHost, '--max-seconds', String(c.maxSeconds), '--memory', c.memory, '--pids', String(c.pids), '--cpus', c.cpus,
     '--closure', c.closure, '--', ...c.command,
   ];
 }
@@ -193,6 +201,7 @@ export function parseRoomsArgs(argv: readonly string[]): ParsedRooms {
       routes.push({ method: m[1] as 'POST' | 'GET', path: m[2]!, billable: m[3] !== undefined });
     }
   }
+  const models: string[] | null = seen['--model'] ?? null;
   let upstream: RoomsUpstream | null = null;
   const up = seen['--upstream-url'];
   if (up !== undefined) {
@@ -203,7 +212,7 @@ export function parseRoomsArgs(argv: readonly string[]): ParsedRooms {
     return { ok: false, problems: problems.length > 0 ? problems : ['incomplete arguments'] };
   }
   const config: RoomsConfig = {
-    image, gateImage, keyEnv, spendCapUsd: cap, priceInputUsdPerMTok: pin, priceOutputUsdPerMTok: pout, routes, upstream, listenHost, maxSeconds, memory, pids, cpus, closure, command,
+    image, gateImage, keyEnv, spendCapUsd: cap, priceInputUsdPerMTok: pin, priceOutputUsdPerMTok: pout, routes, models, upstream, listenHost, maxSeconds, memory, pids, cpus, closure, command,
   };
   const refused = validateRoomsConfig(config);
   return refused.length > 0 ? { ok: false, problems: refused } : { ok: true, config };

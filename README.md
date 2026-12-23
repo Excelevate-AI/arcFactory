@@ -97,9 +97,10 @@ Every command answers `arcfactory <command> --help`.
 | `arcfactory stats [--json] [--project <path>] [--since <date>]` | Counts from this project's own run log: ready slices, repair rounds, findings, stop reasons, interventions | nothing |
 | `arcfactory snag "<text>" [--command <name>]` and `snag list [--text]` | Records friction locally, redacted; lists or exports it as plain text | one local file |
 | `arcfactory floor [--static] [--out <file>] [--open] [--port <n>]` | The read-only factory-floor page, static or live on loopback | with `--static`: one HTML file |
+| `arcfactory note <sliceId> "<text>"` | Records a short owner note that the next maker or repair attempt for the slice receives; it cannot change scope, checks, gates or approvals | one run log event |
 | `arcfactory pack <sliceId> [--role maker\|checker\|repair] [--bytes N] [--section <id>] [--json]` | Previews the byte-budgeted brief a role would receive | nothing |
 | `arcfactory lens build\|find\|users\|blast\|route\|mcp` | Static code index and queries, advisory only | `build`: an index in private state |
-| `arcfactory run <sliceId> [--mode guided\|autonomous] [--yes-risk]` | Runs one slice through maker, checks, checker and bounded repair | run log, worktree |
+| `arcfactory run <sliceId> [--mode guided\|autonomous] [--yes-risk] [--trial [--json]]` | Runs one slice through maker, checks, checker and bounded repair | run log, worktree (nothing with `--trial`, a labelled dry run) |
 | `arcfactory resume [--inspect]` | Reconciles and finishes an interrupted run | run log |
 | `arcfactory release [--slice <id>] [--json]` | The release decision sheet for the accepted candidate; performs and authorizes no merge or deploy | a `release.presented` event |
 | `arcfactory packet [export <dest>] [--slice <id>]` | Shows or exports the proof packet after you see its manifest | the export, once approved |

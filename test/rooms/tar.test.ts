@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RoomError } from '../../src/rooms/errors.ts';
@@ -115,4 +115,56 @@ test('room path, host source and host destination guards', () => {
   assert.throws(() => assertSafeHostSource(join(root, 'missing')), /does not exist/);
   assert.doesNotThrow(() => assertSafeHostSource(fresh));
   assert.throws(() => assertSafeCopiedTree(join(root, 'missing')), /produced nothing/);
+});
+
+test('a directory entry after a file deep inside it is a collision (any depth, any case)', () => {
+  const deep = rawEntry('a/b/c.txt', '0', Buffer.from('x'));
+  for (const dir of ['a/b/', 'a/', 'A/B/']) assert.throws(() => parseTar(Buffer.concat([deep, rawEntry(dir, '5'), END])), RoomError, dir);
+  assert.equal(parseTar(Buffer.concat([rawEntry('a/', '5'), deep, END])).length, 2, 'the directory first is fine');
+});
+
+test('parseTar stays linear: thousands of directories and files parse in well under a second (review #3, D4)', () => {
+  const parts: Buffer[] = [];
+  for (let f = 0; f < 40000; f++) parts.push(rawEntry(`x/f${f}`, '0'));
+  for (let d = 0; d < 4000; d++) parts.push(rawEntry(`d${d}/`, '5')); // directories after the files: each one used to scan every earlier entry
+  parts.push(END);
+  const tar = Buffer.concat(parts);
+  const t0 = performance.now();
+  assert.equal(parseTar(tar).length, 44000);
+  assert.ok(performance.now() - t0 < 1500, `parsed in ${Math.round(performance.now() - t0)} ms`);
+});
+
+test('assertSafeCopiedTree removes the copy when a directory in it cannot be read (review #3, L7)', (t) => {
+  if (process.platform === 'win32' || (process.getuid?.() ?? 1) === 0) { t.skip('needs a non-root POSIX user: root reads mode 000 directories'); return; }
+  const root = tmp();
+  const copy = join(root, 'copy');
+  mkdirSync(join(copy, 'locked'), { recursive: true });
+  writeFileSync(join(copy, 'locked', 'f.txt'), 'x');
+  chmodSync(join(copy, 'locked'), 0);
+  assert.throws(() => assertSafeCopiedTree(copy), /could not be inspected/);
+  assert.equal(existsSync(copy), false, 'nothing is left on the host');
+});
+
+test('deep paths parse in time linear in the path length, not its depth squared (review #3 D4, deep shape)', () => {
+  const chain = Array.from({ length: 480 }, () => 'd').join('/');
+  const tar = buildTar(Array.from({ length: 3000 }, (_, i) => ({ path: `${chain}/f${i}`, type: 'file' as const, mode: 0o644, uid: 1000, gid: 1000, data: Buffer.alloc(0) })));
+  const start = Date.now();
+  assert.equal(parseTar(tar).length, 3000);
+  const ms = Date.now() - start;
+  assert.ok(ms < 3000, `3000 entries of a 480-deep path took ${ms} ms (about 10 s before the fix, about 0.2 s after)`);
+});
+
+test('collision rules are unchanged by the path trie: file inside file, directory over a file below it, and case', () => {
+  const f = (path: string) => ({ path, type: 'file' as const, mode: 0o644, uid: 1, gid: 1, data: Buffer.from('x') });
+  const d = (path: string) => ({ path, type: 'dir' as const, mode: 0o755, uid: 1, gid: 1 });
+  assert.throws(() => parseTar(buildTar([f('a'), f('a/b')])), /inside file a/);
+  assert.throws(() => parseTar(buildTar([f('a/b/c'), d('a/b')])), /collide/);
+  assert.throws(() => parseTar(buildTar([f('A/x'), f('a/X')])), /case-insensitively/);
+  assert.equal(parseTar(buildTar([d('a'), f('a/b'), f('a/c'), d('z')])).length, 4);
+});
+
+test('an archive that names more distinct directories than allowed is refused, so memory stays bounded', () => {
+  const tar = buildTar(Array.from({ length: 50 }, (_, i) => ({ path: `d${i}/f`, type: 'file' as const, mode: 0o644, uid: 1, gid: 1, data: Buffer.alloc(0) })));
+  assert.throws(() => parseTar(tar, { maxDirectories: 40 }), /too many distinct directories/);
+  assert.equal(parseTar(tar, { maxDirectories: 50 }).length, 50);
 });

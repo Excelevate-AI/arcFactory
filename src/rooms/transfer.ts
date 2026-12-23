@@ -1,5 +1,5 @@
 // Adapted from VeriFact (MIT, same author). See NOTICE.
-import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, readdirSync, rmSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { RoomError } from './errors.ts';
@@ -40,10 +40,29 @@ export function assertSafeCopiedTree(p: string): void {
   } catch {
     throw new RoomError(`copy from room produced nothing at ${p}`);
   }
-  walk(p, st, (bad) => {
-    rmSync(p, { recursive: true, force: true });
-    throw new RoomError(`room output contains a symlink, junction, or special file (${bad}); discarded`);
-  });
+  try {
+    walk(p, st, (bad) => {
+      rmSync(p, { recursive: true, force: true });
+      throw new RoomError(`room output contains a symlink, junction, or special file (${bad}); discarded`);
+    });
+  } catch (e) {
+    if (e instanceof RoomError) throw e;
+    // A directory the room made unreadable (mode 000) must not leave the copy behind on the host (review #3, L7).
+    openDirs(p);
+    try { rmSync(p, { recursive: true, force: true }); } catch { /* best effort: the copy is outside every repository */ }
+    throw new RoomError(`room output could not be inspected (${(e as NodeJS.ErrnoException).code ?? 'error'}); discarded`);
+  }
+}
+
+/** Makes every directory under `p` readable and removable by its owner, so a room's mode-000 directory cannot keep the copy alive. Never follows a link. */
+function openDirs(p: string): void {
+  let st;
+  try { st = lstatSync(p); } catch { return; }
+  if (!st.isDirectory()) return;
+  try { chmodSync(p, 0o700); } catch { return; }
+  let names: string[] = [];
+  try { names = readdirSync(p); } catch { return; }
+  for (const n of names) openDirs(join(p, n));
 }
 
 function walk(p: string, st: Stats, onBad: (path: string) => never): void {

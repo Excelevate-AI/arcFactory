@@ -49,6 +49,7 @@ export async function roomsItem(opts: {
 
   const notes: string[] = [];
   if (opts.platform !== 'linux') notes.push(`The rooms profile was measured on Linux only; this is ${opts.platform}.`);
+  if (!c.image.includes('sha256:')) notes.push(`The room image ${c.image} is a tag, so it can be rebuilt or repointed without changing the runner digest a boundary receipt is bound to; pin it by id (--image sha256:<id>) so a swapped image voids the receipt.`);
   notes.push('A usable rooms profile is not a measured boundary (see the boundary line) and says nothing about a real claude runtime (UNVERIFIED).');
   notes.push(`If a run was killed, "node ${reading.launcher} --sweep" removes the rooms it left (label ${RUNNER_LABEL.key}=${RUNNER_LABEL.value}).`);
 

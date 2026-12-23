@@ -153,10 +153,18 @@ export interface GatherArgs {
   guard?: { flagged: boolean; paths: string[]; weakened: string[]; reviewPaths: string[] };
   /** repair: `{previousAttempt, previousHead, findings, previousReceipts}` */
   repair?: unknown;
-  /** Owner notes for the slice. The model has no per-slice notes today, so nothing in this repository fills this. */
+  /** Owner notes for the slice. Absent: read from the run log's `owner.note` events (`arcfactory note`). */
   notes?: string[];
   /** EXTENSION POINT (workstream E): the code lens's advisory text. */
   neighbourhood?: { source: string; text: string };
+}
+
+/** The owner's notes for a slice, oldest first: the latest 20 `owner.note` events, each at most 1000 characters. Only the maker and repair packs carry them. */
+export function ownerNotesOf(events: readonly RunEvent[], sliceId: string): string[] {
+  return events
+    .filter((e) => e.type === 'owner.note' && e.sliceId === sliceId && typeof e.data['text'] === 'string' && e.data['text'] !== '')
+    .map((e) => (e.data['text'] as string).slice(0, 1000))
+    .slice(-20);
 }
 
 export function gatherInputs(a: GatherArgs): Result<PackInputs> {
@@ -186,7 +194,8 @@ export function gatherInputs(a: GatherArgs): Result<PackInputs> {
   if (n.slices.length > 0 || n.outcome !== '' || n.trustBoundaries.length > 0) context.neighbours = n;
   const files = expectedFilesOf(slice);
   if (files.length > 0) context.expectedFiles = files;
-  if (a.notes && a.notes.length > 0 && a.role !== 'checker') context.notes = a.notes;
+  const notes = a.notes ?? ownerNotesOf(a.events, slice.id);
+  if (notes.length > 0 && a.role !== 'checker') context.notes = notes;
   if (a.neighbourhood) context.neighbourhood = a.neighbourhood;
   return ok({
     slice: { id: slice.id, title: slice.title, goal: slice.goal, owner: slice.owner, dependsOn: [...slice.dependsOn], allowedPaths: [...slice.allowedPaths], allowedData: [...slice.allowedData] },

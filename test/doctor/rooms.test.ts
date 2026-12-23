@@ -103,3 +103,11 @@ test('the default probes answer for a missing image and a reachable daemon witho
   assert.equal(await defaultProbes.probeDockerImage('arcfactory-doctor-absent-image:0', process.env), false);
   assert.equal(await defaultProbes.probeDockerImage('--all', process.env), false, 'an image reference that looks like a flag is not read as one');
 });
+
+test('an unpinned room image is called out, a pinned one is not (review #3, L4)', async (t) => {
+  const sb = sandbox(); t.after(sb.cleanup);
+  const tagged = await doctor(sb, { runner: runner().runner }, probes(), { ARCF_DOCTOR_KEY: SECRET });
+  assert.match(item(tagged)!.message, /is a tag, so it can be rebuilt or repointed/);
+  const pinned = await doctor(sb, { runner: runner({ image: `sha256:${'a'.repeat(64)}` }).runner }, probes(), { ARCF_DOCTOR_KEY: SECRET });
+  assert.doesNotMatch(item(pinned)!.message, /is a tag/);
+});

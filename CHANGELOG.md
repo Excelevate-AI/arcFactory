@@ -6,6 +6,28 @@ All notable changes are recorded here, in the style of [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Fixed: independent review #3, D1 to D5 (Gate 4 still not met)
+
+- D1: the newest boundary receipt now decides by its signed `checkedAt`, not by log position, so an appended copy of an old passing receipt can no longer undo a later leak. On equal times a non-passing result wins.
+- D2: an HMAC boundary receipt appended after the project selected Ed25519 is ignored (`scheme_downgrade`), as an HMAC approval already was. `docs/SIGNING.md` no longer lists this as open.
+- D3: `applyRoomFiles` checks every parent directory with `lstat` and refuses to write or delete through a link.
+- D4: `parseTar` checks directory collisions with a set instead of scanning every earlier entry, so a hostile archive can no longer stall the host. The re-check found the same class in a deep-path shape (each entry still cost depth squared: 480-deep paths took 3.5 ms an entry); paths are now walked once through a trie of segments (57 microseconds an entry), and an archive naming more than 150,000 distinct directories is refused so memory stays bounded.
+- D5: new `runner-profile rooms --model <name>` (repeatable) makes the credential proxy refuse any model not listed, so the single price pair describes every call; cache-write tokens are priced at an upper-bound multiplier. Without `--model` the cap is still an estimate, and the run summary and generated text say so.
+- L5: the proxy reads each request body in full, with a size cap (413) and a deadline (408), before the call joins the queue.
+- L1, L2, L3, L6, L7: a test that fails on a dynamic import in the launcher closure, verdict ids checked against the approved suite, provider wording, a clear hard-link message, and removal of a copy a room made unreadable.
+- L4: the doctor now says when the room image is a mutable tag. Pinning by id is still the owner's step.
+- Not changed: a per-model price table (one price pair still covers all allowed models).
+
+### Added: owner notes and trial mode (plan P1 #11 and #8)
+
+- `arcfactory note <sliceId> "<text>"` records a short owner note that the next maker or repair attempt receives in the existing, fenced `notes` section of its pack. It is a new `owner.note` event in the private run log. It cannot change scope, checks, gates or approvals; the checker never sees it; it is not part of a proof packet.
+- `arcfactory run <sliceId> --trial [--json]` is a dry run: it makes the checks `run` makes (open gate, requirements, context budget, boundary receipt, runner, dependencies), then prints what a real run would do or why it would be refused, labelled as a simulation. It launches no role or check, creates no worktree or state directory and writes no event. Exit 0: a real run would start. Exit 2: it would be refused. It does not record a trial anywhere; that is a deliberate first version and easy to change.
+- The trial also checks the signed plan approval for product-size maps itself, because `run`'s own helper only refuses a map that carries an approval block and the controller refuses the rest.
+
+### Added: architecture ratchet
+
+- `test/architecture/layering.test.ts` turns the module edges in `docs/DESIGN.md` into a failing test: a new cross-module import must be added to the recorded list on purpose, `domain` and `lens` import no other module, and only `cli` and `demo` may import `cli`.
+
 ### Added: backlog work after PR4 (R3, A1, D1, P2, P3)
 
 - CI: a `live-docker` job on Ubuntu pulls `node:22-alpine` and `node:22-bookworm`, runs the four live Docker test files and fails if any of their tests was skipped, left `todo` or cancelled, then runs `arcfactory attacks`. It measures the room driver on one GitHub-hosted Ubuntu runner and says nothing about Windows 11 or Gate 4. The job was added without a run: its first result will be on the next pull request.

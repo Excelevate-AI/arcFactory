@@ -42,6 +42,12 @@ export interface CredentialProxyOptions {
   addressGuard?: (ip: string) => boolean;
   /** Ports CONNECT may reach (default `[443]`). */
   tunnelPorts?: number[];
+  /** The model names a room may ask for. When given, a request naming any other model (or none) is refused with 403, because the single price pair would not describe it. Absent: not checked, and the cap stays an estimate (review #3, D5). */
+  allowedModels?: string[];
+  /** Largest request body the proxy will read (default 8 MiB). A larger one is refused with 413 before it joins the queue (review #3, L5). */
+  maxRequestBytes?: number;
+  /** How long a request body may take to arrive (default 60 s); slower is refused with 408 before it joins the queue. */
+  requestBodyTimeoutMs?: number;
   /** Idle timeout per model call (default 600 s). Expiry closes the budget, because the call may have been billed. */
   upstreamTimeoutMs?: number;
   /** Lifetime of a session token when `issueToken` is not given one (default 1 hour). */

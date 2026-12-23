@@ -16,7 +16,7 @@ The check has no command. When it runs, the controller:
 
 1. refuses unless the owner has approved the exact digest of the stored suite (below);
 2. asks a `JudgeProvider` for a verdict on exactly the committed candidate head and that suite;
-3. records a receipt bound to the candidate head, the suite digest and the judge image id, and holds the provider's answer to those three bindings (an answer for another head, suite or image is refused, not trusted).
+3. records a receipt bound to the candidate head, the suite digest and the judge image id, and holds the provider's answer to those three bindings (an answer for another head, suite or image is refused). The provider itself is trusted host code: a pass is its own statement, and the image id and suite digest it echoes could be made up by a bad provider (independent review #3, L3).
 
 The default provider (`createDockerJudgeProvider`) copies the committed files of the candidate at that one commit, after the pre-copy secret scan that gates every copy into a room, together with the approved suite, into an offline room: `--network=none`, no host mount, no capability, an image that is already present locally and is never pulled (`node:22-alpine` by default; another local image can be injected). The room has three users and a root guard: the harness (uid 10002) owns the assertions, the code under test runs in a worker (uid 10001), and commands the tests run execute as uid 10003. The harness reports its result on a token-bound line; a root guard writes a nonce-bound `verdict.json`; the host parses only that file.
 

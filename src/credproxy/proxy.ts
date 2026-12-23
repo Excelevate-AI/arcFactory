@@ -28,6 +28,28 @@ const HOP_HEADERS = new Set([
  * the real key to the upstream request, meters the answer and refuses once the spend cap is reached. The key lives in this function's closure only: it
  * is not in an event, in a response header or in anything a room can read.
  */
+const CACHE_WRITE_MULTIPLIER = 2;
+const DEFAULT_MAX_REQUEST_BYTES = 8 * 1024 * 1024;
+
+/** Reads a request body to the end, refusing one over `max` bytes (413) or slower than `ms` (408). */
+function readBody(req: IncomingMessage, max: number, ms: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const parts: Buffer[] = [];
+    let size = 0;
+    let done = false;
+    const fail = (status: number, message: string): void => { if (!done) { done = true; clearTimeout(timer); reject(Object.assign(new Error(message), { status })); } };
+    const timer = setTimeout(() => fail(408, 'the request body took too long'), ms);
+    req.on('data', (d: Buffer) => {
+      size += d.length;
+      if (size > max) return fail(413, `the request body is over ${max} bytes`);
+      parts.push(d);
+    });
+    req.on('end', () => { if (!done) { done = true; clearTimeout(timer); resolve(Buffer.concat(parts)); } });
+    req.on('error', () => fail(400, 'the request body could not be read'));
+    req.on('aborted', () => fail(400, 'the request was aborted'));
+  });
+}
+
 export async function startCredentialProxy(o: CredentialProxyOptions): Promise<CredentialProxy> {
   if (!Number.isFinite(o.spendCapUsd) || o.spendCapUsd < 0) throw new CredProxyError('spendCapUsd must be a non-negative number');
   const routes = o.routes ?? DEFAULT_ROUTES;
@@ -60,7 +82,9 @@ export async function startCredentialProxy(o: CredentialProxyOptions): Promise<C
     const input = u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens;
     usage.inputTokens += input;
     usage.outputTokens += u.output_tokens;
-    spentUsd += (input * o.priceUsdPerMTok.input + u.output_tokens * o.priceUsdPerMTok.output) / 1e6;
+    // Cache writes bill above the plain input rate (published multipliers: 1.25 for a five-minute cache, 2 for one hour); the upper bound is used so the estimate never under-counts. Cache reads bill below it and are counted at the plain rate (an over-count).
+    const plainInput = u.input_tokens + u.cache_read_input_tokens;
+    spentUsd += ((plainInput + u.cache_creation_input_tokens * CACHE_WRITE_MULTIPLIER) * o.priceUsdPerMTok.input + u.output_tokens * o.priceUsdPerMTok.output) / 1e6;
     if (spentUsd > o.spendCapUsd) capExceeded = true;
   };
 
@@ -90,8 +114,8 @@ export async function startCredentialProxy(o: CredentialProxyOptions): Promise<C
     if (!o.upstream && !o.allowlist.model.includes(up.host)) return deny(403, `${up.host} is not in the model allowlist`);
     const credential = o.credential;
 
-    const forward = async (): Promise<void> => {
-      if (req.destroyed || res.writableEnded) return; // the room gave up while queued
+    const forward = async (body: Buffer): Promise<void> => {
+      if (res.destroyed || res.writableEnded || req.socket.destroyed) return; // the room gave up while queued
       // Re-check after the wait in the queue: earlier calls may have spent the budget.
       if (capExceeded || spentUsd >= o.spendCapUsd) return deny(402, `spend cap $${o.spendCapUsd} reached`);
       let pinned: LookupFunction | undefined;
@@ -105,6 +129,8 @@ export async function startCredentialProxy(o: CredentialProxyOptions): Promise<C
       for (const [k, v] of Object.entries(req.headers)) if (!HOP_HEADERS.has(k) && v !== undefined) headers[k] = v;
       headers['host'] = up.port === 443 || up.port === 80 ? up.host : `${up.host}:${up.port}`;
       headers['accept-encoding'] = 'identity';
+      delete headers['transfer-encoding'];
+      headers['content-length'] = String(body.length); // the body was read in full before it was queued
       headers[credential.header.toLowerCase()] = credential.value;
       usage.requests++;
       note({ kind: 'allow', role, target: `${up.host}${target}`, reason: route.billable ? 'model relay' : 'route relay' });
@@ -178,12 +204,22 @@ export async function startCredentialProxy(o: CredentialProxyOptions): Promise<C
           upstreamReq.destroy();
           settle();
         });
-        req.pipe(upstreamReq);
+        upstreamReq.end(body);
       });
     };
 
-    // At most one model call is in flight per proxy, so a burst can overshoot the cap by one call at most.
-    modelQueue = modelQueue.then(forward, forward).catch(() => undefined);
+    // The request body is read in full, with a size cap and a deadline, BEFORE the call joins the queue: a room that sends a huge or slow body cannot hold the
+    // one serialized model slot (review #3, L5), and the `model` it names can be checked against the owner's allow-list (review #3, D5).
+    readBody(req, o.maxRequestBytes ?? DEFAULT_MAX_REQUEST_BYTES, o.requestBodyTimeoutMs ?? 60_000).then((body) => {
+      if (o.allowedModels !== undefined) {
+        let model: unknown;
+        try { model = (JSON.parse(body.toString('utf8')) as { model?: unknown }).model; } catch { return deny(400, 'the request body is not JSON, so its model cannot be checked'); }
+        if (typeof model !== 'string' || !o.allowedModels.includes(model)) return deny(403, 'the requested model is not one the owner allowed (it would be priced wrongly)');
+      }
+      // At most one model call is in flight per proxy, so a burst can overshoot the cap by one call at most.
+      const go = (): Promise<void> => forward(body);
+      modelQueue = modelQueue.then(go, go).catch(() => undefined);
+    }, (e: unknown) => deny((e as { status?: number }).status ?? 400, (e as Error).message));
   });
 
   server.on('connect', (req: IncomingMessage, client: Duplex, head: Buffer) => {

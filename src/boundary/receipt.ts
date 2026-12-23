@@ -1,4 +1,5 @@
 import { approvalKeyTrust } from '../domain/keyTrust.ts';
+import { formatEd25519Mac, readSchemeTimeline } from '../domain/signingScheme.ts';
 import type { RunEvent } from '../domain/types.ts';
 import type { ApprovalSigner, ApprovalVerifier, NewEvent } from '../store/index.ts';
 import { overallResult, PROBE_IDS, PROBE_VERDICTS } from './probes.ts';
@@ -93,8 +94,8 @@ export function receiptEvent(signer: Pick<ApprovalSigner, 'sign'>, r: BoundaryRe
 export interface ReadReceipt { receipt: BoundaryReceipt; seq: number }
 export interface ForgedReceipt {
   seq: number;
-  /** `bad_signature`: no valid MAC. `key_unrecorded`: the key is not one `arcfactory init` recorded. `malformed`: not a receipt this version could have written (shape, period or result contradict themselves). */
-  reason: 'bad_signature' | 'key_unrecorded' | 'malformed';
+  /** `bad_signature`: no valid MAC. `key_unrecorded`: the key is not one `arcfactory init` recorded. `scheme_downgrade`: HMAC-signed after the project selected Ed25519 (review #3, D2). `malformed`: not a receipt this version could have written (shape, period or result contradict themselves). */
+  reason: 'bad_signature' | 'key_unrecorded' | 'scheme_downgrade' | 'malformed';
 }
 export interface ReadReceipts { receipts: ReadReceipt[]; forged: ForgedReceipt[]; keyProblem: string | null }
 
@@ -134,6 +135,13 @@ export function readBoundaryReceipts(events: readonly RunEvent[], verify: Approv
   const keyProblem = trust.state === 'unrecorded' || trust.state === 'replaced' ? trust.reason : null;
   const receipts: ReadReceipt[] = [];
   const forged: ForgedReceipt[] = [];
+  // Once the project selected Ed25519, an HMAC receipt that postdates the selection is refused, as the approval ledger refuses an HMAC approval: otherwise a
+  // same-user process that can read the HMAC key could still forge the receipt that gates autonomous runs (review #3, D2).
+  const probeSig = `${'A'.repeat(86)}==`;
+  const macInfo = verify.macInfo;
+  const timeline = macInfo
+    ? readSchemeTimeline(events, (payload, mac) => verify.verify(payload, mac), { keyAvailable: (id) => macInfo(formatEd25519Mac(id, probeSig)).keyKnown === true })
+    : null;
   for (const e of events) {
     if (e.type !== 'boundary.receipt') continue;
     const r = parseReceipt(e.data);
@@ -145,6 +153,7 @@ export function readBoundaryReceipts(events: readonly RunEvent[], verify: Approv
     if (info?.scheme === 'ed25519') {
       if (info.keyKnown === false) { forged.push({ seq: e.seq, reason: 'key_unrecorded' }); continue; }
     } else if (keyProblem !== null) { forged.push({ seq: e.seq, reason: 'key_unrecorded' }); continue; }
+    else if (info?.scheme === 'hmac' && timeline !== null && timeline.schemeAt(e.seq) === 'ed25519') { forged.push({ seq: e.seq, reason: 'scheme_downgrade' }); continue; }
     if (!verify.verify(boundaryReceiptPayload(r), e.data['receiptMac'])) { forged.push({ seq: e.seq, reason: 'bad_signature' }); continue; }
     receipts.push({ receipt: r, seq: e.seq });
   }
@@ -162,8 +171,8 @@ const FIX = 'Run "arcfactory boundary-check" to measure this runner configuratio
 
 /**
  * The one question enforcement asks: is there a believed, passing, unexpired receipt for exactly this project and runner digest?
- * Only `ok: true` may be acted on. The newest believed receipt for the digest decides (a later failed or inconclusive one withdraws an
- * earlier pass), and receipts outside their period, for another digest or for another project never count.
+ * Only `ok: true` may be acted on. The newest believed receipt for the digest decides, by its signed `checkedAt` (a later failed or inconclusive one withdraws an
+ * earlier pass, and a replayed copy of an old pass cannot undo it), and receipts outside their period, for another digest or for another project never count.
  */
 export function currentPassingReceipt(i: CurrentReceiptInput): CurrentReceipt {
   const read = readBoundaryReceipts(i.events, i.verify);
@@ -178,7 +187,16 @@ export function currentPassingReceipt(i: CurrentReceiptInput): CurrentReceipt {
   if (same.length === 0) {
     return { ok: false, reason: 'digest_mismatch', detail: `the runner configuration is ${short(i.runnerDigest)} but receipts exist only for ${[...new Set(mine.map((r) => short(r.receipt.runnerDigest)))].join(', ')}; the runner command, its arguments or its executable changed. ${FIX}.` };
   }
-  const latest = same.reduce((a, b) => (b.seq > a.seq ? b : a));
+  // The newest measurement decides, by the time it states (`checkedAt`, under the MAC), never by log position: the MAC covers no sequence number, so an
+  // appended copy of an old passing receipt would otherwise outrank a later leak (review #3, D1). On equal times a non-passing result wins, then the later entry.
+  const rank = (x: ReadReceipt): number => (x.receipt.result === 'passing' ? 1 : 0);
+  const latest = same.reduce((a, b) => {
+    const ta = Date.parse(a.receipt.checkedAt);
+    const tb = Date.parse(b.receipt.checkedAt);
+    if (tb !== ta) return tb > ta ? b : a;
+    if (rank(b) !== rank(a)) return rank(b) < rank(a) ? b : a;
+    return b.seq > a.seq ? b : a;
+  });
   const r = latest.receipt;
   const notPassing = r.probes.filter((p) => p.verdict !== 'contained').map((p) => `${p.id} ${p.verdict}`).join(', ');
   if (r.result === 'failed') return { ok: false, reason: 'failed', detail: `the latest measurement (${r.checkedAt}) found the maker runner leaking: ${notPassing}.` };

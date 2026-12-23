@@ -27,6 +27,8 @@ export interface RoomsProfileOptions {
   priceInputUsdPerMTok?: number;
   priceOutputUsdPerMTok?: number;
   routes?: RoomsRoute[];
+  /** Model names a room may ask for; each is priced by the one price pair. Omitted: the model is not checked and the spend cap is an estimate. */
+  models?: string[];
   upstream?: RoomsConfig['upstream'];
   listenHost?: string;
   maxSeconds?: number;
@@ -62,6 +64,7 @@ export function buildRoomsProfile(o: RoomsProfileOptions): RoomsBuilt {
     priceInputUsdPerMTok: o.priceInputUsdPerMTok ?? Number.NaN,
     priceOutputUsdPerMTok: o.priceOutputUsdPerMTok ?? Number.NaN,
     routes: o.routes ?? null,
+    models: o.models ?? null,
     upstream: o.upstream ?? null,
     listenHost: o.listenHost ?? (platform === 'linux' ? ROOMS_DEFAULTS.listenHost : '127.0.0.1'),
     maxSeconds: o.maxSeconds ?? ROOMS_DEFAULTS.maxSeconds,
@@ -160,7 +163,7 @@ export function renderRoomsText(i: RoomsRenderInput): string {
     '   - maker with an ok result: copies /workspace out as a tar stream, validated in memory (files and directories only; links, devices, odd names, case collisions and ".git" paths are refused), writes it into the host worktree and commits it ON THE HOST; that commit is the reported candidateHead.',
     '   - always, in a finally: revokes the token, destroys the room, gate and network, sweeps the run\'s label, closes the proxy.',
     '',
-    `Spend cap: $${c.spendCapUsd} per launcher invocation, metered with ${c.priceInputUsdPerMTok} / ${c.priceOutputUsdPerMTok} USD per million input / output tokens. Routes the token may use: ${c.routes === null ? 'POST /v1/messages (metered) and POST /v1/messages/count_tokens (the defaults)' : c.routes.map((r) => `${r.method} ${r.path}${r.billable ? ' (metered)' : ''}`).join(', ')}. Everything else is refused (403) before any byte goes upstream.`,
+    `Spend cap: $${c.spendCapUsd} per launcher invocation, metered with ${c.priceInputUsdPerMTok} / ${c.priceOutputUsdPerMTok} USD per million input / output tokens. Routes the token may use: ${c.routes === null ? 'POST /v1/messages (metered) and POST /v1/messages/count_tokens (the defaults)' : c.routes.map((r) => `${r.method} ${r.path}${r.billable ? ' (metered)' : ''}`).join(', ')}. Everything else is refused (403) before any byte goes upstream. ${c.models === null ? 'The model a room asks for is NOT checked, so a dearer model is under-metered: the cap is an estimate, not a ceiling (pass --model to allow only the models those prices describe).' : `Only these models may be asked for: ${c.models.join(', ')}.`}`,
     '',
     'What the room is given for model access (set by the room driver, exactly these; no model key is among them):',
     '   ANTHROPIC_BASE_URL=http://af-egress:3128      the egress gate on the room\'s internal network; it relays to the host credential proxy',

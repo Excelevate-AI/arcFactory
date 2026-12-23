@@ -50,6 +50,13 @@ export function judgeReceiptBound(r: CheckReceipt, expected: JudgeExpectation | 
 export interface ReadinessResult {
   state: 'ready_for_owner_review' | 'not_ready';
   reasons: string[];
+  /**
+   * `reasons` split by what they ask for (plan P0 #4). `waits`: nothing is wrong yet, something simply has not happened (no candidate or checker result yet, a check
+   * still planned, a policy gate waiting for the owner). `blockers`: something is wrong or must change (a failed, blocked or stale check, a scope violation, a bad
+   * checker result, an unapproved plan). Both together are exactly `reasons`, and `state` is `ready_for_owner_review` only when both are empty: the split loosens nothing.
+   */
+  blockers: string[];
+  waits: string[];
   checkStates: Record<string, CheckState>;
   acceptanceStates: Record<string, CheckState>;
   /** Ids of the slice's required checks; lets `sliceLabel` tell a blocked gate from an optional one. */
@@ -123,10 +130,13 @@ function worst(states: CheckState[]): CheckState {
 
 export function evaluateReadiness(input: ReadinessInput): ReadinessResult {
   const reasons: string[] = [];
+  const waitReasons = new Set<string>();
+  /** A reason that only says "not done yet". */
+  const wait = (r: string): void => { reasons.push(r); waitReasons.add(r); };
   const { candidate, slice, map, policy } = input;
   // Evidence only counts against a candidate that is still the workspace head.
   const head = candidate && candidate.head === input.currentHead ? candidate.head : null;
-  if (!candidate) reasons.push(REASONS.NO_CANDIDATE);
+  if (!candidate) wait(REASONS.NO_CANDIDATE);
   else if (input.currentHead === null) reasons.push(REASONS.HEAD_UNKNOWN);
   else if (head === null) reasons.push(REASONS.STALE_CANDIDATE);
 
@@ -153,7 +163,7 @@ export function evaluateReadiness(input: ReadinessInput): ReadinessResult {
   }
   for (const id of requiredCheckIds) {
     const s = checkStates[id]!;
-    if (s !== 'pass') reasons.push(REASONS.checkNotPassing(id, s));
+    if (s !== 'pass') (s === 'planned' ? wait : (r: string) => { reasons.push(r); })(REASONS.checkNotPassing(id, s));
   }
 
   if (slice.acceptanceIds.length === 0) reasons.push(REASONS.NO_ACCEPTANCE);
@@ -162,11 +172,11 @@ export function evaluateReadiness(input: ReadinessInput): ReadinessResult {
     const ids = acceptanceItems[i]?.checkIds ?? [];
     acceptanceStates[id] = ids.length === 0 ? 'planned' : worst(ids.map((c) => checkStates[c]!));
     if (ids.length === 0) reasons.push(REASONS.acceptanceUnmapped(id));
-    else if (acceptanceStates[id] !== 'pass') reasons.push(REASONS.acceptanceNotProven(id, acceptanceStates[id]!));
+    else if (acceptanceStates[id] !== 'pass') (acceptanceStates[id] === 'planned' ? wait : (r: string) => { reasons.push(r); })(REASONS.acceptanceNotProven(id, acceptanceStates[id]!));
   });
 
   const checker = input.checkerResult;
-  if (!checker) reasons.push(REASONS.NO_CHECKER_RESULT);
+  if (!checker) wait(REASONS.NO_CHECKER_RESULT);
   else if (!isWellFormed(checker)) reasons.push(REASONS.CHECKER_MALFORMED);
   else {
     if (checker.candidateHead !== head) reasons.push(REASONS.CHECKER_WRONG_CANDIDATE);
@@ -181,11 +191,11 @@ export function evaluateReadiness(input: ReadinessInput): ReadinessResult {
     for (const p of input.guardReviewProblems ?? []) reasons.push(REASONS.guardReviewProblem(p));
   }
   if (input.scopeViolations.length > 0) reasons.push(REASONS.scopeViolations(input.scopeViolations));
-  for (const gate of input.openGates) reasons.push(REASONS.gateOpen(gate));
+  for (const gate of input.openGates) wait(REASONS.gateOpen(gate));
 
   return {
     state: reasons.length === 0 ? 'ready_for_owner_review' : 'not_ready',
-    reasons, checkStates, acceptanceStates, requiredCheckIds,
+    reasons, blockers: reasons.filter((r) => !waitReasons.has(r)), waits: reasons.filter((r) => waitReasons.has(r)), checkStates, acceptanceStates, requiredCheckIds,
   };
 }
 
