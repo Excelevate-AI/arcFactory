@@ -18,6 +18,12 @@ All notable changes are recorded here, in the style of [Keep a Changelog](https:
 - L4: the doctor now says when the room image is a mutable tag. Pinning by id is still the owner's step.
 - Not changed: a per-model price table (one price pair still covers all allowed models).
 
+### Added: owner notes and trial mode (plan P1 #11 and #8)
+
+- `arcfactory note <sliceId> "<text>"` records a short owner note that the next maker or repair attempt receives in the existing, fenced `notes` section of its pack. It is a new `owner.note` event in the private run log. It cannot change scope, checks, gates or approvals; the checker never sees it; it is not part of a proof packet.
+- `arcfactory run <sliceId> --trial [--json]` is a dry run: it makes the checks `run` makes (open gate, requirements, context budget, boundary receipt, runner, dependencies), then prints what a real run would do or why it would be refused, labelled as a simulation. It launches no role or check, creates no worktree or state directory and writes no event. Exit 0: a real run would start. Exit 2: it would be refused. It does not record a trial anywhere; that is a deliberate first version and easy to change.
+- The trial also checks the signed plan approval for product-size maps itself, because `run`'s own helper only refuses a map that carries an approval block and the controller refuses the rest.
+
 ### Added: architecture ratchet
 
 - `test/architecture/layering.test.ts` turns the module edges in `docs/DESIGN.md` into a failing test: a new cross-module import must be added to the recorded list on purpose, `domain` and `lens` import no other module, and only `cli` and `demo` may import `cli`.

@@ -264,7 +264,7 @@ export type EventType =
   | 'approval.granted' | 'approval.refused' | 'approval.waiting'
   | 'decision.queued' | 'assumption.recorded'
   | 'packet.generated' | 'packet.exported' | 'release.presented'
-  | 'lock.acquired' | 'lock.released' | 'key.created' | 'signing.key.created' | 'signing.scheme.selected' | 'boundary.receipt' | 'pack.built' | 'note';
+  | 'lock.acquired' | 'lock.released' | 'key.created' | 'signing.key.created' | 'signing.scheme.selected' | 'boundary.receipt' | 'pack.built' | 'note' | 'owner.note';
 
 /** One line of the private, append-only run log (ADR-001). */
 export interface RunEvent {
