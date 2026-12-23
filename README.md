@@ -120,7 +120,7 @@ Every command answers `arcfactory <command> --help`.
 | Document | What it is |
 |---|---|
 | [`docs/QUICKSTART.md`](docs/QUICKSTART.md) | Adopt arcFactory in an existing repository, with a paste for a coding agent |
-| [`docs/PRD.md`](docs/PRD.md), [`docs/ADR-001.md`](docs/ADR-001.md), [`docs/ADR-002.md`](docs/ADR-002.md), [`docs/ADR-003.md`](docs/ADR-003.md), [`docs/ADR-004.md`](docs/ADR-004.md) | Product requirements and decisions; ADR-004 holds the conditions for the first internal trial |
+| [`docs/PRD.md`](docs/PRD.md), [`docs/ADR-001.md`](docs/ADR-001.md), [`docs/ADR-002.md`](docs/ADR-002.md), [`docs/ADR-003.md`](docs/ADR-003.md), [`docs/ADR-004.md`](docs/ADR-004.md), [`docs/ADR-005.md`](docs/ADR-005.md) | Product requirements and decisions; ADR-005 (accepted 23 Dec 2026) supersedes ADR-004 and holds the alpha scope, accepted limits and release conditions |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | Technical design and "Known limits of this layer" |
 | [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) | Every requirement mapped to the tests that prove it, and what is partial or unverifiable |
 | [`docs/GATE0.md`](docs/GATE0.md), [`docs/GATE4-PLAN.md`](docs/GATE4-PLAN.md) | What the live Claude Code run needs; the plan to close the boundary limits |
