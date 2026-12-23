@@ -6,6 +6,19 @@ All notable changes are recorded here, in the style of [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Fixed: independent review #3, D1 to D5 (Gate 4 still not met)
+
+- D1: the newest boundary receipt now decides by its signed `checkedAt`, not by log position, so an appended copy of an old passing receipt can no longer undo a later leak. On equal times a non-passing result wins.
+- D2: an HMAC boundary receipt appended after the project selected Ed25519 is ignored (`scheme_downgrade`), as an HMAC approval already was. `docs/SIGNING.md` no longer lists this as open.
+- D3: `applyRoomFiles` checks every parent directory with `lstat` and refuses to write or delete through a link.
+- D4: `parseTar` checks directory collisions with a set instead of scanning every earlier entry, so a hostile archive can no longer stall the host.
+- D5: the rooms spend cap is documented, and worded in the run summary, as an advisory estimate; the proxy does not read the request body, so the model and its price are not checked. The model allow-list and price table are still to do.
+- Not yet fixed from review #3: the lower findings L1 to L7, and the TRACEABILITY wording for D1, D2 and L3.
+
+### Added: architecture ratchet
+
+- `test/architecture/layering.test.ts` turns the module edges in `docs/DESIGN.md` into a failing test: a new cross-module import must be added to the recorded list on purpose, `domain` and `lens` import no other module, and only `cli` and `demo` may import `cli`.
+
 ### Added: backlog work after PR4 (R3, A1, D1, P2, P3)
 
 - CI: a `live-docker` job on Ubuntu pulls `node:22-alpine` and `node:22-bookworm`, runs the four live Docker test files and fails if any of their tests was skipped, left `todo` or cancelled, then runs `arcfactory attacks`. It measures the room driver on one GitHub-hosted Ubuntu runner and says nothing about Windows 11 or Gate 4. The job was added without a run: its first result will be on the next pull request.
