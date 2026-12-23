@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { exportPacket, verifyStagedPacket } from '../packet/index.ts';
+import type { ExportOptions as ExportPacketOptions } from '../packet/index.ts';
 import type { Manifest, Packet } from '../packet/index.ts';
 import { decideAction, verifyApproval } from '../policy/index.ts';
 import type { ActionRequest } from '../policy/index.ts';
@@ -14,6 +15,8 @@ export interface ExportRequest {
   approval?: Approval;
   /** Shown the manifest and the exact output directory before anything is written. */
   confirmManifest: (manifest: Manifest, destination: string) => boolean | Promise<boolean>;
+  /** Passed to the packet export: returns a signed attestation to write beside the packet, or null for none. */
+  attest?: ExportPacketOptions['attest'];
 }
 
 export type ExportOutcome =
@@ -100,6 +103,7 @@ export async function exportSlicePacket(deps: ControllerDeps, outcome: RunOutcom
     const exported = await exportPacket(packet, {
       destination: req.destination, approvedDestinations: deps.policy.exportDestinations, projectId: deps.map.projectId,
       ...(approval ? { approval } : {}),
+      ...(req.attest ? { attest: req.attest } : {}),
       confirmManifest: async (manifest, shown) => {
         if (!(await req.confirmManifest(manifest, shown))) return false;
         const i = store!.intend({ runId: outcome.runId, sliceId: outcome.sliceId, kind: 'packet.export', target: shown, idempotencyKey: key, data: { head: candidate.head } });

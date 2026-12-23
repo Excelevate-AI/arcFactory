@@ -138,3 +138,16 @@ export function refusedForUnsignedPlan(io: Io, map: ProjectMap, ledger: Approval
   reportFailure(io, { error: `plan revision ${map.revision} is not approved: ${state.reason}`, stage, workChanged: 'no', next: planApproveRepair(map) });
   return true;
 }
+
+/**
+ * The Ed25519 signer for an attestation (plan item 15), or why there is none. An attestation is only made when the owner selected Ed25519:
+ * HMAC cannot be verified by anyone who does not hold the secret, so it never signs one. Never falls back, never prints key material.
+ */
+export async function attestationSigner(io: Io, ctx: ProjectCtx): Promise<{ signer: { keyId: string; signBytes(data: Uint8Array): string } } | { note: string }> {
+  const scheme = signingTimeline(ctx);
+  if (!scheme.ok || scheme.timeline.current !== 'ed25519') return { note: 'No attestation was written: this project signs with HMAC. Run "arcfactory keys select ed25519" to get a signed attestation.intoto.json beside the packet.' };
+  if (scheme.timeline.keyUnavailable) return { note: 'No attestation was written: the Ed25519 key this project selected is not available here.' };
+  const loaded = await loadEd25519Signer({ stateDir: ctx.stateDir, seal: sealSettings(io) });
+  if (!loaded.ok) return { note: `No attestation was written: the Ed25519 key could not be used (${loaded.errors.join('; ')}).` };
+  return { signer: loaded.value.signer };
+}

@@ -5,7 +5,7 @@ import { fail, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { Approval } from '../domain/types.ts';
 import { renderJson, renderMarkdown } from './render.ts';
-import type { Manifest, Packet } from './types.ts';
+import type { Manifest, Packet, PacketJson } from './types.ts';
 
 export interface ExportOptions {
   destination: string;
@@ -17,6 +17,11 @@ export interface ExportOptions {
   approval?: Approval;
   /** Shown the manifest and the exact output directory BEFORE anything is written. */
   confirmManifest: (manifest: Manifest, destination: string) => boolean | Promise<boolean>;
+  /**
+   * Optional (plan item 15): returns the text of a signed attestation about the packet as it will be exported. It is written next to the packet and
+   * listed in the manifest the owner confirms. Absent (or null): no attestation file.
+   */
+  attest?: (files: { json: PacketJson; jsonText: string; markdown: string }) => string | null;
 }
 
 export interface ExportResult { directory: string; files: string[] }
@@ -163,8 +168,14 @@ export async function exportPacket(staged: Packet, opts: ExportOptions): Promise
   }
 
   // The approval in hand satisfies the export approval the staged packet still lists as pending.
-  const packet = opts.approval ? settleExportApproval(staged, [path.resolve(opts.destination), realDest]) : staged;
+  let packet = opts.approval ? settleExportApproval(staged, [path.resolve(opts.destination), realDest]) : staged;
   bodies = bodiesOf(packet);
+  const attested = opts.attest?.({ json: packet.json, jsonText: bodies['proof-packet.json']!, markdown: bodies['proof-packet.md']! });
+  if (attested) {
+    const f = { path: 'attestation.intoto.json', digest: sha256Hex(attested), bytes: Buffer.byteLength(attested, 'utf8'), redactions: 0 };
+    packet = { ...packet, manifest: { ...packet.manifest, files: [...packet.manifest.files, f] } };
+    bodies = { ...bodiesOf(packet), [f.path]: attested };
+  }
   if (!(await opts.confirmManifest(packet.manifest, outDir))) return fail('manifest not confirmed; nothing written');
 
   try {
