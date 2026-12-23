@@ -6,6 +6,10 @@ All notable changes are recorded here, in the style of [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Fixed: image pinning (review #3 L4)
+
+- The rooms launcher refuses a room or gate image that is only a tag, and checks that docker reports the pinned id. The ids are in the runner digest, so a swapped image voids the boundary receipt. `runner-profile rooms --resolve-images` pins both from your local docker. Existing tag profiles must be regenerated and measured again; see `docs/ROOMS.md`.
+
 ### Added: spend cap (plan item 9)
 
 - Run-level spend cap: optional `maxSpendUsd` in the project recipe stops a run before the next maker call once the recorded estimated spend reaches it. Bridge results may carry `usage`; the rooms launcher writes the proxy's meter into it (`source: proxy`), and a runner's own report is labelled `source: runner`. See `docs/ROOMS.md`.
@@ -23,7 +27,7 @@ All notable changes are recorded here, in the style of [Keep a Changelog](https:
 - D5: new `runner-profile rooms --model <name>` (repeatable) makes the credential proxy refuse any model not listed, so the single price pair describes every call; cache-write tokens are priced at an upper-bound multiplier. Without `--model` the cap is still an estimate, and the run summary and generated text say so.
 - L5: the proxy reads each request body in full, with a size cap (413) and a deadline (408), before the call joins the queue.
 - L1, L2, L3, L6, L7: a test that fails on a dynamic import in the launcher closure, verdict ids checked against the approved suite, provider wording, a clear hard-link message, and removal of a copy a room made unreadable.
-- L4: the doctor now says when the room image is a mutable tag. Pinning by id is still the owner's step.
+- L4: the doctor now says when the room image is a mutable tag. (Superseded below: the launcher now refuses a tag.)
 - Not changed: a per-model price table (one price pair still covers all allowed models).
 
 ### Added: owner notes and trial mode (plan P1 #11 and #8)

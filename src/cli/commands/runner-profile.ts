@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { cleanText } from '../../adopt/safe.ts';
 import { buildDockerProfile, buildRoomsProfile, closureDigest, DEFAULTS, profileSources, renderDockerfile, renderProfileText, renderRoomsDockerfile, renderRoomsText, ROOMS_DEFAULTS, roomsProfileSources } from '../../runner-profile/index.ts';
+import { isPinnedImage } from '../../runner-profile/rooms-config.ts';
+import { localImageId } from '../../runner-profile/rooms-images.ts';
 import type { RoomsRoute } from '../../runner-profile/index.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import { reportFailure } from '../errors.ts';
@@ -22,6 +24,7 @@ export const usage = [
   'Exit 0: printed (and written, with --write). Exit 1: a file in the way, or the write failed. Exit 3: usage mistake.',
   '',
   'usage: arcfactory runner-profile rooms --price-input-usd-per-mtok <n> --price-output-usd-per-mtok <n> [--key-env <NAME>] [--spend-cap-usd <n>] [--image <ref>] [--gate-image <ref>]',
+  '                                       [--resolve-images]',
   '                                       [--route <METHOD:/path[:billable]>]... [--model <name>]... [--upstream-url <origin>] [--proxy-listen-host <docker-bridge|ip>] [--max-seconds <n>]',
   '                                       [--memory <size>] [--pids <n>] [--cpus <n>] [--base-image <ref>] [--container-command <json array>] [--json] [--write <dir>]',
   '',
@@ -36,11 +39,11 @@ export const usage = [
 const OPTIONS = {
   image: { type: 'string' }, uid: { type: 'string' }, memory: { type: 'string' }, pids: { type: 'string' }, cpus: { type: 'string' }, 'max-seconds': { type: 'string' },
   'egress-network': { type: 'string' }, 'base-image': { type: 'string' }, 'container-command': { type: 'string' }, json: { type: 'boolean' }, write: { type: 'string' },
-  'gate-image': { type: 'string' }, 'key-env': { type: 'string' }, 'spend-cap-usd': { type: 'string' }, 'price-input-usd-per-mtok': { type: 'string' }, 'price-output-usd-per-mtok': { type: 'string' },
+  'gate-image': { type: 'string' }, 'resolve-images': { type: 'boolean' }, 'key-env': { type: 'string' }, 'spend-cap-usd': { type: 'string' }, 'price-input-usd-per-mtok': { type: 'string' }, 'price-output-usd-per-mtok': { type: 'string' },
   route: { type: 'string', multiple: true }, model: { type: 'string', multiple: true }, 'upstream-url': { type: 'string' }, 'proxy-listen-host': { type: 'string' },
 } as const;
 const DOCKER_ONLY = ['uid', 'egress-network'] as const;
-const ROOMS_ONLY = ['gate-image', 'key-env', 'spend-cap-usd', 'price-input-usd-per-mtok', 'price-output-usd-per-mtok', 'route', 'model', 'upstream-url', 'proxy-listen-host'] as const;
+const ROOMS_ONLY = ['gate-image', 'resolve-images', 'key-env', 'spend-cap-usd', 'price-input-usd-per-mtok', 'price-output-usd-per-mtok', 'route', 'model', 'upstream-url', 'proxy-listen-host'] as const;
 const NUMBER = /^\d{1,7}(?:\.\d{1,6})?$/;
 
 
@@ -155,9 +158,23 @@ async function runRooms(p: { values: Record<string, unknown>; positionals: strin
   const src = roomsProfileSources();
   let closure: string;
   try { closure = closureDigest(src.launcherPath); } catch (e) { return reportFailure(io, { error: `the launcher's source could not be pinned: ${(e as Error).message}`, stage: 'runner-profile', workChanged: 'no', next: 'Check that this arcFactory checkout is complete, then run the command again.' }); }
+  // --resolve-images: ask the local docker for the id of each image that is only a tag, so the block names the content (review #3, L4). Read-only, never pulls.
+  let image = str('image');
+  let gateImage = str('gate-image');
+  const resolved: string[] = [];
+  if (v['resolve-images'] === true) {
+    const lookup = io.localImageId ?? ((ref: string) => localImageId(ref));
+    for (const [flag, ref] of [['--image', image ?? ROOMS_DEFAULTS.image], ['--gate-image', gateImage ?? ROOMS_DEFAULTS.gateImage]] as const) {
+      if (isPinnedImage(ref)) continue;
+      const id = await lookup(ref);
+      if (id === null) return reportFailure(io, { error: `could not resolve ${cleanText(ref)} to an image id: it is not present locally or docker did not answer`, stage: 'runner-profile', workChanged: 'no', next: `Build or load the image first (nothing here pulls), then run the command again; or pass ${flag} sha256:<id> yourself.` });
+      resolved.push(`${ref} -> ${id}`);
+      if (flag === '--image') image = id; else gateImage = id;
+    }
+  }
   const built = buildRoomsProfile({
     launcherPath: src.launcherPath, closure, platform: io.platform,
-    ...(str('image') !== undefined ? { image: str('image')! } : {}), ...(str('gate-image') !== undefined ? { gateImage: str('gate-image')! } : {}),
+    ...(image !== undefined ? { image } : {}), ...(gateImage !== undefined ? { gateImage } : {}),
     ...(str('key-env') !== undefined ? { keyEnv: str('key-env')! } : {}), ...(cap !== undefined ? { spendCapUsd: cap } : {}),
     ...(pin !== undefined ? { priceInputUsdPerMTok: pin } : {}), ...(pout !== undefined ? { priceOutputUsdPerMTok: pout } : {}),
     ...(routes.length > 0 ? { routes } : {}), ...(models.length > 0 ? { models } : {}), ...(upstream ? { upstream } : {}), ...(str('proxy-listen-host') !== undefined ? { listenHost: str('proxy-listen-host')! } : {}),
@@ -185,9 +202,9 @@ async function runRooms(p: { values: Record<string, unknown>; positionals: strin
     wrote = `${files.map((f) => f.name).join(', ')} in ${dir}`;
   }
   if (v['json'] === true) {
-    io.stdout.write(`${JSON.stringify({ schemaVersion: 1, profile: 'rooms', boundaryGuarantee: false, gate4Met: false, keyEnv: profile.config.keyEnv, runner: profile.runner, digest: profile.digest, warnings: profile.warnings, dockerfile, wrote: wrote ?? null }, null, 2)}\n`);
+    io.stdout.write(`${JSON.stringify({ schemaVersion: 1, profile: 'rooms', boundaryGuarantee: false, gate4Met: false, keyEnv: profile.config.keyEnv, runner: profile.runner, digest: profile.digest, warnings: profile.warnings, dockerfile, wrote: wrote ?? null, ...(resolved.length > 0 ? { resolvedImages: resolved } : {}) }, null, 2)}\n`);
     return 0;
   }
-  io.stdout.write(renderRoomsText({ profile, dockerfile, ...(wrote !== undefined ? { wroteTo: wrote } : {}) }));
+  io.stdout.write(`${resolved.length > 0 ? `Pinned by id (read from your local docker, nothing pulled): ${resolved.join('; ')}\n\n` : ''}${renderRoomsText({ profile, dockerfile, ...(wrote !== undefined ? { wroteTo: wrote } : {}) })}`);
   return 0;
 }

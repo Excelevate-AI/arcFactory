@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { digestOf } from '../domain/digest.ts';
 import type { RunnerBlock } from './docker.ts';
-import { ROOM_USER, ROOM_WORKDIR, ROOMS_DEFAULTS, RUNNER_LABEL, parseRoomsArgs, renderRoomsArgs, validateRoomsConfig } from './rooms-config.ts';
+import { isPinnedImage, ROOM_USER, ROOM_WORKDIR, ROOMS_DEFAULTS, RUNNER_LABEL, parseRoomsArgs, renderRoomsArgs, validateRoomsConfig } from './rooms-config.ts';
 import type { RoomsConfig, RoomsRoute } from './rooms-config.ts';
 
 /**
@@ -83,7 +83,7 @@ export function buildRoomsProfile(o: RoomsProfileOptions): RoomsBuilt {
   if (!back.ok) return { ok: false, errors: back.problems.map((p) => `internal: the generated profile fails its own validator: ${p}`) };
 
   const warnings: string[] = [];
-  if (!config.image.includes('sha256:')) warnings.push(`The image "${config.image}" is a tag, which can be rebuilt without changing this block or the runner digest. After building, pin it by id (docker image inspect --format "{{.Id}}" ${config.image}) and pass --image sha256:<id>, so a receipt names this exact image.`);
+  if (!isPinnedImage(config.image) || !isPinnedImage(config.gateImage)) warnings.push(`The image reference(s) ${[config.image, config.gateImage].filter((r) => !isPinnedImage(r)).map((r) => `"${r}"`).join(' and ')} are tags, which can be rebuilt or repointed without changing this block or the runner digest, so the launcher REFUSES to run a tag (review #3, L4). After building, regenerate with --resolve-images (or pass --image sha256:<id> and --gate-image sha256:<id>): the ids then enter the runner digest a boundary receipt is bound to, and a different image voids the receipt.`);
   if (config.listenHost === 'docker-bridge') warnings.push('The credential proxy listens on the default docker bridge gateway address (resolved at each start), because on Linux the egress gate reaches the host there. Every container on that bridge can reach that port; each request still needs a valid session token, and the key is added only for those.');
   if (config.listenHost === '127.0.0.1' && platform === 'linux') warnings.push('proxy-listen-host 127.0.0.1: on Linux the egress gate reaches the host at the bridge gateway address, not at the host loopback, so a proxy bound to 127.0.0.1 is NOT reachable from a room. Use docker-bridge (or the bridge address) on Linux.');
   if (platform !== 'linux') warnings.push(`This text was generated on ${platform}. The rooms profile was measured on Linux only; on Docker Desktop the default proxy-listen-host is 127.0.0.1 (host.docker.internal reaches the host loopback there), and that path is UNTESTED here.`);
@@ -149,7 +149,7 @@ export function renderRoomsText(i: RoomsRenderInput): string {
     '2. Build the image from a directory holding this Dockerfile and probe-maker.ts (--write <dir> writes both, plus runner.json, and nothing else):',
     ...i.dockerfile.trimEnd().split('\n').map((l) => `   | ${l}`),
     `   docker build -t ${c.image.startsWith('sha256:') ? ROOMS_DEFAULTS.image : c.image} <dir>`,
-    `   The gate image (${c.gateImage}) and the room image must already exist locally: nothing here pulls. Then pin the room image by id and regenerate with --image sha256:<id>.`,
+    `   The gate image (${c.gateImage}) and the room image must already exist locally: nothing here pulls. Then pin both by id and regenerate with --resolve-images (or --image sha256:<id> --gate-image sha256:<id>): the launcher refuses a tag.`,
     '',
     `3. Export the key in the shell that runs arcFactory, e.g.  export ${c.keyEnv}=...  (never put it in project.json or a file in the repository).`,
     '4. Measure it: arcfactory boundary-check --dry (digest and probes), then arcfactory boundary-check --yes-risk. (boundary-check starts the launcher, so the key variable must be set for it too; the stand-in does not use the key.)',

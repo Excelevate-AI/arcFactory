@@ -17,6 +17,10 @@ export interface FakeContainer {
   /** Everything copied in by `cp -a - name:/` (tar entry paths), for assertions. */
   copiedIn: string[];
 }
+/** The image ids the launcher tests pin: the room image and the gate image. */
+export const ROOM_IMAGE_ID = `sha256:${'a'.repeat(64)}`;
+export const GATE_IMAGE_ID = `sha256:${'b'.repeat(64)}`;
+
 export interface ExecCall { container: FakeContainer; cmd: string[]; input: string; user: string | undefined; workdir: string | undefined; env: Record<string, string> }
 export type ExecHandler = (call: ExecCall) => Promise<Partial<ExecResult>> | Partial<ExecResult>;
 
@@ -27,6 +31,8 @@ export interface FakeDocker {
   /** Every docker call: argv plus the stdin it was given (a Buffer is shown as its length). */
   calls: Array<{ args: string[]; input: string | number | undefined }>;
   images: Set<string>;
+  /** What `docker image inspect` reports for a reference; a reference not listed reports itself when it is an id, else a fixed id. */
+  ids: Map<string, string>;
   failOn: Set<string>;
   onExec: ExecHandler;
   gateway: string;
@@ -39,7 +45,7 @@ export interface FakeDocker {
 
 export function fakeDocker(over: Partial<Pick<FakeDocker, 'images' | 'onExec' | 'gateway'>> = {}): FakeDocker {
   const f: FakeDocker = {
-    containers: new Map(), networks: new Map(), calls: [], images: over.images ?? new Set(['arcfactory-rooms-maker:local', 'node:22-alpine']), failOn: new Set(),
+    containers: new Map(), networks: new Map(), calls: [], images: over.images ?? new Set(['arcfactory-rooms-maker:local', 'node:22-alpine', ROOM_IMAGE_ID, GATE_IMAGE_ID]), ids: new Map(), failOn: new Set(),
     onExec: over.onExec ?? (() => ({ code: 0, stdout: '{}\n' })), gateway: over.gateway ?? '127.0.0.1', everything: [],
     verbs: () => f.calls.map((c) => c.args[0] === 'network' ? `network ${c.args[1]}` : c.args[0]!),
     text: () => f.everything.join('\n'),
@@ -60,7 +66,7 @@ export function fakeDocker(over: Partial<Pick<FakeDocker, 'images' | 'onExec' | 
     switch (verb) {
       case 'image': {
         const img = args[args.length - 1]!;
-        return f.images.has(img) ? ok('sha256:' + 'c'.repeat(64) + '\n') : bad(`Error response from daemon: No such image: ${img}`);
+        return f.images.has(img) ? ok(`${f.ids.get(img) ?? (img.startsWith('sha256:') ? img : `sha256:${'c'.repeat(64)}`)}\n`) : bad(`Error response from daemon: No such image: ${img}`);
       }
       case 'network inspect': return ok(`${f.gateway}\n`);
       case 'network create': { f.networks.set(args[args.length - 1]!, { labels: labelsOf(args), args }); return ok('net\n'); }

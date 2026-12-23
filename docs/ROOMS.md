@@ -37,6 +37,14 @@ Spend is metered from the response's usage numbers and capped, but the cap is **
 
 The key lives only in the proxy's closure. It is not in an event, a response, a header or the proxy object. `events` records what was allowed and refused and holds no token.
 
+## Images are pinned by id (review #3, L4)
+
+The launcher refuses to start unless the room image and the gate image are named by content: a local image id (`sha256:<64 hex>`) or a repository digest (`name@sha256:<64 hex>`). A tag is refused with the commands that fix it. The ids are arguments in the `runner` block, so they are part of the runner digest a boundary receipt is bound to: a different image is a different digest and the old receipt no longer matches. For an id the launcher also asks docker for that image and refuses if docker reports a different id, and the room runs the id, not a tag, so a tag that moves between the check and the start cannot change what runs.
+
+`arcfactory runner-profile rooms ... --resolve-images` asks your local docker for the id of each tag (read-only, never pulls) and prints the block with the ids. **Existing profiles:** a block that names a tag stops working until you regenerate it with `--resolve-images`, put it in `.arcfactory/project.json`, and run `arcfactory boundary-check` again (the digest changed, so the old receipt reads as not matching). Nothing else about a profile or a receipt changes. `arcfactory doctor` says so.
+
+What this does not do: it trusts the image as built (no provenance or signature check), and a registry digest is trusted as docker resolves it.
+
 ## Run-level spend cap (`maxSpendUsd`)
 
 Set `maxSpendUsd` in `.arcfactory/project.json` to stop a run on spend. After every role call that returns a result the controller records a `role.usage` event, and before each maker attempt it adds them up; once the total reaches the cap the run stops as blocked, with the figure and the cap in the reason, and no further maker call is made. Raise the cap and run the slice again to go on.

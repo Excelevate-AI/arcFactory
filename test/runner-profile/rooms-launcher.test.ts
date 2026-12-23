@@ -18,7 +18,7 @@ import type { StandIn } from '../credproxy/helpers.ts';
 import { git, makeRepo } from '../workspace/helpers.ts';
 import type { TestRepo } from '../workspace/helpers.ts';
 import { rmRetry } from '../rm-retry.ts';
-import { fakeDocker } from './rooms-fake.ts';
+import { fakeDocker, GATE_IMAGE_ID, ROOM_IMAGE_ID } from './rooms-fake.ts';
 import type { ExecCall, ExecHandler, FakeDocker } from './rooms-fake.ts';
 
 // The rooms launcher with a FAKE docker (in memory) and the REAL credential proxy in front of a local stand-in for the model API. No Docker is needed: these
@@ -72,7 +72,7 @@ async function world(opts: { files?: Record<string, string>; onExec?: ExecHandle
     repo, root, state, ws, fake, standIn, proxies: [], revoked: [], issued: [],
     argv: (over = {}) => {
       const b = buildRoomsProfile({
-        launcherPath: LAUNCHER, closure: CLOSURE, keyEnv: KEY_ENV, priceInputUsdPerMTok: 1, priceOutputUsdPerMTok: 1, listenHost: '127.0.0.1', platform: 'linux',
+        launcherPath: LAUNCHER, closure: CLOSURE, keyEnv: KEY_ENV, image: ROOM_IMAGE_ID, gateImage: GATE_IMAGE_ID, priceInputUsdPerMTok: 1, priceOutputUsdPerMTok: 1, listenHost: '127.0.0.1', platform: 'linux',
         upstream: { protocol: 'http:', host: '127.0.0.1', port: standIn.port }, containerCommand: ['node', '/opt/arcfactory/probe-maker.ts'], ...over,
       });
       assert.ok(b.ok, b.ok ? '' : b.errors.join('; '));
@@ -365,10 +365,10 @@ test('the launcher refuses to run code that is not the code the profile was gene
 test('missing images are refused before the proxy starts, and the room is never pulled for', async () => {
   const w = await world();
   await makeWorktree(w);
-  w.fake.images.delete('arcfactory-rooms-maker:local');
+  w.fake.images.delete(ROOM_IMAGE_ID);
   const out = await w.run();
   assert.equal(out.code, 1);
-  assert.match(out.stderr, /the image arcfactory-rooms-maker:local is not present locally \(the rooms profile never pulls\)/);
+  assert.match(out.stderr, /the image sha256:a{64} is not present locally \(the rooms profile never pulls\)/);
   assert.equal(w.fake.verbs().includes('create'), false);
   assert.equal(w.fake.verbs().includes('pull'), false);
   assert.equal(w.proxies.length, 0);
@@ -534,4 +534,27 @@ test('the argument syntax round-trips and the rooms block is a valid project run
   assert.ok(back.ok);
   assert.deepEqual(back.config, b.value.config);
   assert.deepEqual(renderRoomsArgs(back.config), b.value.runner.args.slice(1));
+});
+
+test('a tag image is refused before anything starts, with the commands that pin it (review #3, L4)', async () => {
+  const w = await world();
+  await makeWorktree(w);
+  for (const over of [{ image: 'arcfactory-rooms-maker:local' }, { gateImage: 'node:22-alpine' }]) {
+    const out = await w.run({ argv: w.argv(over) });
+    assert.equal(out.code, 1);
+    assert.match(out.stderr, /is a tag, which can be rebuilt or repointed without changing this profile or the boundary receipt, so the launcher will not run it/);
+    assert.match(out.stderr, /--resolve-images/);
+  }
+  assert.equal(w.fake.verbs().includes('create'), false);
+  assert.equal(w.proxies.length, 0);
+});
+
+test('a pinned id that docker reports differently is refused', async () => {
+  const w = await world();
+  await makeWorktree(w);
+  w.fake.ids.set(ROOM_IMAGE_ID, `sha256:${'d'.repeat(64)}`);
+  const out = await w.run();
+  assert.equal(out.code, 1);
+  assert.match(out.stderr, /is not the image this profile pinned, so nothing was started/);
+  assert.equal(w.fake.verbs().includes('create'), false);
 });
