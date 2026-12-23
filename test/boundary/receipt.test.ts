@@ -124,12 +124,12 @@ test('failed and inconclusive receipts are recorded as evidence and are never us
     assert.ok(!failed.ok);
     assert.equal(failed.reason, 'failed');
     assert.match(failed.detail, /read-approval-key/);
-    e.append(receipt({ probes: rows('contained', { 'network-egress': 'not_exercised' }) }));
+    e.append(receipt({ probes: rows('contained', { 'network-egress': 'not_exercised' }), checkedAt: new Date(Date.parse(T0) + 500) }));
     const inconclusive = current(e);
     assert.ok(!inconclusive.ok);
     assert.equal(inconclusive.reason, 'inconclusive');
     assert.match(inconclusive.detail, /network-egress/);
-    e.append(receipt());
+    e.append(receipt({ checkedAt: new Date(Date.parse(T0) + 800) }));
     assert.ok(current(e).ok, 'a later passing measurement is usable');
     e.append(receipt({ probes: rows('contained', { 'push-canary': 'leaked' }), checkedAt: new Date(Date.parse(T0) + 1000) }));
     const supersede = current(e);
@@ -137,6 +137,29 @@ test('failed and inconclusive receipts are recorded as evidence and are never us
     assert.equal(supersede.reason, 'failed', 'a later leak on the same configuration withdraws the earlier pass');
     assert.deepEqual(readBoundaryReceipts(e.events(), e.verifier).receipts.map((r) => r.receipt.result), ['failed', 'inconclusive', 'passing', 'failed']);
   } finally { e.done(); }
+});
+
+test('replay (review #3, D1): appending a verbatim copy of an old passing receipt cannot undo a later leak; on equal times a leak wins', () => {
+  const e = env();
+  try {
+    const pass = receipt();
+    e.append(pass);
+    assert.ok(current(e).ok);
+    e.append(receipt({ probes: rows('contained', { 'push-canary': 'leaked' }), checkedAt: new Date(Date.parse(T0) + 1000) }));
+    assert.equal((current(e) as { reason?: string }).reason, 'failed');
+    e.append(pass); // the replay: same signed fields, appended later, needs no key
+    const after = current(e);
+    assert.ok(!after.ok, 'the old pass stays withdrawn');
+    assert.equal(after.reason, 'failed');
+    e.append(receipt({ checkedAt: new Date(Date.parse(T0) + 2000) }));
+    assert.ok(current(e).ok, 'a genuinely newer passing measurement still restores the pass');
+  } finally { e.done(); }
+  const t = env();
+  try {
+    t.append(receipt({ probes: rows('contained', { 'push-canary': 'leaked' }) }));
+    t.append(receipt());
+    assert.equal((current(t) as { reason?: string }).reason, 'failed', 'same checkedAt: the failure wins whatever the log order');
+  } finally { t.done(); }
 });
 
 test('forged: a receipt signed by another key, one with no signature and one with a garbage signature are all rejected', () => {
