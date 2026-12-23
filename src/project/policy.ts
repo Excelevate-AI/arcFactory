@@ -38,7 +38,7 @@ function readStrings(raw: Obj, key: string, errors: string[]): string[] {
 
 const TOP_KEYS = [
   'projectId', 'arcstackVersion', 'checks', 'maxAttempts', 'maxRepeatedFindings', 'sliceWallClockMs',
-  'allowPush', 'allowDraftPr', 'exportDestinations', 'includeInPacket', 'runner', 'releaseAuthority', 'repositoryClass', 'contextBudgetBytes',
+  'allowPush', 'allowDraftPr', 'exportDestinations', 'includeInPacket', 'runner', 'releaseAuthority', 'repositoryClass', 'contextBudgetBytes', 'maxSpendUsd',
 ];
 export const REPOSITORY_CLASSES: readonly RepositoryClass[] = ['fictional', 'internal', 'client', 'public'];
 const RUNNER_KEYS = ['command', 'args', 'timeoutMs'];
@@ -198,6 +198,11 @@ export function validatePolicy(raw: unknown): Result<ProjectPolicy> {
     if (typeof budget !== 'number' || !Number.isInteger(budget) || budget < PACK_BUDGET.min || budget > PACK_BUDGET.max) {
       errors.push(`contextBudgetBytes: must be a whole number of bytes from ${PACK_BUDGET.min} to ${PACK_BUDGET.max} (the default is ${PACK_BUDGET.default})`);
     } else policy.contextBudgetBytes = budget;
+  }
+  const spend = raw['maxSpendUsd'];
+  if (spend !== undefined) {
+    if (typeof spend !== 'number' || !Number.isFinite(spend) || spend <= 0 || spend > 100_000) errors.push('maxSpendUsd: must be a positive number of US dollars, at most 100000');
+    else policy.maxSpendUsd = spend;
   }
   return errors.length > 0 ? fail(...errors) : ok(policy);
 }

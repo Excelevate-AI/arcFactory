@@ -273,7 +273,7 @@ async function runInner(input: RoomsRunInput, secrets: string[]): Promise<RunOut
       onToken: (t) => { secrets.push(t); },
     });
     cleanup = attempt.cleanupError;
-    result = await finish(attempt.outcome, { staged: { role, ws }, cfg, snapshotPaths, gitFileBefore, env: childEnv, proxy });
+    result = withProxyUsage(await finish(attempt.outcome, { staged: { role, ws }, cfg, snapshotPaths, gitFileBefore, env: childEnv, proxy }), proxy);
   } finally {
     // The room and its token are already gone (runRoomAttempt); this is the belt for a failure that happened mid-way, then the proxy closes.
     try { await driver.sweep(RUN_LABEL_KEY, runId); } catch (e) { cleanup = `${cleanup === null ? '' : `${cleanup}; `}sweep failed: ${(e as Error).message}`; }
@@ -282,6 +282,22 @@ async function runInner(input: RoomsRunInput, secrets: string[]): Promise<RunOut
   const spent = `rooms: ${proxy.usage.requests} model call(s) through the proxy, an estimated $${proxy.spentUsd.toFixed(4)} metered against the advisory $${cfg.spendCapUsd} cap${proxy.capExceeded ? ' (the cap was reached or a call could not be metered)' : ''}; ${proxy.events.filter((e) => e.kind === 'deny').length} request(s) refused`;
   const warn = cleanup === null ? '' : `warning: room cleanup did not finish (${cleanup}). Remove what is left with: node ${launcherFile} --sweep\n`;
   return { code: result.code, stdout: result.stdout, stderr: `${warn}${result.stderr}${spent}\n` };
+}
+
+/**
+ * The launcher, not the room, says what the room's model calls cost: the proxy's meter is written into the result's `usage`
+ * and replaces anything the room printed there. A result that is not a JSON object is passed through unchanged.
+ */
+function withProxyUsage(out: RunOutput, proxy: CredentialProxy): RunOutput {
+  if (out.code !== 0) return out;
+  let v: unknown;
+  try { v = JSON.parse(out.stdout); } catch { return out; }
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return out;
+  (v as Record<string, unknown>)['usage'] = {
+    requests: proxy.usage.requests, inputTokens: proxy.usage.inputTokens, outputTokens: proxy.usage.outputTokens,
+    estimatedUsd: Number(proxy.spentUsd.toFixed(6)), source: 'proxy',
+  };
+  return { ...out, stdout: `${JSON.stringify(v)}\n` };
 }
 
 async function finish(

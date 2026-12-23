@@ -429,3 +429,11 @@ Written by the implementer. The reviewer has not re-checked these fixes, and **G
 | L5 proxy availability | fixed | `test/credproxy/proxy.test.ts` | The request body is read in full, capped (8 MiB default, 413) and timed (60 s, 408) before the call joins the queue, so a slow or huge body no longer holds the one model slot. The queue itself is still one call at a time. |
 | L6 hard-link failure text | fixed | `test/rooms/tar.test.ts` | Error now says why. |
 | L7 `copyOut` check leaves a copy behind | fixed | `test/rooms/tar.test.ts` (runs only as a non-root POSIX user; run once as `nobody` here) | Best-effort removal opens directories first. |
+
+## Upgrade plan items 5, 6 and 9
+
+| Item | Status | Where |
+|---|---|---|
+| 5. A blocked maker asks a question with 2 to 4 options; `arcfactory answer <id> <n>` resolves it; `approve` still refuses it | covered | `test/cli/answer.test.ts` |
+| 6. Repair kind (`ci_fix`, `changes`) in the `repair.requested` event and the maker brief. Per-kind caps and a `conflict` kind are not built | partial | `test/controller/repair.test.ts`, `test/readiness/taxonomy.test.ts` |
+| 9. `maxSpendUsd` stops a run before the next maker call; `usage` on bridge results; rooms launcher writes the proxy meter. Estimate only, checked between attempts, per run, not for runners that report nothing | covered, with the limits stated | `test/controller/repair.test.ts`, `test/bridge/schema.test.ts`, `test/runner-profile/rooms-launcher.test.ts`, `test/project/validate-policy.test.ts`, `docs/ROOMS.md` |

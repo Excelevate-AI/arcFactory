@@ -120,6 +120,8 @@ export interface ProjectPolicy {
   repositoryClass?: RepositoryClass;
   /** Bytes of context a role's slice pack may take (`PACK_BUDGET`: 2048 to 262144, default 16384). Binding sections that do not fit are an error, never cut. */
   contextBudgetBytes?: number;
+  /** Optional owner cap, in USD, on the estimated model spend of one run. The controller stops before the next role call once the recorded spend reaches it. Absent: no run-level cap. */
+  maxSpendUsd?: number;
 }
 
 /** Bounds on a slice pack's byte budget (src/pack). A project sets `contextBudgetBytes` in `.arcfactory/project.json`; the CLI takes `--bytes`. */
@@ -264,7 +266,7 @@ export type EventType =
   | 'approval.granted' | 'approval.refused' | 'approval.waiting'
   | 'decision.queued' | 'assumption.recorded'
   | 'packet.generated' | 'packet.exported' | 'release.presented'
-  | 'lock.acquired' | 'lock.released' | 'key.created' | 'signing.key.created' | 'signing.scheme.selected' | 'boundary.receipt' | 'pack.built' | 'note' | 'owner.note';
+  | 'lock.acquired' | 'lock.released' | 'key.created' | 'signing.key.created' | 'signing.scheme.selected' | 'boundary.receipt' | 'pack.built' | 'note' | 'owner.note' | 'role.usage';
 
 /** One line of the private, append-only run log (ADR-001). */
 export interface RunEvent {

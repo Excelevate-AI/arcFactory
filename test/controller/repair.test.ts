@@ -94,3 +94,29 @@ test('the injected clock enforces the slice wall clock: no further maker call af
     assert.deepEqual(out.findings.map((f) => f.summary), ['slow bug']);
   } finally { p.cleanup(); }
 });
+
+const USAGE = { requests: 3, inputTokens: 1000, outputTokens: 200, estimatedUsd: 0.6, source: 'proxy' as const };
+const spending: Step = (inv) => ({ ...(distinct()(inv) as object), usage: USAGE }) as never;
+
+test('maxSpendUsd stops the run before the next maker call and says so; the spend is recorded per call', async () => {
+  const r = roles({ maker: spending, checker: checkerFinds('bug that needs another try') });
+  const p = makeProject({ runner: r.runner, policy: basePolicy({ maxAttempts: 6, maxRepeatedFindings: 6, maxSpendUsd: 1 }) });
+  try {
+    const out = await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-1' });
+    assert.equal(r.calls.maker.length, 2, 'USD 0.6 after the first call is under the cap; USD 1.2 after the second reaches it');
+    assert.equal(out.stopReason, 'blocked');
+    assert.match(out.reasons.join(' '), /reached your cap of USD 1 \(maxSpendUsd\)/);
+    const events = (p.store.readRun('run-1') as { ok: true; value: Array<{ type: string; data: Record<string, unknown> }> }).value;
+    assert.equal(events.filter((e) => e.type === 'role.usage' && e.data['role'] === 'maker').length, 2);
+    assert.ok(events.some((e) => e.type === 'note' && e.data['kind'] === 'spend_cap_reached'));
+  } finally { p.cleanup(); }
+});
+
+test('without maxSpendUsd the same run is not capped by spend', async () => {
+  const r = roles({ maker: spending, checker: checkerFinds('bug that needs another try') });
+  const p = makeProject({ runner: r.runner, policy: basePolicy({ maxAttempts: 3, maxRepeatedFindings: 6 }) });
+  try {
+    await runSlice(p.deps(), { sliceId: 'S1', runId: 'run-1' });
+    assert.equal(r.calls.maker.length, 3);
+  } finally { p.cleanup(); }
+});

@@ -108,6 +108,7 @@ export async function callRole(st: RunState, call: RoleCall): Promise<RoleOutcom
   }
   const r = invoked.result;
   emit(st, 'role.result', { ...base, ok: true, status: r.status, contextId: r.contextId, ...(r.candidateHead ? { candidateHead: r.candidateHead } : {}), ...(r.blockedReason ? { blockedReason: r.blockedReason } : {}) }, { attempt: call.attempt });
+  if (r.usage) emit(st, 'role.usage', { role: call.role, invocationId, ...r.usage }, { attempt: call.attempt });
   if (violations.length > 0) {
     return { ok: false, invocationId, result: r, violations, reason: `${call.role} caused unapproved effects: ${violations.map((v) => `${v.kind} (${v.detail})`).join('; ')}` };
   }
@@ -115,4 +116,11 @@ export async function callRole(st: RunState, call: RoleCall): Promise<RoleOutcom
     return { ok: false, invocationId, result: r, reason: `${call.role} reported ${r.status}${r.blockedReason ? `: ${r.blockedReason}` : ''}` };
   }
   return { ok: true, result: r, invocationId };
+}
+
+/** What this run has recorded as model spend so far, in USD, summed from its `role.usage` events (so a resumed run keeps its total). */
+export function runSpentUsd(st: RunState): number {
+  const read = st.store.readRun(st.runId);
+  if (!read.ok) return 0;
+  return read.value.filter((e) => e.type === 'role.usage').reduce((sum, e) => sum + (typeof e.data['estimatedUsd'] === 'number' ? e.data['estimatedUsd'] : 0), 0);
 }

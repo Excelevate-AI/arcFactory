@@ -114,3 +114,13 @@ test('AF-022: a ci check may bind provider, workflow and maxAgeMs; the block is 
   ]);
   assert.deepEqual(errorsFor({ ...base, checks: [{ ...ci, ci: 'github' }] }), ['checks[0].ci: must be an object']);
 });
+
+test('maxSpendUsd is optional and must be a positive number of dollars', () => {
+  for (const bad of [0, -1, '5', 1e9, Number.NaN]) assert.deepEqual(errorsFor({ ...base, maxSpendUsd: bad }), ['maxSpendUsd: must be a positive number of US dollars, at most 100000']);
+  const repo = tempRepo();
+  try {
+    repo.write('.arcfactory/project.json', JSON.stringify({ ...base, maxSpendUsd: 2.5 }));
+    const r = loadPolicy(repo.dir);
+    assert.ok(r.ok && r.value.maxSpendUsd === 2.5);
+  } finally { repo.cleanup(); }
+});

@@ -48,6 +48,20 @@ export interface BridgeResult {
    * The controller queues it as a waiting decision; the owner answers with `arcfactory answer`. Additive and optional, so `schemaVersion` stays 1.
    */
   decision?: BridgeDecision;
+  /**
+   * Optional (plan item 9): what the role's model calls cost. The rooms launcher writes it from the credential proxy's meter
+   * (`source: 'proxy'`, overwriting anything the room printed). A runner that reports its own number says `source: 'runner'`,
+   * which the controller records as the runner's claim, not a measurement. Additive, so `schemaVersion` stays 1.
+   */
+  usage?: BridgeUsage;
+}
+
+export interface BridgeUsage {
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedUsd: number;
+  source: 'proxy' | 'runner';
 }
 
 export interface BridgeDecision { question: string; options: string[] }
@@ -172,8 +186,9 @@ export function validateInvocation(x: unknown): Result<Invocation> {
 
 const RESULT_KEYS = [
   'schemaVersion', 'invocationId', 'arcstackVersion', 'role', 'stage', 'inputRevision', 'status',
-  'blockedReason', 'artifacts', 'candidateHead', 'contextId', 'findings', 'route', 'reviewEvidence', 'decision',
+  'blockedReason', 'artifacts', 'candidateHead', 'contextId', 'findings', 'route', 'reviewEvidence', 'decision', 'usage',
 ];
+const USAGE_KEYS = ['requests', 'inputTokens', 'outputTokens', 'estimatedUsd', 'source'];
 const DECISION_KEYS = ['question', 'options'];
 const FINDING_KEYS = ['id', 'severity', 'summary', 'assertion', 'reproduction', 'acceptanceId'];
 const REVIEW_ENTRY_KEYS = ['path', 'disposition', 'excerpt', 'note'];
@@ -252,6 +267,18 @@ export function validateBridgeResult(x: unknown): Result<BridgeResult> {
         else if (opts.some((x) => typeof x !== 'string' || x.trim() === '' || x.length > DECISION_LIMITS.option)) c.errors.push(`decision.options: each a non-empty string of at most ${DECISION_LIMITS.option} characters`);
         else if (new Set(opts.map((x: string) => x.trim().toLowerCase())).size !== opts.length) c.errors.push('decision.options: must differ from each other');
       }
+    }
+  }
+
+  const usage = o['usage'];
+  if (usage !== undefined) {
+    const u = c.object(usage, 'usage', USAGE_KEYS);
+    if (u) {
+      for (const k of ['requests', 'inputTokens', 'outputTokens', 'estimatedUsd']) {
+        const n = u[k];
+        if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) c.errors.push(`usage.${k}: must be a non-negative number`);
+      }
+      if (u['source'] !== 'proxy' && u['source'] !== 'runner') c.errors.push('usage.source: must be "proxy" or "runner"');
     }
   }
 
