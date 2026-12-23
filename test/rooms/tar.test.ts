@@ -116,3 +116,20 @@ test('room path, host source and host destination guards', () => {
   assert.doesNotThrow(() => assertSafeHostSource(fresh));
   assert.throws(() => assertSafeCopiedTree(join(root, 'missing')), /produced nothing/);
 });
+
+test('a directory entry after a file deep inside it is a collision (any depth, any case)', () => {
+  const deep = rawEntry('a/b/c.txt', '0', Buffer.from('x'));
+  for (const dir of ['a/b/', 'a/', 'A/B/']) assert.throws(() => parseTar(Buffer.concat([deep, rawEntry(dir, '5'), END])), RoomError, dir);
+  assert.equal(parseTar(Buffer.concat([rawEntry('a/', '5'), deep, END])).length, 2, 'the directory first is fine');
+});
+
+test('parseTar stays linear: thousands of directories and files parse in well under a second (review #3, D4)', () => {
+  const parts: Buffer[] = [];
+  for (let f = 0; f < 40000; f++) parts.push(rawEntry(`x/f${f}`, '0'));
+  for (let d = 0; d < 4000; d++) parts.push(rawEntry(`d${d}/`, '5')); // directories after the files: each one used to scan every earlier entry
+  parts.push(END);
+  const tar = Buffer.concat(parts);
+  const t0 = performance.now();
+  assert.equal(parseTar(tar).length, 44000);
+  assert.ok(performance.now() - t0 < 1500, `parsed in ${Math.round(performance.now() - t0)} ms`);
+});

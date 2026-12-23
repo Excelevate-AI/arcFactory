@@ -93,6 +93,8 @@ export function unpackTar(buf: Buffer, dest: string): TarEntry[] {
 export function parseTar(buf: Buffer): (TarEntry & { data: Buffer })[] {
   const entries: (TarEntry & { data: Buffer })[] = [];
   const seen = new Map<string, 'file' | 'dir'>();
+  // Lowercased paths of every directory that holds a file, at any depth, so a later directory entry is checked in O(1) (review #3, D4).
+  const dirsWithFiles = new Set<string>();
   let off = 0;
   let pending: string | undefined;
   let ended = false;
@@ -130,9 +132,10 @@ export function parseTar(buf: Buffer): (TarEntry & { data: Buffer })[] {
       const parent = parts.slice(0, i).join('/').toLowerCase();
       if (seen.get(parent) === 'file') throw new RoomError(`tar entries collide: ${path} is inside file ${parent}`);
     }
-    if (kind === 'dir' && entries.some((e) => e.type === 'file' && e.path.toLowerCase().startsWith(`${key}/`))) {
+    if (kind === 'dir' && dirsWithFiles.has(key)) {
       throw new RoomError(`tar entries collide: ${path}`);
     }
+    if (kind === 'file') for (let i = 1; i < parts.length; i++) dirsWithFiles.add(parts.slice(0, i).join('/').toLowerCase());
     seen.set(key, kind);
     entries.push({ path, type: kind, size: kind === 'dir' ? 0 : size, mode: parseNumber(h.subarray(100, 108)) & 0o777, uid: parseNumber(h.subarray(108, 116)), gid: parseNumber(h.subarray(116, 124)), data });
     if (entries.length > MAX_ENTRIES) throw new RoomError('tar archive has too many entries');
