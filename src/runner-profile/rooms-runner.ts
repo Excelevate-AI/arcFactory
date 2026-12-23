@@ -34,7 +34,7 @@ import { commitWork, ENVELOPE_KIND, stageInvocation } from './container-runner.t
 import type { RunOutput } from './container-runner.ts';
 import { MAX_WORKSPACE_KB, runRoomAttempt } from './rooms-attempt.ts';
 import type { AttemptDriver, RoomFile } from './rooms-attempt.ts';
-import { closureDigest, KEY_HEADER, KEY_SHAPE, parseRoomsArgs, ROOM_WORKDIR, RUN_LABEL_KEY, RUNNER_LABEL } from './rooms-config.ts';
+import { closureDigest, isPinnedImage, KEY_HEADER, KEY_SHAPE, parseRoomsArgs, ROOM_WORKDIR, RUN_LABEL_KEY, RUNNER_LABEL } from './rooms-config.ts';
 import type { RoomsConfig } from './rooms-config.ts';
 
 export interface RoomsDriver extends AttemptDriver {
@@ -237,9 +237,17 @@ async function runInner(input: RoomsRunInput, secrets: string[]): Promise<RunOut
   // ---- docker, images and the proxy's address ----
   const runner = input.runner ?? runCommand;
   const docker = input.docker ?? 'docker';
+  // Review #3, L4: an image that is only a tag can be rebuilt or repointed after the boundary receipt was measured, and the receipt would still match.
+  // Both images must be named by content, so the id is part of the runner digest the receipt binds, and the room runs exactly that image.
+  for (const [what, image] of [['room image', cfg.image], ['gate image', cfg.gateImage]] as const) {
+    if (!isPinnedImage(image)) {
+      return refuse(`the ${what} ${image} is a tag, which can be rebuilt or repointed without changing this profile or the boundary receipt, so the launcher will not run it. Pin it by id: docker image inspect --format "{{.Id}}" ${image}, then regenerate the block with "arcfactory runner-profile rooms ... --image sha256:<id> --gate-image sha256:<id>" (or add --resolve-images to do that for you), put it in .arcfactory/project.json and run "arcfactory boundary-check" again, because the digest changes.`);
+    }
+  }
   for (const image of [cfg.image, cfg.gateImage]) {
     const r = await runner(docker, ['image', 'inspect', '--format', '{{.Id}}', image], { timeoutMs: 30_000 });
     if (r.code !== 0) return refuse(`the image ${image} is not present locally (the rooms profile never pulls); build or load it first${r.stderr.trim() === '' ? '' : `: ${r.stderr.trim().split('\n')[0]}`}`);
+    if (image.startsWith('sha256:') && r.stdout.trim() !== image) return refuse(`the local image ${image} reports the id ${r.stdout.trim() || '(none)'}; it is not the image this profile pinned, so nothing was started`);
   }
   const listenHost = await resolveListenHost(cfg, runner, docker);
 

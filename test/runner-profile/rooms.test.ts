@@ -107,8 +107,8 @@ test('the default listen host is the docker bridge on linux and loopback elsewhe
   assert.ok(win.warnings.some((w) => /generated on win32/.test(w) && /UNTESTED/.test(w)));
   assert.ok(profile({ platform: 'linux', listenHost: '127.0.0.1' }).warnings.some((w) => /NOT reachable from a room/.test(w)));
   assert.ok(profile({ upstream: { protocol: 'https:', host: 'gateway.example', port: 443 } }).warnings.some((w) => /host-trusted override/.test(w)));
-  assert.ok(profile().warnings.some((w) => /is a tag/.test(w)));
-  assert.equal(profile({ image: `sha256:${'b'.repeat(64)}` }).warnings.some((w) => /is a tag/.test(w)), false, 'an image pinned by id raises no tag warning');
+  assert.ok(profile().warnings.some((w) => /are tags/.test(w) && /REFUSES to run a tag/.test(w)));
+  assert.equal(profile({ image: `sha256:${'b'.repeat(64)}`, gateImage: `sha256:${'c'.repeat(64)}` }).warnings.some((w) => /are tags/.test(w)), false, 'images pinned by id raise no tag warning');
 });
 
 test('the printed text states the key rule, the exact room variables, UNVERIFIED claude, the does-not-cover list and never claims a boundary or Gate 4', () => {
@@ -282,4 +282,40 @@ test('--model (review #3, D5): the allow-list round-trips through the launcher a
   assert.equal(none.ok ? none.config.models : 'x', null);
   const bad = parseRoomsArgs(renderRoomsArgs({ ...withModels.config, models: ['ok', 'no good'] }));
   assert.equal(bad.ok, false);
+});
+
+test('--resolve-images pins both images by the id the local docker reports, and the block names the ids (review #3, L4)', async () => {
+  const h = makeHarness();
+  try {
+    const ids: Record<string, string> = { 'arcfactory-rooms-maker:local': `sha256:${'1'.repeat(64)}`, 'node:22-alpine': `sha256:${'2'.repeat(64)}` };
+    const asked: string[] = [];
+    (h.io as { localImageId?: (r: string) => Promise<string | null> }).localImageId = async (ref) => { asked.push(ref); return ids[ref] ?? null; };
+    const P = ['--price-input-usd-per-mtok', '1', '--price-output-usd-per-mtok', '2', '--proxy-listen-host', 'docker-bridge'];
+    const r = await h.run('runner-profile', 'rooms', ...P, '--resolve-images');
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(asked, ['arcfactory-rooms-maker:local', 'node:22-alpine']);
+    assert.match(r.out, /Pinned by id \(read from your local docker, nothing pulled\): arcfactory-rooms-maker:local -> sha256:1{64}; node:22-alpine -> sha256:2{64}/);
+    assert.match(r.out, /"--image",\s+"sha256:1{64}"/);
+    assert.match(r.out, /"--gate-image",\s+"sha256:2{64}"/);
+    // an image that is already pinned is not asked about
+    asked.length = 0;
+    const again = await h.run('runner-profile', 'rooms', ...P, '--resolve-images', '--image', `sha256:${'3'.repeat(64)}`, '--gate-image', `sha256:${'4'.repeat(64)}`);
+    assert.equal(again.code, 0, again.err);
+    assert.deepEqual(asked, []);
+    // not present locally: refused, nothing printed as a block
+    ids['node:22-alpine'] = '';
+    delete ids['node:22-alpine'];
+    const missing = await h.run('runner-profile', 'rooms', ...P, '--resolve-images');
+    assert.equal(missing.code, 1);
+    assert.match(missing.err, /could not resolve node:22-alpine to an image id/);
+    assert.doesNotMatch(missing.out, /"command": "node"/);
+  } finally { h.cleanup(); }
+});
+
+test('the image ids are in the runner digest, so a different image is a different digest and voids the receipt (review #3, L4)', () => {
+  const a = profile({ image: `sha256:${'1'.repeat(64)}`, gateImage: `sha256:${'2'.repeat(64)}` });
+  assert.notEqual(a.digest, profile({ image: `sha256:${'3'.repeat(64)}`, gateImage: `sha256:${'2'.repeat(64)}` }).digest);
+  assert.notEqual(a.digest, profile({ image: `sha256:${'1'.repeat(64)}`, gateImage: `sha256:${'4'.repeat(64)}` }).digest);
+  assert.equal(a.digest, profile({ image: `sha256:${'1'.repeat(64)}`, gateImage: `sha256:${'2'.repeat(64)}` }).digest);
+  assert.ok(a.config.image.startsWith('sha256:'));
 });

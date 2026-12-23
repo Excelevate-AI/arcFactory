@@ -27,6 +27,8 @@ export interface Io {
   /** Network seam. Local commands never call it. */
   fetch?: typeof fetch;
   probes?: Partial<DoctorProbes>;
+  /** Test seam for `runner-profile rooms --resolve-images`: the id of a local image reference. Absent: one real `docker image inspect`. */
+  localImageId?: (ref: string) => Promise<string | null>;
   ids?: IdSource;
   ci?: CiProvider;
   /** The hidden-test judge seam. Absent: the Docker judge (src/judge/docker-provider.ts) is used when, and only when, the recipe has a judge check. */

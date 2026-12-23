@@ -12,10 +12,12 @@ import { GOOD_PROBES, recipeText, resolver, sandbox } from './helpers.ts';
 
 const LAUNCHER = new URL('../../src/runner-profile/rooms-runner.ts', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const SECRET = 'sk-ant-api03-DOCTOR-TEST-NOT-A-REAL-KEY-0123456789';
+const ROOM_ID = `sha256:${'a'.repeat(64)}`;
+const GATE_ID = `sha256:${'b'.repeat(64)}`;
 const item = (r: DoctorReport) => r.items.find((i) => i.id === 'rooms-profile');
 
 function runner(over: Partial<Parameters<typeof buildRoomsProfile>[0]> = {}) {
-  const b = buildRoomsProfile({ launcherPath: LAUNCHER, closure: closureDigest(LAUNCHER), platform: 'linux', priceInputUsdPerMTok: 1, priceOutputUsdPerMTok: 2, keyEnv: 'ARCF_DOCTOR_KEY', ...over });
+  const b = buildRoomsProfile({ launcherPath: LAUNCHER, closure: closureDigest(LAUNCHER), platform: 'linux', priceInputUsdPerMTok: 1, priceOutputUsdPerMTok: 2, keyEnv: 'ARCF_DOCTOR_KEY', image: ROOM_ID, gateImage: GATE_ID, ...over });
   assert.ok(b.ok, b.ok ? '' : b.errors.join('; '));
   return b.value;
 }
@@ -41,8 +43,8 @@ test('docker present, both images present, key set and the launcher pin current:
   assert.equal(i.status, 'ok');
   assert.equal(i.stage, 'runner');
   assert.match(i.message, /docker 29\.9\.3/);
-  assert.match(i.message, /room image arcfactory-rooms-maker:local present/);
-  assert.match(i.message, /gate image node:22-alpine present/);
+  assert.match(i.message, /room image sha256:a{64} present/);
+  assert.match(i.message, /gate image sha256:b{64} present/);
   assert.match(i.message, /key variable ARCF_DOCTOR_KEY set \(value not shown\)/);
   assert.match(i.message, /launcher pin current/);
   assert.match(i.message, /UNVERIFIED/);
@@ -58,9 +60,9 @@ test('each missing precondition is named, status is warn with one repair, nothin
   assert.match(item(noDocker)!.message, /docker is not reachable/);
   assert.doesNotMatch(item(noDocker)!.message, /image .* (present|is not present)/, 'images are not asked about when there is no daemon');
 
-  const noImage = await doctor(sb, rec, probes({ probeDockerImage: async (img) => img !== 'arcfactory-rooms-maker:local' }), { ARCF_DOCTOR_KEY: SECRET });
-  assert.match(item(noImage)!.message, /room image arcfactory-rooms-maker:local is not present locally \(nothing here pulls/);
-  assert.match(item(noImage)!.message, /gate image node:22-alpine present/);
+  const noImage = await doctor(sb, rec, probes({ probeDockerImage: async (img) => img !== ROOM_ID }), { ARCF_DOCTOR_KEY: SECRET });
+  assert.match(item(noImage)!.message, /room image sha256:a{64} is not present locally \(nothing here pulls/);
+  assert.match(item(noImage)!.message, /gate image sha256:b{64} present/);
 
   for (const [env, re] of [[{}, /key variable ARCF_DOCTOR_KEY is not set/], [{ ARCF_DOCTOR_KEY: '' }, /not set/], [{ ARCF_DOCTOR_KEY: 'short' }, /set but is not a usable key \(the value is not shown\)/]] as const) {
     const r = await doctor(sb, rec, probes(), env);
@@ -104,10 +106,15 @@ test('the default probes answer for a missing image and a reachable daemon witho
   assert.equal(await defaultProbes.probeDockerImage('--all', process.env), false, 'an image reference that looks like a flag is not read as one');
 });
 
-test('an unpinned room image is called out, a pinned one is not (review #3, L4)', async (t) => {
+test('a tag image makes the profile not usable here, because the launcher will refuse it; a pinned one is fine (review #3, L4)', async (t) => {
   const sb = sandbox(); t.after(sb.cleanup);
-  const tagged = await doctor(sb, { runner: runner().runner }, probes(), { ARCF_DOCTOR_KEY: SECRET });
-  assert.match(item(tagged)!.message, /is a tag, so it can be rebuilt or repointed/);
-  const pinned = await doctor(sb, { runner: runner({ image: `sha256:${'a'.repeat(64)}` }).runner }, probes(), { ARCF_DOCTOR_KEY: SECRET });
+  for (const over of [{ image: 'arcfactory-rooms-maker:local' }, { gateImage: 'node:22-alpine' }]) {
+    const tagged = await doctor(sb, { runner: runner(over).runner }, probes(), { ARCF_DOCTOR_KEY: SECRET });
+    assert.equal(item(tagged)!.status, 'warn');
+    assert.match(item(tagged)!.message, /is a tag, so the launcher will refuse to run it/);
+    assert.match(item(tagged)!.message, /--resolve-images/);
+  }
+  const pinned = await doctor(sb, { runner: runner().runner }, probes(), { ARCF_DOCTOR_KEY: SECRET });
+  assert.equal(item(pinned)!.status, 'ok');
   assert.doesNotMatch(item(pinned)!.message, /is a tag/);
 });

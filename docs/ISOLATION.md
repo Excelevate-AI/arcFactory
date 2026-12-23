@@ -264,7 +264,7 @@ How to read it, including what it does not show:
 
 The full list is printed by the generator (`ROOMS_DOES_NOT_COVER` in `src/runner-profile/rooms.ts`); the main items:
 
-- **Kernel and container escape**, trust in the Docker daemon, and image provenance (pin the room image by id; the generator warns when it is a tag).
+- **Kernel and container escape**, trust in the Docker daemon, and image provenance (the rooms launcher refuses a tag for the room and the gate image: pin both by id, `runner-profile rooms --resolve-images` does it from your local docker).
 - **Host code that touches the room's output.** The returned files are written into the host worktree and committed by host git, and **the checks you configured run the candidate's code on the host** with your privileges. A maker that writes a malicious test or build script gets it run outside the room.
 - **The key on the host.** It lives in the launcher's proxy (host memory) and in the environment of the process that ran arcFactory. The profile keeps it out of the room, not out of the host.
 - **What a valid session token can do.** It lets the room call the allowed routes up to the cap, so a hostile maker can spend the cap. The cap is per launcher invocation, and spend is metered from the model's usage numbers: it is not a billing guarantee. Metering fails closed.

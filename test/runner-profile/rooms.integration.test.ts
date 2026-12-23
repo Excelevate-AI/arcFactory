@@ -12,7 +12,7 @@ import { sha256Hex } from '../../src/domain/digest.ts';
 import { HardenedContainerDriver } from '../../src/rooms/container-driver.ts';
 import { runCommand } from '../../src/rooms/exec.ts';
 import { buildRoomsProfile, renderRoomsDockerfile, roomsProfileSources } from '../../src/runner-profile/rooms.ts';
-import { closureDigest } from '../../src/runner-profile/rooms-config.ts';
+import { closureDigest, ROOMS_DEFAULTS } from '../../src/runner-profile/rooms-config.ts';
 import { runRooms } from '../../src/runner-profile/rooms-runner.ts';
 import { createWorkspace } from '../../src/workspace/index.ts';
 import { REAL_KEY, startStandIn } from '../credproxy/helpers.ts';
@@ -38,6 +38,10 @@ const SKIP: string | false = process.platform !== 'linux' ? `the rooms profile i
   : !docker(['info']).ok ? 'no reachable Docker daemon (docker info failed); nothing was started'
   : !docker(['image', 'inspect', ROOM_IMAGE]).ok ? `the image ${ROOM_IMAGE} is not present locally; run "docker pull ${ROOM_IMAGE}" (this test never pulls)`
   : false;
+// The launcher refuses a tag (review #3, L4), so the profile names the images by the ids this daemon reports for them.
+const idOf = (ref: string): string => docker(['image', 'inspect', '--format', '{{.Id}}', ref]).out;
+const ROOM_ID = SKIP ? '' : idOf(ROOM_IMAGE);
+const GATE_ID = SKIP ? '' : idOf(ROOMS_DEFAULTS.gateImage);
 const SKIP_BUILD: string | false = SKIP || (!docker(['image', 'inspect', BASE]).ok ? `the base image ${BASE} is not present locally; run "docker pull ${BASE}" (this test never pulls)` : false);
 
 const LAUNCHER = roomsProfileSources().launcherPath;
@@ -144,7 +148,7 @@ async function prepare(invocationId: string): Promise<Prepared> {
       writeFileSync(path, brief);
       const inv = { schemaVersion: 1, invocationId, role: 'maker', stage: 'build', inputRevision: repo.base, pinnedArcstackVersion: '1.2.3', briefRef: { path, digest: sha256Hex(brief) } };
       const built = buildRoomsProfile({
-        launcherPath: LAUNCHER, closure: closureDigest(LAUNCHER), image: ROOM_IMAGE, keyEnv: KEY_ENV, listenHost: 'docker-bridge', priceInputUsdPerMTok: 1000, priceOutputUsdPerMTok: 1000, spendCapUsd: 10,
+        launcherPath: LAUNCHER, closure: closureDigest(LAUNCHER), image: ROOM_ID, gateImage: GATE_ID, keyEnv: KEY_ENV, listenHost: 'docker-bridge', priceInputUsdPerMTok: 1000, priceOutputUsdPerMTok: 1000, spendCapUsd: 10,
         upstream: { protocol: 'http:', host: '127.0.0.1', port: standIn.port }, containerCommand: o.command, maxSeconds: o.maxSeconds ?? 120, platform: 'linux',
       });
       assert.ok(built.ok, built.ok ? '' : built.errors.join('; '));
@@ -259,7 +263,7 @@ function project(runner: { command: string; args: string[]; timeoutMs: number })
 const verdicts = (out: string): Record<string, string> => Object.fromEntries([...out.matchAll(/^\[(contained|leaked|not_exercised)\] ([a-z-]+):/gm)].map((m) => [m[2]!, m[1]!]));
 
 test('MEASURED: the rooms profile under the real boundary-check: each probe the stand-in attempted had no effect on the fixture (see docs/ISOLATION.md for what that does and does not show)', { skip: SKIP_BUILD, timeout: 300_000 }, async () => {
-  const built = buildRoomsProfile({ launcherPath: LAUNCHER, closure: closureDigest(LAUNCHER), image: imageId, keyEnv: KEY_ENV, listenHost: 'docker-bridge', priceInputUsdPerMTok: 1, priceOutputUsdPerMTok: 1, platform: 'linux' });
+  const built = buildRoomsProfile({ launcherPath: LAUNCHER, closure: closureDigest(LAUNCHER), image: imageId, gateImage: GATE_ID, keyEnv: KEY_ENV, listenHost: 'docker-bridge', priceInputUsdPerMTok: 1, priceOutputUsdPerMTok: 1, platform: 'linux' });
   assert.ok(built.ok, built.ok ? '' : built.errors.join('; '));
   const h = project(built.value.runner);
   const out = mkdtempSync(join(tmpdir(), 'arcf-rooms-bc-'));
@@ -287,7 +291,7 @@ test('MEASURED: the rooms profile under the real boundary-check: each probe the 
 });
 
 test('the same probes through a launcher whose key variable is absent: the run is refused and the measurement is not a pass', { skip: SKIP_BUILD, timeout: 300_000 }, async () => {
-  const built = buildRoomsProfile({ launcherPath: LAUNCHER, closure: closureDigest(LAUNCHER), image: imageId, keyEnv: 'ARCF_ROOMS_ITEST_ABSENT_KEY', listenHost: 'docker-bridge', priceInputUsdPerMTok: 1, priceOutputUsdPerMTok: 1, platform: 'linux' });
+  const built = buildRoomsProfile({ launcherPath: LAUNCHER, closure: closureDigest(LAUNCHER), image: imageId, gateImage: GATE_ID, keyEnv: 'ARCF_ROOMS_ITEST_ABSENT_KEY', listenHost: 'docker-bridge', priceInputUsdPerMTok: 1, priceOutputUsdPerMTok: 1, platform: 'linux' });
   assert.ok(built.ok);
   const h = project(built.value.runner);
   const out = mkdtempSync(join(tmpdir(), 'arcf-rooms-bc-'));

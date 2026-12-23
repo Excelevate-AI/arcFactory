@@ -54,6 +54,12 @@ export interface RoomsConfig {
 }
 
 const IMAGE = /^[a-z0-9][a-z0-9._/-]*(:[A-Za-z0-9._-]+)?(@sha256:[0-9a-f]{64})?$/;
+const PINNED_IMAGE = /^(?:sha256:[0-9a-f]{64}|[a-z0-9][a-z0-9._/-]*(?::[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64})$/;
+/**
+ * An image reference that names its content: a local image id (`sha256:<64 hex>`) or a repository digest (`name@sha256:<64 hex>`). A tag is not: it can be
+ * rebuilt or repointed without changing the profile or the runner digest a boundary receipt is bound to (review #3, L4).
+ */
+export function isPinnedImage(ref: string): boolean { return PINNED_IMAGE.test(ref); }
 const SIZE = /^[1-9]\d{0,8}[bkmg]$/i;
 const CPUS = /^\d{1,3}(?:\.\d{1,2})?$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;

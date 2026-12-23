@@ -1,4 +1,4 @@
-import { closureDigest, KEY_SHAPE, readRoomsRunner, RUNNER_LABEL } from '../runner-profile/rooms-config.ts';
+import { closureDigest, isPinnedImage, KEY_SHAPE, readRoomsRunner, RUNNER_LABEL } from '../runner-profile/rooms-config.ts';
 import type { ProjectPolicy } from '../domain/types.ts';
 import type { DoctorItem, DoctorProbes } from './types.ts';
 
@@ -47,9 +47,12 @@ export async function roomsItem(opts: {
     problems.push(`the launcher cannot be read to check its pin: ${(e as Error).message}`);
   }
 
+  for (const [what, image] of [['room image', c.image], ['gate image', c.gateImage]] as const) {
+    if (!isPinnedImage(image)) problems.push(`the ${what} ${image} is a tag, so the launcher will refuse to run it (a rebuilt or repointed tag would keep a boundary receipt valid); pin it by id with "arcfactory runner-profile rooms ... --resolve-images", put the new block in the recipe and measure again`);
+  }
+
   const notes: string[] = [];
   if (opts.platform !== 'linux') notes.push(`The rooms profile was measured on Linux only; this is ${opts.platform}.`);
-  if (!c.image.includes('sha256:')) notes.push(`The room image ${c.image} is a tag, so it can be rebuilt or repointed without changing the runner digest a boundary receipt is bound to; pin it by id (--image sha256:<id>) so a swapped image voids the receipt.`);
   notes.push('A usable rooms profile is not a measured boundary (see the boundary line) and says nothing about a real claude runtime (UNVERIFIED).');
   notes.push(`If a run was killed, "node ${reading.launcher} --sweep" removes the rooms it left (label ${RUNNER_LABEL.key}=${RUNNER_LABEL.value}).`);
 
