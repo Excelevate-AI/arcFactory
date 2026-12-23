@@ -97,7 +97,9 @@ Every command answers `arcfactory <command> --help`.
 | `arcfactory stats [--json] [--project <path>] [--since <date>]` | Counts from this project's own run log: ready slices, repair rounds, findings, stop reasons, interventions | nothing |
 | `arcfactory snag "<text>" [--command <name>]` and `snag list [--text]` | Records friction locally, redacted; lists or exports it as plain text | one local file |
 | `arcfactory floor [--static] [--out <file>] [--open] [--port <n>]` | The read-only factory-floor page, static or live on loopback | with `--static`: one HTML file |
+| `arcfactory answer <id> <option number>` | Answers a question the maker asked (listed by `status` with numbered options); recorded as an owner note, grants no approval; the options are the maker's own words, so read them as such | one run log event |
 | `arcfactory note <sliceId> "<text>"` | Records a short owner note that the next maker or repair attempt for the slice receives; it cannot change scope, checks, gates or approvals | one run log event |
+| `arcfactory attest verify <dir>` | Checks `attestation.intoto.json` in an exported packet directory (Ed25519 signature, then the packet file digests); not a SLSA claim, see `docs/ATTESTATION.md` | nothing written |
 | `arcfactory pack <sliceId> [--role maker\|checker\|repair] [--bytes N] [--section <id>] [--json]` | Previews the byte-budgeted brief a role would receive | nothing |
 | `arcfactory lens build\|find\|users\|blast\|route\|mcp` | Static code index and queries, advisory only | `build`: an index in private state |
 | `arcfactory run <sliceId> [--mode guided\|autonomous] [--yes-risk] [--trial [--json]]` | Runs one slice through maker, checks, checker and bounded repair | run log, worktree (nothing with `--trial`, a labelled dry run) |

@@ -6,6 +6,14 @@ All notable changes are recorded here, in the style of [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Added: spend cap (plan item 9)
+
+- Run-level spend cap: optional `maxSpendUsd` in the project recipe stops a run before the next maker call once the recorded estimated spend reaches it. Bridge results may carry `usage`; the rooms launcher writes the proxy's meter into it (`source: proxy`), and a runner's own report is labelled `source: runner`. See `docs/ROOMS.md`.
+
+### Added: signed attestation (plan item 15)
+
+- With Ed25519 selected, `packet export` also writes `attestation.intoto.json`: an in-toto Statement v1 in a DSSE envelope signed with the project key, listed in the manifest. `arcfactory attest verify <dir>` checks it. It is not a SLSA claim and not Sigstore; see `docs/ATTESTATION.md`.
+
 ### Fixed: independent review #3, D1 to D5 (Gate 4 still not met)
 
 - D1: the newest boundary receipt now decides by its signed `checkedAt`, not by log position, so an appended copy of an old passing receipt can no longer undo a later leak. On equal times a non-passing result wins.

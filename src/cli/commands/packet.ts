@@ -9,7 +9,8 @@ import { readMap } from '../../plan/index.ts';
 import { openWaiting, verifyApproval } from '../../policy/index.ts';
 import { parseOrUsage, usageError } from '../args.ts';
 import { approverProblem } from '../approver.ts';
-import { signedGrant, signerFor, verifiedApprovals } from '../approvals.ts';
+import { attestationSigner, signedGrant, signerFor, verifiedApprovals } from '../approvals.ts';
+import { ATTESTATION_FILE, buildStatement, signStatement } from '../../attest/index.ts';
 import { confirmAction } from '../confirm.ts';
 import { reportFailure } from '../errors.ts';
 import { newId } from '../ids.ts';
@@ -153,6 +154,7 @@ export async function run(args: string[], io: Io): Promise<number> {
     return 2;
   }
 
+  const attesting = await attestationSigner(io, ctx);
   const target = join(destAbs, `${staged.sliceId}-${head7}`);
   // Recording a new approval signs it, so the key must be one init recorded before anything is confirmed or written.
   const keyed = approval ? null : await signerFor(io, ctx, 'export');
@@ -160,6 +162,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   const confirmed = await confirmAction(io, [
     `Export proof packet for slice ${staged.sliceId} (candidate ${head7}) to ${shown(ctx.repoRoot, target)}`,
     ...manifestLines(manifest),
+    ...('signer' in attesting ? [`  ${ATTESTATION_FILE}  an in-toto statement about this packet, signed with your Ed25519 key (written beside it)`] : []),
     approval ? `Approval: ${approval.id} by ${approval.approver}, valid until ${approval.expiresAt}.` : `Approval to record now: ${who}, valid for ${p.values.expires ?? '1h'}, for this destination and candidate only.`,
     ...(keyed ? [keyed.line] : []),
   ], { yes: p.values.yes === true, question: 'Write these files?' });
@@ -174,9 +177,14 @@ export async function run(args: string[], io: Io): Promise<number> {
     store.append({ type: 'approval.granted', runId: staged.runId, sliceId: staged.sliceId, data: signedGrant(signer, { id: String(waitingItem?.data['id'] ?? made.id), approvalId: made.id, action: made.action, target: made.target, candidateHead: staged.head, approval: made }) });
     approval = made;
   }
-  const r = await exportSlicePacket(deps, outcome, { destination: destAbs, approval, confirmManifest: () => true });
+  const r = await exportSlicePacket(deps, outcome, {
+    destination: destAbs, approval, confirmManifest: () => true,
+    ...('signer' in attesting ? { attest: ({ json, jsonText, markdown }) => `${JSON.stringify(signStatement(buildStatement(json, jsonText, markdown), attesting.signer), null, 2)}\n` } : {}),
+  });
   if (r.status === 'exported') {
     io.stdout.write(`exported: ${shown(ctx.repoRoot, r.directory)}\n${r.files.map((f) => `  ${shown(ctx.repoRoot, f)}`).join('\n')}\n`);
+    if ('note' in attesting) io.stdout.write(`${attesting.note}\n`);
+    else io.stdout.write(`${ATTESTATION_FILE} is an in-toto statement in a DSSE envelope signed with your Ed25519 key. Check it with: arcfactory attest verify <exported directory>\n`);
     return 0;
   }
   if (r.status === 'waiting') {

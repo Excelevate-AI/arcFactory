@@ -37,6 +37,16 @@ Spend is metered from the response's usage numbers and capped, but the cap is **
 
 The key lives only in the proxy's closure. It is not in an event, a response, a header or the proxy object. `events` records what was allowed and refused and holds no token.
 
+## Run-level spend cap (`maxSpendUsd`)
+
+Set `maxSpendUsd` in `.arcfactory/project.json` to stop a run on spend. After every role call that returns a result the controller records a `role.usage` event, and before each maker attempt it adds them up; once the total reaches the cap the run stops as blocked, with the figure and the cap in the reason, and no further maker call is made. Raise the cap and run the slice again to go on.
+
+What the number is, honestly:
+- With the rooms profile, the launcher writes the credential proxy's meter into the result (`usage.source: "proxy"`), replacing anything the room printed. It is an estimate from the token counts in model responses and your configured prices; pass `--model` so a dearer model cannot be under-metered.
+- A runner that is not the rooms profile can report `usage` itself. It is then recorded as `source: "runner"`: the runner's claim, not a measurement. A runner that reports nothing is not metered, and the cap never fires for it.
+- The cap is checked between maker attempts. A call already running when the cap is crossed is not interrupted; the rooms launcher's own per-invocation cap (`--spend-cap-usd`) still bounds that call.
+- It is per run. A new run of the same slice starts from zero.
+
 ## Linux note
 
 The gate reaches the host as `host.docker.internal` (added with `--add-host=...:host-gateway`, so it resolves on Linux too). On Docker Desktop that name reaches the host's loopback. On Linux it resolves to the bridge gateway, so a proxy bound to `127.0.0.1` is not reachable there: bind it to the bridge gateway address (`listenHost`), as the integration test does with the default bridge (`172.17.0.1` here). This is the owner's decision per host; nothing chooses it automatically.

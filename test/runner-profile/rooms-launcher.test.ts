@@ -131,8 +131,10 @@ test('a maker through a room: the key never reaches docker, the room, the output
   await makeWorktree(w);
   const out = await w.run();
   assert.equal(out.code, 0, out.stderr);
-  const result = JSON.parse(out.stdout) as { status: string; candidateHead: string };
+  const result = JSON.parse(out.stdout) as { status: string; candidateHead: string; usage: { source: string; requests: number } };
   assert.equal(result.status, 'ok');
+  assert.equal(result.usage.source, 'proxy', 'the launcher writes the proxy meter into the result');
+  assert.ok(result.usage.requests >= 1);
 
   // The host committed the room's files: a new file, a changed file, a deleted file; candidateHead is that commit, not the stand-in's value.
   assert.equal(result.candidateHead, git(w.ws, 'rev-parse', 'HEAD'));

@@ -82,6 +82,13 @@ function requirementsView(map: NonNullable<StatusInput['map']>, evidence: Requir
   };
 }
 
+/** ` Options: 1) a 2) b` for a decision that carries options (answer with "arcfactory answer <id> <number>"), else nothing. */
+function optionsText(v: unknown): string {
+  if (!Array.isArray(v)) return '';
+  const o = v.filter((x): x is string => typeof x === 'string');
+  return o.length === 0 ? '' : ` Options: ${o.map((x, i) => `${i + 1}) ${x}`).join(' ')} (answer with "arcfactory answer <id> <number>")`;
+}
+
 export function projectStatus(input: StatusInput): StatusModel {
   const { map, policy } = input;
   const events = [...input.events].sort((a, b) => a.seq - b.seq);
@@ -179,7 +186,7 @@ export function projectStatus(input: StatusInput): StatusModel {
     const d = e.data as Data;
     const id = str(d['id'])!;
     const owner = str(d['owner']) ?? currentSlice?.owner ?? approval?.approver ?? 'owner';
-    if (e.type === 'decision.queued') waiting.push({ id, kind: 'decision', text: clean(str(d['question']) ?? str(d['summary']) ?? id), owner: clean(owner), source: at(e) });
+    if (e.type === 'decision.queued') waiting.push({ id, kind: 'decision', text: clean(`${str(d['question']) ?? str(d['summary']) ?? id}${optionsText(d['options'])}`), owner: clean(owner), source: at(e) });
     if (e.type === 'approval.waiting') waiting.push({ id, kind: 'approval', text: clean(`approve ${str(d['action']) ?? 'action'} on ${str(d['target']) ?? 'target'}`), owner: clean(owner), source: at(e) });
   }
 

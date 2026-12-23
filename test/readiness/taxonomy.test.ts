@@ -34,3 +34,12 @@ test('blockers and waits are exactly the reasons, in order, with nothing lost or
   assert.deepEqual([...r.blockers, ...r.waits].sort(), [...r.reasons].sort());
   assert.ok(r.reasons.length > 0 && r.state === 'not_ready');
 });
+
+test('repair kind: failed required checks are ci_fix, checker findings are changes, a mix is changes', async () => {
+  const { repairKindOf } = await import('../../src/readiness/index.ts');
+  const f = (id: string) => ({ id, severity: 'blocker', summary: 's', assertion: 'a', reproduction: 'r' }) as never;
+  assert.equal(repairKindOf([f('check-unit')]), 'ci_fix');
+  assert.equal(repairKindOf([f('F1')]), 'changes');
+  assert.equal(repairKindOf([f('check-unit'), f('F1')]), 'changes');
+  assert.equal(repairKindOf([]), 'changes');
+});
