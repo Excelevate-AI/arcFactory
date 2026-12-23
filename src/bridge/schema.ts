@@ -43,7 +43,16 @@ export interface BridgeResult {
    */
   reviewEvidence?: ReviewEntry[];
   route?: { job: Job; size: Size }; // planner only (AF-004): arcStack's route and size for the goal
+  /**
+   * maker only, optional, and only with `status: 'blocked'` (plan item 5): the maker needs a human decision, with two to four concrete options.
+   * The controller queues it as a waiting decision; the owner answers with `arcfactory answer`. Additive and optional, so `schemaVersion` stays 1.
+   */
+  decision?: BridgeDecision;
 }
+
+export interface BridgeDecision { question: string; options: string[] }
+/** Bounds on a maker's decision request: a question is a sentence and an option is a short phrase. */
+export const DECISION_LIMITS = { question: 500, option: 200, minOptions: 2, maxOptions: 4 } as const;
 
 export const JOBS = ['build', 'fix', 'restructure', 'improve', 'understand', 'review', 'decide', 'document', 'tune', 'resume', 'ship'];
 export const SIZES = ['spike', 'feature', 'product'];
@@ -163,8 +172,9 @@ export function validateInvocation(x: unknown): Result<Invocation> {
 
 const RESULT_KEYS = [
   'schemaVersion', 'invocationId', 'arcstackVersion', 'role', 'stage', 'inputRevision', 'status',
-  'blockedReason', 'artifacts', 'candidateHead', 'contextId', 'findings', 'route', 'reviewEvidence',
+  'blockedReason', 'artifacts', 'candidateHead', 'contextId', 'findings', 'route', 'reviewEvidence', 'decision',
 ];
+const DECISION_KEYS = ['question', 'options'];
 const FINDING_KEYS = ['id', 'severity', 'summary', 'assertion', 'reproduction', 'acceptanceId'];
 const REVIEW_ENTRY_KEYS = ['path', 'disposition', 'excerpt', 'note'];
 
@@ -228,6 +238,23 @@ export function validateBridgeResult(x: unknown): Result<BridgeResult> {
     }
   }
 
+  const decision = o['decision'];
+  if (decision !== undefined) {
+    if (role !== undefined && role !== 'maker') c.errors.push('decision: only a maker result may carry one');
+    else if (status !== undefined && status !== 'blocked') c.errors.push('decision: only a blocked result may ask for one');
+    else {
+      const d = c.object(decision, 'decision', DECISION_KEYS);
+      if (d) {
+        const q = c.str(d, 'question', 'decision');
+        if (q !== undefined && q.length > DECISION_LIMITS.question) c.errors.push(`decision.question: at most ${DECISION_LIMITS.question} characters`);
+        const opts = d['options'];
+        if (!Array.isArray(opts) || opts.length < DECISION_LIMITS.minOptions || opts.length > DECISION_LIMITS.maxOptions) c.errors.push(`decision.options: ${DECISION_LIMITS.minOptions} to ${DECISION_LIMITS.maxOptions} options`);
+        else if (opts.some((x) => typeof x !== 'string' || x.trim() === '' || x.length > DECISION_LIMITS.option)) c.errors.push(`decision.options: each a non-empty string of at most ${DECISION_LIMITS.option} characters`);
+        else if (new Set(opts.map((x: string) => x.trim().toLowerCase())).size !== opts.length) c.errors.push('decision.options: must differ from each other');
+      }
+    }
+  }
+
   const evidence = o['reviewEvidence'];
   if (evidence !== undefined) {
     if (role !== undefined && role !== 'checker') c.errors.push('reviewEvidence: only a checker result may carry it');
@@ -283,6 +310,14 @@ export function bridgeResultJsonSchema(role: Role): Record<string, unknown> {
   const required = ['schemaVersion', 'invocationId', 'arcstackVersion', 'role', 'stage', 'inputRevision', 'status', 'artifacts', 'contextId'];
   if (role === 'maker') {
     properties['candidateHead'] = { type: 'string', pattern: `^${COMMIT_ID_SOURCE}$` };
+    properties['decision'] = {
+      type: 'object', additionalProperties: false, required: ['question', 'options'],
+      description: 'Only with status "blocked": a question for the owner with concrete options.',
+      properties: {
+        question: { type: 'string', minLength: 1, maxLength: DECISION_LIMITS.question },
+        options: { type: 'array', minItems: DECISION_LIMITS.minOptions, maxItems: DECISION_LIMITS.maxOptions, items: { type: 'string', minLength: 1, maxLength: DECISION_LIMITS.option } },
+      },
+    };
   }
   if (role === 'planner') {
     properties['route'] = {

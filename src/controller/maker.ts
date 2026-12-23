@@ -7,7 +7,7 @@ import { callRole } from './invoke.ts';
 import { buildRolePack } from './pack.ts';
 import { makerMayPush } from './gates.ts';
 import { throwIfAborted } from './cancel.ts';
-import { boundary, emit, stop } from './state.ts';
+import { boundary, emit, queueDecision, stop } from './state.ts';
 import type { RunState } from './state.ts';
 
 /** `<stateDir>-workspaces/<runId>-<attempt>`: beside, not inside, the private state dir. */
@@ -84,7 +84,16 @@ export async function makerAttempt(st: RunState, attempt: number, repair: Record
       ...(pack ? { pack } : {}),
       watch: [deps.repoRoot, dir],
     });
-    if (!called.ok) { stop(st, 'blocked', [called.reason]); return { ok: false }; }
+    if (!called.ok) {
+      // A blocked maker that asks a well-formed question (the bridge validated it) parks the run on a waiting decision instead of just failing. Only when it caused no
+      // unapproved effect: a result that also broke the effect rules is a violation first and a question never.
+      const ask = called.result?.status === 'blocked' && !called.violations?.length ? called.result.decision : undefined;
+      if (ask) {
+        queueDecision(st, { kind: 'decision', action: 'answer_maker_question', target: `slice:${slice.id}`, scope: `slice:${slice.id}`, humanOnly: false, summary: ask.question, reason: 'the maker asked for a decision' }, { options: ask.options });
+        stop(st, 'blocked', [`the maker asked a question and is waiting for you: ${ask.question} (answer with "arcfactory answer <id> <option number>", then run the slice again)`]);
+      } else stop(st, 'blocked', [called.reason]);
+      return { ok: false };
+    }
     if ((await repoFingerprint(deps.repoRoot)) !== fingerprint) {
       stop(st, 'blocked', ['the maker changed the base repository outside its worktree']);
       return { ok: false };

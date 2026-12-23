@@ -23,6 +23,7 @@ import * as requirements from './commands/requirements.ts';
 import * as resume from './commands/resume.ts';
 import * as run from './commands/run.ts';
 import * as skill from './commands/skill.ts';
+import * as answer from './commands/answer.ts';
 import * as note from './commands/note.ts';
 import * as snag from './commands/snag.ts';
 import * as start from './commands/start.ts';
@@ -54,6 +55,7 @@ export const USAGE = [
   '  stats [--json] [--project <path>] [--since <date>]',
   '  snag "<text>" [--command <name>] [--json] | snag list [--json | --text]',
   '  floor [--static] [--out <file>] [--open] [--port <n>]',
+  '  answer <id> <option number>',
   '  note <sliceId> "<text>"',
   '  pack <sliceId> [--role maker|checker|repair] [--bytes N] [--section <id>] [--json]',
   '  lens build|find|users|blast|route|mcp',
@@ -69,7 +71,7 @@ export const USAGE = [
 ].join('\n');
 
 interface Command { usage: string; run(args: string[], io: Io): Promise<number> }
-const COMMANDS: Record<string, Command> = { approve, attacks, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, judge, keys, lens, note, pack, packet, plan, release, requirements, resume, run, 'runner-profile': runnerProfile, skill, snag, start, stats, status, survey };
+const COMMANDS: Record<string, Command> = { answer, approve, attacks, 'boundary-check': boundaryCheck, clean, demo, doctor, enroll, floor, gate0, handbook, init, judge, keys, lens, note, pack, packet, plan, release, requirements, resume, run, 'runner-profile': runnerProfile, skill, snag, start, stats, status, survey };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [name, ...rest] = argv;
