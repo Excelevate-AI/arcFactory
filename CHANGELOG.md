@@ -12,8 +12,11 @@ All notable changes are recorded here, in the style of [Keep a Changelog](https:
 - D2: an HMAC boundary receipt appended after the project selected Ed25519 is ignored (`scheme_downgrade`), as an HMAC approval already was. `docs/SIGNING.md` no longer lists this as open.
 - D3: `applyRoomFiles` checks every parent directory with `lstat` and refuses to write or delete through a link.
 - D4: `parseTar` checks directory collisions with a set instead of scanning every earlier entry, so a hostile archive can no longer stall the host.
-- D5: the rooms spend cap is documented, and worded in the run summary, as an advisory estimate; the proxy does not read the request body, so the model and its price are not checked. The model allow-list and price table are still to do.
-- Not yet fixed from review #3: the lower findings L1 to L7, and the TRACEABILITY wording for D1, D2 and L3.
+- D5: new `runner-profile rooms --model <name>` (repeatable) makes the credential proxy refuse any model not listed, so the single price pair describes every call; cache-write tokens are priced at an upper-bound multiplier. Without `--model` the cap is still an estimate, and the run summary and generated text say so.
+- L5: the proxy reads each request body in full, with a size cap (413) and a deadline (408), before the call joins the queue.
+- L1, L2, L3, L6, L7: a test that fails on a dynamic import in the launcher closure, verdict ids checked against the approved suite, provider wording, a clear hard-link message, and removal of a copy a room made unreadable.
+- L4: the doctor now says when the room image is a mutable tag. Pinning by id is still the owner's step.
+- Not changed: a per-model price table (one price pair still covers all allowed models).
 
 ### Added: architecture ratchet
 

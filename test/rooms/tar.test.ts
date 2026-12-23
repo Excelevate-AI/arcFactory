@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RoomError } from '../../src/rooms/errors.ts';
@@ -132,4 +132,15 @@ test('parseTar stays linear: thousands of directories and files parse in well un
   const t0 = performance.now();
   assert.equal(parseTar(tar).length, 44000);
   assert.ok(performance.now() - t0 < 1500, `parsed in ${Math.round(performance.now() - t0)} ms`);
+});
+
+test('assertSafeCopiedTree removes the copy when a directory in it cannot be read (review #3, L7)', (t) => {
+  if (process.platform === 'win32' || (process.getuid?.() ?? 1) === 0) { t.skip('needs a non-root POSIX user: root reads mode 000 directories'); return; }
+  const root = tmp();
+  const copy = join(root, 'copy');
+  mkdirSync(join(copy, 'locked'), { recursive: true });
+  writeFileSync(join(copy, 'locked', 'f.txt'), 'x');
+  chmodSync(join(copy, 'locked'), 0);
+  assert.throws(() => assertSafeCopiedTree(copy), /could not be inspected/);
+  assert.equal(existsSync(copy), false, 'nothing is left on the host');
 });

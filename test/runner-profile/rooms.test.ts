@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { digestOf } from '../../src/domain/digest.ts';
 import { buildRoomsProfile, DEFAULT_ROOMS_COMMAND, renderRoomsDockerfile, renderRoomsText, ROOMS_DOES_NOT_COVER } from '../../src/runner-profile/rooms.ts';
-import { closureDigest, listenHostProblem, parseRoomsArgs, readRoomsRunner, ROOMS_DEFAULTS } from '../../src/runner-profile/rooms-config.ts';
+import { closureDigest, listenHostProblem, parseRoomsArgs, renderRoomsArgs, readRoomsRunner, ROOMS_DEFAULTS } from '../../src/runner-profile/rooms-config.ts';
 import { loadPolicy } from '../../src/project/index.ts';
 import { makeHarness, recipeJson } from '../cli/helpers.ts';
 import { rmRetry } from '../rm-retry.ts';
@@ -89,6 +89,7 @@ test('every option the owner sets changes the block, and so the digest the bound
     { image: 'other:1' }, { gateImage: 'gate:2' }, { keyEnv: 'OTHER_KEY' }, { spendCapUsd: 9 }, { priceInputUsdPerMTok: 3 }, { priceOutputUsdPerMTok: 9 },
     { routes: [{ method: 'POST', path: '/v1/messages', billable: true }] }, { listenHost: '127.0.0.1' }, { maxSeconds: 60 }, { memory: '1g' }, { pids: 64 }, { cpus: '1' },
     { containerCommand: ['node', '/opt/x.js'] }, { upstream: { protocol: 'http:', host: '127.0.0.1', port: 9999 } }, { closure: 'a'.repeat(64) },
+    { models: ['model-a'] }, { models: ['model-a', 'model-b'] },
   ];
   for (const v of variants) {
     const d = profile(v).digest;
@@ -267,4 +268,18 @@ test('runner-profile rooms --write writes exactly Dockerfile, probe-maker.ts and
     assert.equal(readFileSync(join(dir, 'Dockerfile'), 'utf8'), 'FROM scratch\n', 'the file in the way is untouched');
     assert.equal(existsSync(join(dir, 'container-runner.ts')), false, 'no PR3 launcher is copied: the rooms launcher is referenced in place');
   } finally { h.cleanup(); rmRetry(out); }
+});
+
+test('--model (review #3, D5): the allow-list round-trips through the launcher arguments, a bad name is refused, and the text says what is and is not checked', () => {
+  const withModels = profile({ models: ['claude-a', 'claude-b'] });
+  assert.match(text(withModels), /Only these models may be asked for: claude-a, claude-b/);
+  assert.match(text(), /NOT checked.*an estimate, not a ceiling/);
+  const parsed = parseRoomsArgs(renderRoomsArgs(withModels.config));
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.ok ? parsed.config.models : null, ['claude-a', 'claude-b']);
+  const none = parseRoomsArgs(renderRoomsArgs(profile().config));
+  assert.ok(none.ok);
+  assert.equal(none.ok ? none.config.models : 'x', null);
+  const bad = parseRoomsArgs(renderRoomsArgs({ ...withModels.config, models: ['ok', 'no good'] }));
+  assert.equal(bad.ok, false);
 });

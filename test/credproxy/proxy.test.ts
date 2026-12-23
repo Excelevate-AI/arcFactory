@@ -1,4 +1,5 @@
 import { test, afterEach } from 'node:test';
+import { request as httpRequest } from 'node:http';
 import assert from 'node:assert/strict';
 import { connect, createServer } from 'node:net';
 import type { AddressInfo, Socket } from 'node:net';
@@ -282,4 +283,48 @@ test('closing the proxy drops its tokens and open sockets', async () => {
   assert.equal((await call(proxy, { headers: bearer(token) })).status, 200);
   await proxy.close();
   await assert.rejects(call(proxy, { headers: bearer(token) }));
+});
+
+// ---------- independent review #3: D5 (model and price) and L5 (body size, slow bodies, the queue) ----------
+
+test('D5: with an allow-list a room cannot pick a model the price pair does not describe; without one nothing is checked (and the cap stays an estimate)', async () => {
+  const { proxy, up } = await setup({ allowedModels: ['model-a'] });
+  const headers = bearer(proxy.issueToken('builder'));
+  assert.equal((await call(proxy, { headers, body: '{"model":"model-a","messages":[]}' })).status, 200);
+  const dearer = await call(proxy, { headers, body: '{"model":"model-z","messages":[]}' });
+  assert.equal(dearer.status, 403);
+  assert.match(dearer.body, /not one the owner allowed/);
+  assert.equal((await call(proxy, { headers, body: '{"messages":[]}' })).status, 403, 'no model named');
+  assert.equal((await call(proxy, { headers, body: 'not json' })).status, 400);
+  assert.equal(up.seen.length, 1, 'only the allowed call reached the upstream');
+  const open = await setup({});
+  assert.equal((await call(open.proxy, { headers: bearer(open.proxy.issueToken('builder')), body: '{"model":"anything"}' })).status, 200);
+});
+
+test('D5: cache-creation tokens are priced above the plain input rate, so the estimate does not under-count them', async () => {
+  const usage = { input_tokens: 0, cache_creation_input_tokens: 1000, cache_read_input_tokens: 0, output_tokens: 0 };
+  const { proxy } = await setup({}, () => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'm', usage }) }));
+  assert.equal((await call(proxy, { headers: bearer(proxy.issueToken('builder')) })).status, 200);
+  assert.equal(proxy.spentUsd, 2, '1000 tokens at $1000 per million would be $1 at the plain rate; cache writes use the upper-bound multiplier of 2');
+});
+
+test('L5: a body over the cap is refused with 413 and never reaches the upstream', async () => {
+  const { proxy, up } = await setup({ maxRequestBytes: 100 });
+  const r = await call(proxy, { headers: bearer(proxy.issueToken('builder')), body: JSON.stringify({ model: 'x', pad: 'y'.repeat(500) }) });
+  assert.equal(r.status, 413);
+  assert.equal(up.seen.length, 0);
+});
+
+test('L5: a room that never finishes its body is refused with 408 and does not hold the queue for the next room', async () => {
+  const { proxy, up } = await setup({ requestBodyTimeoutMs: 300 });
+  const token = proxy.issueToken('builder');
+  const slow = new Promise<number>((resolve) => {
+    const req = httpRequest({ host: '127.0.0.1', port: proxy.port, method: 'POST', path: '/v1/messages', headers: { 'content-type': 'application/json', 'content-length': '1000', ...bearer(token) } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+    req.on('error', () => resolve(0));
+    req.write('{"model":"x"');
+  });
+  const fast = await call(proxy, { headers: bearer(token) });
+  assert.equal(fast.status, 200, 'the second room is served while the first is still sending');
+  assert.equal(await slow, 408);
+  assert.equal(up.seen.length, 1);
 });

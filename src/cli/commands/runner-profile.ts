@@ -22,7 +22,7 @@ export const usage = [
   'Exit 0: printed (and written, with --write). Exit 1: a file in the way, or the write failed. Exit 3: usage mistake.',
   '',
   'usage: arcfactory runner-profile rooms --price-input-usd-per-mtok <n> --price-output-usd-per-mtok <n> [--key-env <NAME>] [--spend-cap-usd <n>] [--image <ref>] [--gate-image <ref>]',
-  '                                       [--route <METHOD:/path[:billable]>]... [--upstream-url <origin>] [--proxy-listen-host <docker-bridge|ip>] [--max-seconds <n>]',
+  '                                       [--route <METHOD:/path[:billable]>]... [--model <name>]... [--upstream-url <origin>] [--proxy-listen-host <docker-bridge|ip>] [--max-seconds <n>]',
   '                                       [--memory <size>] [--pids <n>] [--cpus <n>] [--base-image <ref>] [--container-command <json array>] [--json] [--write <dir>]',
   '',
   'Prints the rooms profile: a runner block whose launcher starts one hardened room per invocation with NO model key inside it. The key stays in the host environment variable',
@@ -37,10 +37,10 @@ const OPTIONS = {
   image: { type: 'string' }, uid: { type: 'string' }, memory: { type: 'string' }, pids: { type: 'string' }, cpus: { type: 'string' }, 'max-seconds': { type: 'string' },
   'egress-network': { type: 'string' }, 'base-image': { type: 'string' }, 'container-command': { type: 'string' }, json: { type: 'boolean' }, write: { type: 'string' },
   'gate-image': { type: 'string' }, 'key-env': { type: 'string' }, 'spend-cap-usd': { type: 'string' }, 'price-input-usd-per-mtok': { type: 'string' }, 'price-output-usd-per-mtok': { type: 'string' },
-  route: { type: 'string', multiple: true }, 'upstream-url': { type: 'string' }, 'proxy-listen-host': { type: 'string' },
+  route: { type: 'string', multiple: true }, model: { type: 'string', multiple: true }, 'upstream-url': { type: 'string' }, 'proxy-listen-host': { type: 'string' },
 } as const;
 const DOCKER_ONLY = ['uid', 'egress-network'] as const;
-const ROOMS_ONLY = ['gate-image', 'key-env', 'spend-cap-usd', 'price-input-usd-per-mtok', 'price-output-usd-per-mtok', 'route', 'upstream-url', 'proxy-listen-host'] as const;
+const ROOMS_ONLY = ['gate-image', 'key-env', 'spend-cap-usd', 'price-input-usd-per-mtok', 'price-output-usd-per-mtok', 'route', 'model', 'upstream-url', 'proxy-listen-host'] as const;
 const NUMBER = /^\d{1,7}(?:\.\d{1,6})?$/;
 
 
@@ -127,6 +127,7 @@ async function runRooms(p: { values: Record<string, unknown>; positionals: strin
   if (cap === null) return usageError(io, '--spend-cap-usd must be a number such as 5', usage);
   if (pin === null) return usageError(io, '--price-input-usd-per-mtok must be a number', usage);
   if (pout === null) return usageError(io, '--price-output-usd-per-mtok must be a number', usage);
+  const models = (Array.isArray(v['model']) ? v['model'] : []) as string[];
   const routes: RoomsRoute[] = [];
   for (const r of (Array.isArray(v['route']) ? v['route'] : []) as string[]) {
     const m = /^(POST|GET):(\/[A-Za-z0-9_./-]*)(:billable)?$/.exec(r);
@@ -159,7 +160,7 @@ async function runRooms(p: { values: Record<string, unknown>; positionals: strin
     ...(str('image') !== undefined ? { image: str('image')! } : {}), ...(str('gate-image') !== undefined ? { gateImage: str('gate-image')! } : {}),
     ...(str('key-env') !== undefined ? { keyEnv: str('key-env')! } : {}), ...(cap !== undefined ? { spendCapUsd: cap } : {}),
     ...(pin !== undefined ? { priceInputUsdPerMTok: pin } : {}), ...(pout !== undefined ? { priceOutputUsdPerMTok: pout } : {}),
-    ...(routes.length > 0 ? { routes } : {}), ...(upstream ? { upstream } : {}), ...(str('proxy-listen-host') !== undefined ? { listenHost: str('proxy-listen-host')! } : {}),
+    ...(routes.length > 0 ? { routes } : {}), ...(models.length > 0 ? { models } : {}), ...(upstream ? { upstream } : {}), ...(str('proxy-listen-host') !== undefined ? { listenHost: str('proxy-listen-host')! } : {}),
     ...(maxSeconds !== undefined ? { maxSeconds } : {}), ...(str('memory') !== undefined ? { memory: str('memory')! } : {}), ...(pids !== undefined ? { pids } : {}),
     ...(str('cpus') !== undefined ? { cpus: str('cpus')! } : {}), ...(containerCommand ? { containerCommand } : {}),
   });

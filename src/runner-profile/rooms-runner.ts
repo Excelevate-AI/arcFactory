@@ -254,6 +254,7 @@ async function runInner(input: RoomsRunInput, secrets: string[]): Promise<RunOut
     credential: { header: KEY_HEADER, value: key },
     listenHost,
     ...(cfg.routes ? { routes: cfg.routes } : {}),
+    ...(cfg.models ? { allowedModels: cfg.models } : {}),
     ...(cfg.upstream ? { upstream: cfg.upstream } : {}),
   });
 
