@@ -59,7 +59,7 @@ export async function boundary(st: RunState, name: string, info: Record<string, 
 }
 
 export function notReady(reasons: string[]): ReadinessResult {
-  return { state: 'not_ready', reasons, checkStates: {}, acceptanceStates: {}, requiredCheckIds: [] };
+  return { state: 'not_ready', reasons, blockers: reasons, waits: [], checkStates: {}, acceptanceStates: {}, requiredCheckIds: [] };
 }
 
 /** Stop the run in a blocked state with a recorded reason. */
