@@ -70,16 +70,32 @@ export function gitNameProblem(path: string): string | null {
 }
 
 /**
+ * Throws when a directory component above `parts`' last name is a link or not a directory. `wx` and `rmSync` only protect the final component, so a symlinked
+ * directory the maker left in an ignored place (for example `node_modules`) would otherwise carry a write or a delete outside the worktree (review #3, D3).
+ * A component that does not exist yet is fine: `mkdirSync` will create a real directory there.
+ */
+function assertNoLinkedParents(ws: string, parts: readonly string[]): void {
+  let cur = ws;
+  for (let i = 0; i < parts.length - 1; i++) {
+    cur = join(cur, parts[i]!);
+    let st;
+    try { st = lstatSync(cur); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return; throw e; }
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${JSON.stringify(parts.slice(0, i + 1).join('/').slice(0, 80))} in the worktree is a link or not a directory; the room's output was not written through it`);
+  }
+}
+
+/**
  * Writes the room's files into the host worktree so that it holds exactly them: every committed path of the pinned snapshot is removed first (then the
  * directories that became empty), then each returned file is created. A file that would land on something that still exists (an ignored file) is an error,
- * never an overwrite, and no path is written through a link. Throws a plain sentence; the worktree is then in an undefined state and the run is blocked.
+ * never an overwrite, and no path is written or removed through a link (every parent directory is checked with `lstat`). Throws a plain sentence; the worktree is then in an undefined state and the run is blocked.
  */
 export function applyRoomFiles(ws: string, snapshotPaths: readonly string[], files: readonly RoomFile[]): void {
   for (const f of files) { const bad = gitNameProblem(f.path); if (bad !== null) throw new Error(bad); }
   const dirs = new Set<string>();
   for (const p of snapshotPaths) {
-    rmSync(join(ws, ...p.split('/')), { force: true });
     const parts = p.split('/');
+    assertNoLinkedParents(ws, parts);
+    rmSync(join(ws, ...parts), { force: true });
     for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join('/'));
   }
   for (const d of [...dirs].sort((a, b) => b.length - a.length)) {
@@ -87,6 +103,7 @@ export function applyRoomFiles(ws: string, snapshotPaths: readonly string[], fil
   }
   for (const f of files) {
     const target = join(ws, ...f.path.split('/'));
+    assertNoLinkedParents(ws, f.path.split('/'));
     mkdirSync(dirname(target), { recursive: true });
     try { writeFileSync(target, f.data, { flag: 'wx' }); } catch (e) {
       throw new Error(`could not write ${JSON.stringify(f.path.slice(0, 80))} into the worktree (${(e as NodeJS.ErrnoException).code ?? 'error'}): something that git ignores is already there`);
@@ -261,7 +278,7 @@ async function runInner(input: RoomsRunInput, secrets: string[]): Promise<RunOut
     try { await driver.sweep(RUN_LABEL_KEY, runId); } catch (e) { cleanup = `${cleanup === null ? '' : `${cleanup}; `}sweep failed: ${(e as Error).message}`; }
     await proxy.close().catch(() => undefined);
   }
-  const spent = `rooms: ${proxy.usage.requests} model call(s) through the proxy, about $${proxy.spentUsd.toFixed(4)} metered against the $${cfg.spendCapUsd} cap${proxy.capExceeded ? ' (the cap was reached or a call could not be metered)' : ''}; ${proxy.events.filter((e) => e.kind === 'deny').length} request(s) refused`;
+  const spent = `rooms: ${proxy.usage.requests} model call(s) through the proxy, an estimated $${proxy.spentUsd.toFixed(4)} metered against the advisory $${cfg.spendCapUsd} cap${proxy.capExceeded ? ' (the cap was reached or a call could not be metered)' : ''}; ${proxy.events.filter((e) => e.kind === 'deny').length} request(s) refused`;
   const warn = cleanup === null ? '' : `warning: room cleanup did not finish (${cleanup}). Remove what is left with: node ${launcherFile} --sweep\n`;
   return { code: result.code, stdout: result.stdout, stderr: `${warn}${result.stderr}${spent}\n` };
 }

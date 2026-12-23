@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startCredentialProxy } from '../../src/credproxy/proxy.ts';
@@ -180,7 +180,7 @@ test('a maker through a room: the key never reaches docker, the room, the output
   assert.equal(leftovers(w.fake), '0 container(s), 0 network(s)');
   assert.deepEqual(w.revoked, [token]);
   await assert.rejects(callModel(w.proxies[0]!.port, token), 'the proxy is closed');
-  assert.match(out.stderr, /1 model call\(s\) through the proxy, about \$0\.0010 metered against the \$5 cap; 2 request\(s\) refused/);
+  assert.match(out.stderr, /1 model call\(s\) through the proxy, an estimated \$0\.0010 metered against the advisory \$5 cap; 2 request\(s\) refused/);
 });
 
 test('the output scrub: a key or session token that a room (or an upstream error it relays) prints is replaced before it leaves the launcher', async () => {
@@ -487,6 +487,23 @@ test('a role with no workspace (a planner) gets an empty one; a symlink in a pla
   const refused = await w.run({}, { role: 'checker', brief: { workspaceDir: view, readOnly: true } });
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /holds a symlink or junction/);
+});
+
+test('applyRoomFiles (review #3, D3): nothing is written or deleted through a symlinked directory in the worktree', async () => {
+  const w = await world({ files: { 'src/keep.txt': 'k\n' } });
+  await makeWorktree(w);
+  const outside = join(w.root, 'outside-dir');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'victim.txt'), 'precious');
+  try { symlinkSync(outside, join(w.ws, 'node_modules')); } catch { return; /* no symlink right on this host */ }
+  assert.throws(() => applyRoomFiles(w.ws, [], [{ path: 'node_modules/evil.txt', mode: 0o644, data: Buffer.from('e') }]), /link or not a directory/);
+  assert.equal(existsSync(join(outside, 'evil.txt')), false, 'nothing landed outside the worktree');
+  // A committed directory swapped for a link: removing the snapshot's paths must not follow it either.
+  rmSync(join(w.ws, 'src'), { recursive: true, force: true });
+  symlinkSync(outside, join(w.ws, 'src'));
+  writeFileSync(join(outside, 'keep.txt'), 'precious too');
+  assert.throws(() => applyRoomFiles(w.ws, ['src/keep.txt'], []), /link or not a directory/);
+  assert.equal(readFileSync(join(outside, 'keep.txt'), 'utf8'), 'precious too', 'nothing was deleted outside the worktree');
 });
 
 test('applyRoomFiles: a directory and a file may swap places, deletions are exact, an ignored file in the way is an error, and .git names are refused', async () => {
